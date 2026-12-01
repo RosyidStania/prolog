@@ -10,6 +10,7 @@ import {
   Settings,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { PrologLogo } from "@/components/prolog-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 const NAV_ITEMS = [
@@ -56,9 +57,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             href="/"
             className="inline-flex items-center gap-2 text-base font-semibold tracking-tight text-on-surface"
           >
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground text-sm font-bold">
-              P
-            </span>
+            <PrologLogo className="h-8 w-auto" />
             <span className="hidden lg:inline">Prolog</span>
           </Link>
         </div>
@@ -114,9 +113,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           href="/"
           className="inline-flex items-center gap-2 text-base font-semibold tracking-tight text-on-surface min-h-[44px]"
         >
-          <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground text-sm font-bold">
-            P
-          </span>
+          <PrologLogo className="h-7 w-auto" />
           <span>Prolog</span>
         </Link>
         <div className="flex items-center gap-2">

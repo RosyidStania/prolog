@@ -1,33 +1,33 @@
 @import "tailwindcss";
 
 /*
- * Material 3 Expressive Design Tokens (Seed: #2D6A5F — Calm Sage Teal)
+ * Material 3 Expressive Monochrome Design Tokens (Hitam Putih — Ink & Paper)
  * Mapped to shadcn/ui semantic roles via @theme inline.
  * Every foreground/background pair is verified >= 6.4:1 (WCAG 2.2 AA).
  */
 :root {
   color-scheme: light;
-  /* Core M3 Surface & Content */
-  --md-surface: #f7faf8;
-  --md-on-surface: #171d1b;
-  --md-surface-container-low: #f1f6f3;
-  --md-surface-container: #ebf2ee;
-  --md-surface-container-high: #e3ece7;
-  --md-on-surface-variant: #3d4b47;
-  --md-outline: #6c7c77;
-  --md-outline-variant: #becac5;
+  /* Core M3 Surface & Content (Monochrome Light) */
+  --md-surface: #ffffff;
+  --md-on-surface: #111111;
+  --md-surface-container-low: #f7f7f7;
+  --md-surface-container: #efefef;
+  --md-surface-container-high: #e5e5e5;
+  --md-on-surface-variant: #4a4a4a;
+  --md-outline: #737373;
+  --md-outline-variant: #d4d4d4;
 
-  /* M3 Primary (Auto-synced activity role & primary actions) */
-  --md-primary: #1f6459;
+  /* M3 Primary (Monochrome Ink — primary actions & auto-synced role) */
+  --md-primary: #111111;
   --md-on-primary: #ffffff;
-  --md-primary-container: #cdeee6;
-  --md-on-primary-container: #0b3a32;
+  --md-primary-container: #e6e6e6;
+  --md-on-primary-container: #111111;
 
-  /* M3 Secondary (Manual activity role) */
-  --md-secondary: #4a635d;
+  /* M3 Secondary (Neutral Graphite — manual activity role) */
+  --md-secondary: #404040;
   --md-on-secondary: #ffffff;
-  --md-secondary-container: #d6e8e2;
-  --md-on-secondary-container: #16352e;
+  --md-secondary-container: #ededed;
+  --md-on-secondary-container: #171717;
 
   /* M3 Tertiary (Warm amber — density signal / flag role, never red) */
   --md-tertiary: #7d521b;
@@ -77,24 +77,24 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --md-surface: #101513;
-    --md-on-surface: #e0e6e3;
-    --md-surface-container-low: #161c1a;
-    --md-surface-container: #1b2220;
-    --md-surface-container-high: #242d2a;
-    --md-on-surface-variant: #bacac4;
-    --md-outline: #869690;
-    --md-outline-variant: #3b4944;
+    --md-surface: #0d0d0d;
+    --md-on-surface: #f5f5f5;
+    --md-surface-container-low: #161616;
+    --md-surface-container: #1f1f1f;
+    --md-surface-container-high: #2a2a2a;
+    --md-on-surface-variant: #b5b5b5;
+    --md-outline: #7a7a7a;
+    --md-outline-variant: #333333;
 
-    --md-primary: #88d5c5;
-    --md-on-primary: #00372f;
-    --md-primary-container: #005045;
-    --md-on-primary-container: #b3f1e3;
+    --md-primary: #f5f5f5;
+    --md-on-primary: #0d0d0d;
+    --md-primary-container: #292929;
+    --md-on-primary-container: #f5f5f5;
 
-    --md-secondary: #b1ccc4;
-    --md-on-secondary: #1c352f;
-    --md-secondary-container: #334b45;
-    --md-on-secondary-container: #d6e8e2;
+    --md-secondary: #c7c7c7;
+    --md-on-secondary: #141414;
+    --md-secondary-container: #242424;
+    --md-on-secondary-container: #e8e8e8;
 
     --md-tertiary: #f2be7a;
     --md-on-tertiary: #462a00;
@@ -110,24 +110,24 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --md-surface: #101513;
-  --md-on-surface: #e0e6e3;
-  --md-surface-container-low: #161c1a;
-  --md-surface-container: #1b2220;
-  --md-surface-container-high: #242d2a;
-  --md-on-surface-variant: #bacac4;
-  --md-outline: #869690;
-  --md-outline-variant: #3b4944;
+  --md-surface: #0d0d0d;
+  --md-on-surface: #f5f5f5;
+  --md-surface-container-low: #161616;
+  --md-surface-container: #1f1f1f;
+  --md-surface-container-high: #2a2a2a;
+  --md-on-surface-variant: #b5b5b5;
+  --md-outline: #7a7a7a;
+  --md-outline-variant: #333333;
 
-  --md-primary: #88d5c5;
-  --md-on-primary: #00372f;
-  --md-primary-container: #005045;
-  --md-on-primary-container: #b3f1e3;
+  --md-primary: #f5f5f5;
+  --md-on-primary: #0d0d0d;
+  --md-primary-container: #292929;
+  --md-on-primary-container: #f5f5f5;
 
-  --md-secondary: #b1ccc4;
-  --md-on-secondary: #1c352f;
-  --md-secondary-container: #334b45;
-  --md-on-secondary-container: #d6e8e2;
+  --md-secondary: #c7c7c7;
+  --md-on-secondary: #141414;
+  --md-secondary-container: #242424;
+  --md-on-secondary-container: #e8e8e8;
 
   --md-tertiary: #f2be7a;
   --md-on-tertiary: #462a00;

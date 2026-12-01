@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { PrologLogo } from "@/components/prolog-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 export default function RegisterPage() {
@@ -47,10 +48,8 @@ export default function RegisterPage() {
     <main className="min-h-screen bg-surface text-on-surface flex flex-col items-center justify-center px-4 py-10">
       <div className="w-full max-w-md">
         <div className="flex items-center justify-between mb-6">
-          <div className="inline-flex items-center gap-2 text-base font-semibold tracking-tight text-on-surface">
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground text-sm font-bold">
-              P
-            </span>
+          <div className="inline-flex items-center gap-2.5 text-base font-semibold tracking-tight text-on-surface">
+            <PrologLogo className="h-8 w-auto" />
             <span>Prolog</span>
           </div>
           <ThemeToggle compact />

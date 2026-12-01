@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PrologLogo } from "@/components/prolog-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 const TOKEN_PAIRS = [
@@ -6,19 +7,19 @@ const TOKEN_PAIRS = [
     name: "Primary / On-Primary",
     usage: "Tombol utama, fokus, indikator aktif",
     bgClass: "bg-primary text-primary-foreground",
-    contrast: "Light 6.94:1 | Dark 7.79:1",
+    contrast: "Light 18.88:1 | Dark 17.75:1",
   },
   {
     name: "Primary Container / On-Primary Container",
     usage: "Kartu aktivitas otomatis (auto) & tab aktif",
     bgClass: "bg-primary-container text-on-primary-container",
-    contrast: "Light 10.19:1 | Dark 7.44:1",
+    contrast: "Light 15.10:1 | Dark 13.21:1",
   },
   {
     name: "Secondary Container / On-Secondary Container",
     usage: "Kartu aktivitas manual (source=manual)",
     bgClass: "bg-secondary-container text-on-secondary-container",
-    contrast: "Light 10.42:1 | Dark 7.69:1",
+    contrast: "Light 15.32:1 | Dark 12.64:1",
   },
   {
     name: "Tertiary Container / On-Tertiary Container",
@@ -36,13 +37,13 @@ const TOKEN_PAIRS = [
     name: "Surface / On-Surface",
     usage: "Latar utama & teks isi",
     bgClass: "bg-surface text-on-surface border border-border",
-    contrast: "Light 16.27:1 | Dark 14.58:1",
+    contrast: "Light 18.88:1 | Dark 17.75:1",
   },
   {
     name: "Surface Container / On-Surface Variant",
     usage: "Latar sekunder & teks pendukung",
     bgClass: "bg-surface-container text-on-surface-variant border border-border",
-    contrast: "Light 8.04:1 | Dark 9.51:1",
+    contrast: "Light 7.75:1 | Dark 8.15:1",
   },
 ] as const;
 
@@ -50,14 +51,17 @@ export default function DevTokensPage() {
   return (
     <main className="min-h-screen bg-surface text-on-surface px-4 sm:px-8 py-8 max-w-5xl mx-auto">
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-5">
-        <div>
-          <h1 className="type-expressive-title text-2xl sm:text-3xl font-semibold">
-            M3 Expressive Design Tokens
-          </h1>
-          <p className="text-sm text-on-surface-variant mt-1">
-            Seed #2D6A5F, Roboto Flex, WCAG 2.2 AA (&gt;= 4.5:1), target sentuh
-            &gt;= 44px, SC 2.4.11 focus indicator.
-          </p>
+        <div className="flex items-center gap-3">
+          <PrologLogo className="h-10 w-auto" />
+          <div>
+            <h1 className="type-expressive-title text-2xl sm:text-3xl font-semibold">
+              M3 Expressive Monochrome Tokens
+            </h1>
+            <p className="text-sm text-on-surface-variant mt-1">
+              Tema Hitam Putih (Ink &amp; Paper), Roboto Flex, WCAG 2.2 AA (&gt;=
+              4.5:1), target sentuh &gt;= 44px.
+            </p>
+          </div>
         </div>
         <div className="flex items-center gap-2">
           <ThemeToggle className="px-4" />
