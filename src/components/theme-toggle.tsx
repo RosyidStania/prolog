@@ -65,7 +65,7 @@ export function ThemeToggle({
       aria-label={isDark ? "Ubah ke mode terang" : "Ubah ke mode gelap"}
       title={label}
       className={cn(
-        "inline-flex items-center justify-center gap-2 rounded-full border border-border bg-surface-container text-on-surface hover:bg-surface-high min-h-[44px] min-w-[44px] px-3 text-xs font-medium transition-colors cursor-pointer",
+        "inline-flex items-center justify-center gap-2 rounded-none border border-border bg-surface text-on-surface hover:bg-surface-low min-h-[44px] min-w-[44px] px-3 text-xs tracking-wide uppercase font-medium transition-colors cursor-pointer",
         className
       )}
     >

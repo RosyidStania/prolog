@@ -95,7 +95,7 @@ function LoginForm() {
       <button
         type="submit"
         disabled={submitting}
-        className="mt-2 inline-flex min-h-[44px] items-center justify-center rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60 transition-opacity cursor-pointer"
+        className="mt-2 inline-flex min-h-[44px] items-center justify-center rounded-none bg-primary px-6 text-xs uppercase tracking-[0.12em] font-medium text-primary-foreground hover:opacity-85 disabled:opacity-60 transition-opacity cursor-pointer"
       >
         {submitting ? "Memproses..." : "Masuk ke Prolog"}
       </button>
@@ -105,21 +105,26 @@ function LoginForm() {
 
 export default function LoginPage() {
   return (
-    <main className="min-h-screen bg-surface text-on-surface flex flex-col items-center justify-center px-4 py-10">
+    <main className="min-h-screen bg-surface text-on-surface flex flex-col items-center justify-center px-4 py-12">
       <div className="w-full max-w-md">
-        <div className="flex items-center justify-between mb-6">
-          <div className="inline-flex items-center gap-2.5 text-base font-semibold tracking-tight text-on-surface">
+        <div className="flex items-center justify-between mb-8">
+          <div className="inline-flex items-center gap-3 text-on-surface">
             <PrologLogo className="h-8 w-auto" />
-            <span>Prolog</span>
+            <span className="font-serif text-xl tracking-[0.16em] uppercase">
+              Prolog
+            </span>
           </div>
           <ThemeToggle compact />
         </div>
 
-        <section className="rounded-[var(--radius-card)] border border-border bg-surface-low p-6 sm:p-8">
-          <h1 className="type-expressive-title text-2xl font-semibold text-on-surface">
-            Masuk akun mahasiswa
+        <section className="rounded-[var(--radius-card)] border border-border bg-surface-low p-7 sm:p-9">
+          <p className="text-[11px] uppercase tracking-[0.16em] text-on-surface-variant">
+            Akses Mahasiswa
+          </p>
+          <h1 className="type-expressive-title text-3xl text-on-surface mt-1">
+            Masuk <span className="italic">ke akun Anda</span>
           </h1>
-          <p className="text-sm text-on-surface-variant mt-1">
+          <p className="text-sm text-on-surface-variant mt-2 leading-relaxed">
             Catat aktivitas magang harian dan pantau kepadatan kerja Anda dengan tenang.
           </p>
 

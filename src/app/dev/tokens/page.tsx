@@ -67,7 +67,7 @@ export default function DevTokensPage() {
           <ThemeToggle className="px-4" />
           <Link
             href="/"
-            className="inline-flex items-center justify-center rounded-full bg-primary px-5 min-h-[44px] text-sm font-medium text-primary-foreground"
+            className="inline-flex items-center justify-center rounded-none bg-primary px-6 min-h-[44px] text-xs uppercase tracking-[0.12em] font-medium text-primary-foreground"
           >
             Ke Draf Hari Ini
           </Link>
