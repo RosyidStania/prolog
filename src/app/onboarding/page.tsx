@@ -1,56 +1,198 @@
+"use client";
+
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
+
+type LinkedAccountSummary = {
+  id: string;
+  provider: "github" | "google";
+  providerUsername: string | null;
+  status: "connected" | "needs_relink" | "disconnected";
+  scopes: string[];
+};
+
+function OnboardingContent() {
+  const searchParams = useSearchParams();
+  const githubNotice = searchParams.get("github");
+
+  const [accounts, setAccounts] = useState<LinkedAccountSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/linked-accounts", { cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok) throw new Error("Gagal memuat status tautan akun.");
+        const data = (await res.json()) as { accounts?: LinkedAccountSummary[] };
+        if (!cancelled) {
+          setAccounts(data.accounts ?? []);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setLoadError(
+            err instanceof Error ? err.message : "Gagal memuat status tautan."
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const githubAccount = accounts.find((a) => a.provider === "github");
+  const githubConnected = githubAccount?.status === "connected";
+  const githubNeedsRelink = githubAccount?.status === "needs_relink";
+
+  return (
+    <section className="mt-8 grid gap-5">
+      {githubNotice === "connected" && (
+        <div
+          role="status"
+          className="rounded-[var(--radius-card)] border border-border bg-surface-low px-5 py-4 text-sm text-on-surface"
+        >
+          Akun GitHub berhasil ditautkan dengan izin metadata-only (
+          <code className="bg-surface-container px-1.5 py-0.5 text-xs">
+            read:user public_repo
+          </code>
+          ).
+        </div>
+      )}
+
+      {githubNotice === "denied" && (
+        <div
+          role="alert"
+          className="rounded-[var(--radius-card)] bg-error-container px-5 py-4 text-sm text-on-error-container"
+        >
+          Otorisasi GitHub dibatalkan. Anda dapat mencoba menautkan kembali
+          kapan saja.
+        </div>
+      )}
+
+      {loadError && (
+        <div
+          role="alert"
+          className="rounded-[var(--radius-card)] bg-error-container px-5 py-4 text-sm text-on-error-container"
+        >
+          {loadError}
+        </div>
+      )}
+
+      <div className="rounded-[var(--radius-card)] border border-border bg-surface-low p-6">
+        <p className="text-[11px] uppercase tracking-[0.16em] text-on-surface-variant">
+          Langkah 1
+        </p>
+        <h2 className="font-serif text-xl text-on-surface mt-1">
+          Profil Magang
+        </h2>
+        <p className="text-sm text-on-surface-variant mt-1.5 leading-relaxed">
+          Form profil magang dan target jam mingguan akan dilengkapi di Tahap
+          1D.
+        </p>
+      </div>
+
+      <div className="rounded-[var(--radius-card)] border border-border bg-surface-low p-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-[11px] uppercase tracking-[0.16em] text-on-surface-variant">
+              Langkah 2
+            </p>
+            <h2 className="font-serif text-xl text-on-surface mt-1">
+              Tautan GitHub
+            </h2>
+            <p className="text-sm text-on-surface-variant mt-1.5 max-w-lg leading-relaxed">
+              Hanya membaca metadata commit, pull request, dan issue pada
+              repository publik (tanpa diff kode).
+            </p>
+            <div className="mt-3 text-xs font-medium">
+              {loading ? (
+                <span className="text-on-surface-variant">
+                  Memeriksa status...
+                </span>
+              ) : githubConnected ? (
+                <span className="inline-flex items-center border border-border bg-surface px-2.5 py-1 text-on-surface">
+                  Terhubung: @{githubAccount.providerUsername ?? "github"}
+                </span>
+              ) : githubNeedsRelink ? (
+                <span className="inline-flex items-center bg-error-container px-2.5 py-1 text-on-error-container">
+                  Perlu taut ulang
+                </span>
+              ) : (
+                <span className="text-on-surface-variant">Belum ditaut</span>
+              )}
+            </div>
+          </div>
+
+          <a
+            href="/api/oauth/github/start?next=/onboarding"
+            className="inline-flex shrink-0 items-center justify-center rounded-none bg-primary px-6 min-h-[44px] text-xs uppercase tracking-[0.12em] font-medium text-primary-foreground hover:opacity-85 transition-opacity"
+          >
+            {githubConnected
+              ? "Taut Ulang GitHub"
+              : githubNeedsRelink
+                ? "Taut Ulang Sekarang"
+                : "Tautkan GitHub"}
+          </a>
+        </div>
+      </div>
+
+      <div className="rounded-[var(--radius-card)] border border-border bg-surface-low p-6">
+        <p className="text-[11px] uppercase tracking-[0.16em] text-on-surface-variant">
+          Langkah 3
+        </p>
+        <h2 className="font-serif text-xl text-on-surface mt-1">
+          Tautan Google Calendar &amp; Drive
+        </h2>
+        <p className="text-sm text-on-surface-variant mt-1.5 leading-relaxed">
+          Segera hadir di Tahap 1C (hanya metadata Calendar &amp; Drive, tanpa
+          akses Gmail).
+        </p>
+      </div>
+
+      <div className="pt-2">
+        <Link
+          href="/"
+          className="inline-flex items-center justify-center rounded-none border border-border bg-surface px-5 min-h-[44px] text-xs uppercase tracking-[0.12em] font-medium text-on-surface hover:bg-surface-low transition-colors"
+        >
+          Ke Draf Hari Ini
+        </Link>
+      </div>
+    </section>
+  );
+}
 
 export default function OnboardingPage() {
   return (
     <AppShell>
-      <header className="border-b border-border pb-5">
-        <h1 className="text-2xl sm:text-3xl font-semibold text-on-surface">
-          Onboarding & Tautan Akun
+      <header className="border-b border-border pb-6">
+        <p className="text-[11px] uppercase tracking-[0.16em] text-on-surface-variant">
+          Pengaturan Awal
+        </p>
+        <h1 className="type-expressive-title text-3xl sm:text-4xl text-on-surface mt-1">
+          Onboarding &amp; <span className="italic">Tautan Akun</span>
         </h1>
-        <p className="text-sm text-on-surface-variant mt-1">
+        <p className="text-sm text-on-surface-variant mt-2">
           Lengkapi profil magang dan tautkan GitHub serta Google (Calendar dan
           metadata Drive, tanpa Gmail).
         </p>
       </header>
 
-      <section className="mt-6 grid gap-4">
-        <div className="rounded-[var(--radius-card)] border border-border bg-surface-low p-5">
-          <h2 className="text-base font-semibold text-on-surface">
-            1. Profil Magang
-          </h2>
-          <p className="text-sm text-on-surface-variant mt-1">
-            Form profil magang dan target jam mingguan akan dihubungkan ke tabel{" "}
-            <code className="rounded bg-surface-container px-1.5 py-0.5 text-xs">
-              internships
-            </code>{" "}
-            pada Sprint 1.
+      <Suspense
+        fallback={
+          <p className="mt-8 text-sm text-on-surface-variant">
+            Memuat status tautan...
           </p>
-        </div>
-
-        <div className="rounded-[var(--radius-card)] border border-border bg-surface-low p-5">
-          <h2 className="text-base font-semibold text-on-surface">
-            2. Tautan GitHub & Google
-          </h2>
-          <p className="text-sm text-on-surface-variant mt-1">
-            Status koneksi provider (Connected, Perlu taut ulang, Belum ditaut)
-            dan enkripsi token akan diaktifkan bersama OAuth callback di{" "}
-            <code className="rounded bg-surface-container px-1.5 py-0.5 text-xs">
-              /api/oauth/*
-            </code>
-            .
-          </p>
-        </div>
-
-        <div>
-          <Link
-            href="/"
-            className="inline-flex items-center justify-center rounded-full bg-secondary-container px-5 min-h-[44px] text-sm font-medium text-on-secondary-container"
-          >
-            Kembali ke Draf Hari Ini
-          </Link>
-        </div>
-      </section>
+        }
+      >
+        <OnboardingContent />
+      </Suspense>
     </AppShell>
   );
 }
