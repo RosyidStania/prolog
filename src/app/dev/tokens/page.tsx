@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 const TOKEN_PAIRS = [
   {
@@ -58,12 +59,15 @@ export default function DevTokensPage() {
             &gt;= 44px, SC 2.4.11 focus indicator.
           </p>
         </div>
-        <Link
-          href="/"
-          className="inline-flex items-center justify-center rounded-full bg-primary px-5 min-h-[44px] text-sm font-medium text-primary-foreground"
-        >
-          Ke Draf Hari Ini
-        </Link>
+        <div className="flex items-center gap-2">
+          <ThemeToggle className="px-4" />
+          <Link
+            href="/"
+            className="inline-flex items-center justify-center rounded-full bg-primary px-5 min-h-[44px] text-sm font-medium text-primary-foreground"
+          >
+            Ke Draf Hari Ini
+          </Link>
+        </div>
       </header>
 
       <section className="mt-8" aria-labelledby="color-roles-heading">

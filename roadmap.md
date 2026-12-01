@@ -41,9 +41,9 @@ flowchart LR
 - [x] Scaffold Next.js App Router + TypeScript + Tailwind v4 + Vitest + CI (`.github/workflows/ci.yml`) → **`TC-S0-04`**
 - [x] Definisikan skema 8 tabel inti di `src/db/schema.ts` tanpa tabel `reviews`
 - [x] Buat token M3 Expressive (`src/app/globals.css`) & halaman cek kontras `/dev/tokens` → **`TC-S0-05`**, **`TC-S0-06`**
-- [ ] Salin `.env.example` ke `.env.local`, isi `DATABASE_URL`, `AUTH_SECRET`, dan `TOKEN_ENCRYPTION_KEY`
-- [ ] Jalankan `npm run db:generate && npm run db:migrate` lalu tulis integration test schema untuk verifikasi 8 tabel, constraint unik `activities(user_id, source, external_id)`, dan enum `source` → **`TC-S0-01`**, **`TC-S0-02`**, **`TC-S0-03`**
-- [ ] Verifikasi visual `/dev/tokens` dan 5 halaman dasar di mode light & dark (`npm run dev`)
+- [x] Salin `.env.example` ke `.env.local`, isi `DATABASE_URL`, `AUTH_SECRET`, dan `TOKEN_ENCRYPTION_KEY`
+- [x] Jalankan `npm run db:generate && npm run db:migrate` lalu tulis integration test schema untuk verifikasi 8 tabel, constraint unik `activities(user_id, source, external_id)`, dan enum `source` → **`TC-S0-01`**, **`TC-S0-02`**, **`TC-S0-03`**
+- [x] Verifikasi visual `/dev/tokens` dan 5 halaman dasar di mode light & dark (`npm run dev`)
 
 **Gate selesai S0:** `npm run typecheck && npm run lint && npm run test && npm run build` lulus, migrasi DB sukses, tag `s0-done`.
 

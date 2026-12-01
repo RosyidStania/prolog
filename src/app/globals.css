@@ -6,6 +6,7 @@
  * Every foreground/background pair is verified >= 6.4:1 (WCAG 2.2 AA).
  */
 :root {
+  color-scheme: light;
   /* Core M3 Surface & Content */
   --md-surface: #f7faf8;
   --md-on-surface: #171d1b;
@@ -74,7 +75,8 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
     --md-surface: #101513;
     --md-on-surface: #e0e6e3;
     --md-surface-container-low: #161c1a;
@@ -104,6 +106,38 @@
     --md-error-container: #93000a;
     --md-on-error-container: #ffdad6;
   }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --md-surface: #101513;
+  --md-on-surface: #e0e6e3;
+  --md-surface-container-low: #161c1a;
+  --md-surface-container: #1b2220;
+  --md-surface-container-high: #242d2a;
+  --md-on-surface-variant: #bacac4;
+  --md-outline: #869690;
+  --md-outline-variant: #3b4944;
+
+  --md-primary: #88d5c5;
+  --md-on-primary: #00372f;
+  --md-primary-container: #005045;
+  --md-on-primary-container: #b3f1e3;
+
+  --md-secondary: #b1ccc4;
+  --md-on-secondary: #1c352f;
+  --md-secondary-container: #334b45;
+  --md-on-secondary-container: #d6e8e2;
+
+  --md-tertiary: #f2be7a;
+  --md-on-tertiary: #462a00;
+  --md-tertiary-container: #5f3e10;
+  --md-on-tertiary-container: #ffe0b8;
+
+  --md-error: #ffb4ab;
+  --md-on-error: #690005;
+  --md-error-container: #93000a;
+  --md-on-error-container: #ffdad6;
 }
 
 @theme inline {

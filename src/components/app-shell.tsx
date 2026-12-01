@@ -9,6 +9,7 @@ import {
   Settings,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 const NAV_ITEMS = [
   { href: "/", label: "Draf Hari Ini", shortLabel: "Draf", icon: ClipboardCheck },
@@ -78,7 +79,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        <div className="mt-auto px-2">
+        <div className="mt-auto flex flex-col gap-2 px-1">
+          <ThemeToggle className="w-full" />
           <Link
             href="/onboarding"
             className="block rounded-[var(--radius-card)] bg-surface-container px-3 py-2.5 text-xs text-on-surface-variant hover:text-on-surface transition-colors"
@@ -88,6 +90,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
         </div>
       </aside>
+
+      {/* Mobile Top Bar (<600px) */}
+      <header className="sm:hidden flex items-center justify-between border-b border-border bg-surface-low px-4 py-2.5">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-2 text-base font-semibold tracking-tight text-on-surface min-h-[44px]"
+        >
+          <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground text-sm font-bold">
+            P
+          </span>
+          <span>Prolog</span>
+        </Link>
+        <ThemeToggle compact />
+      </header>
 
       {/* Main Content — bottom padding prevents sticky bottom nav from obscuring focus */}
       <main className="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-8 py-6 pb-24 sm:pb-10">
