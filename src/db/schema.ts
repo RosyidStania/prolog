@@ -87,7 +87,7 @@ export const users = pgTable("users", {
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
-});
+}).enableRLS();
 
 /**
  * 2. internships — Student internship profile, weekly target hours, and GitHub repo allowlist.
@@ -115,7 +115,7 @@ export const internships = pgTable(
       .notNull(),
   },
   (table) => [uniqueIndex("internships_user_id_uidx").on(table.userId)]
-);
+).enableRLS();
 
 /**
  * 3. linked_accounts — OAuth links for GitHub & Google with AES-256-GCM encrypted tokens.
@@ -148,7 +148,7 @@ export const linkedAccounts = pgTable(
       table.provider
     ),
   ]
-);
+).enableRLS();
 
 /**
  * 4. sync_states — Per-source cursor tokens, sync status, and timestamps for polling.
@@ -172,7 +172,7 @@ export const syncStates = pgTable(
   (table) => [
     uniqueIndex("sync_states_user_source_uidx").on(table.userId, table.source),
   ]
-);
+).enableRLS();
 
 /**
  * 5. activities — Metadata-only synced/manual activities.
@@ -212,7 +212,7 @@ export const activities = pgTable(
     ),
     index("activities_user_occurred_idx").on(table.userId, table.occurredAt),
   ]
-);
+).enableRLS();
 
 /**
  * 6. draft_entries — Daily reviewable log entries (accept / edit impact / discard).
@@ -248,8 +248,9 @@ export const draftEntries = pgTable(
       table.entryDate,
       table.status
     ),
+    index("draft_entries_activity_id_idx").on(table.activityId),
   ]
-);
+).enableRLS();
 
 /**
  * 7. reports — Exported Google Docs + Google Sheets history for sharing with supervisors.
@@ -279,7 +280,7 @@ export const reports = pgTable(
   (table) => [
     index("reports_user_created_idx").on(table.userId, table.createdAt),
   ]
-);
+).enableRLS();
 
 /**
  * 8. wellbeing_signals — Rule-based daily density signals (score 0-3, neutral reasons).
@@ -311,4 +312,4 @@ export const wellbeingSignals = pgTable(
       table.signalDate
     ),
   ]
-);
+).enableRLS();
