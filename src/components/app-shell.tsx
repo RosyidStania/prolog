@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   CalendarRange,
   ClipboardCheck,
   FileSpreadsheet,
+  LogOut,
   Settings,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -35,6 +36,13 @@ const NAV_ITEMS = [
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
+
+  async function handleLogout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.push("/login");
+    router.refresh();
+  }
 
   return (
     <div className="min-h-screen flex flex-col sm:flex-row bg-surface text-on-surface">
@@ -88,6 +96,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span className="hidden lg:inline">Onboarding & Tautan Akun</span>
             <span className="lg:hidden">Tautan</span>
           </Link>
+          <button
+            type="button"
+            onClick={handleLogout}
+            aria-label="Keluar dari akun"
+            className="inline-flex items-center justify-center gap-2 rounded-full border border-border bg-surface text-on-surface-variant hover:bg-surface-container hover:text-on-surface min-h-[44px] px-3 text-xs font-medium transition-colors cursor-pointer"
+          >
+            <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="hidden lg:inline">Keluar</span>
+          </button>
         </div>
       </aside>
 
@@ -102,7 +119,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </span>
           <span>Prolog</span>
         </Link>
-        <ThemeToggle compact />
+        <div className="flex items-center gap-2">
+          <ThemeToggle compact />
+          <button
+            type="button"
+            onClick={handleLogout}
+            aria-label="Keluar dari akun"
+            className="inline-flex items-center justify-center rounded-full border border-border bg-surface-container text-on-surface min-h-[44px] min-w-[44px] cursor-pointer"
+          >
+            <LogOut className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
       </header>
 
       {/* Main Content — bottom padding prevents sticky bottom nav from obscuring focus */}

@@ -1,0 +1,86 @@
+import { NextRequest } from "next/server";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createSessionToken, SESSION_COOKIE_NAME } from "@/lib/auth";
+import { proxy } from "@/proxy";
+
+describe("Next.js 16 route protection proxy", () => {
+  const prevSecret = process.env.AUTH_SECRET;
+
+  beforeAll(() => {
+    process.env.AUTH_SECRET =
+      "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+  });
+
+  afterAll(() => {
+    process.env.AUTH_SECRET = prevSecret;
+  });
+
+  it("redirects unauthenticated visitors on protected pages to /login?next=...", () => {
+    const resHome = proxy(new NextRequest("http://localhost:3000/"));
+    expect(resHome.status).toBe(307);
+    expect(resHome.headers.get("location")).toBe(
+      "http://localhost:3000/login?next=%2F"
+    );
+
+    const resWeekly = proxy(
+      new NextRequest("http://localhost:3000/mingguan?week=2026-W49")
+    );
+    expect(resWeekly.status).toBe(307);
+    expect(resWeekly.headers.get("location")).toBe(
+      "http://localhost:3000/login?next=%2Fmingguan%3Fweek%3D2026-W49"
+    );
+  });
+
+  it("allows unauthenticated access to public routes (/login, /register, /dev/tokens, /api/health, /api/auth/*)", () => {
+    for (const url of [
+      "http://localhost:3000/login",
+      "http://localhost:3000/register",
+      "http://localhost:3000/dev/tokens",
+      "http://localhost:3000/api/health",
+      "http://localhost:3000/api/auth/login",
+    ]) {
+      const res = proxy(new NextRequest(url));
+      expect(res.status).toBe(200);
+      expect(res.headers.get("location")).toBeNull();
+    }
+  });
+
+  it("allows authenticated users on protected pages and redirects them away from /login & /register", () => {
+    const token = createSessionToken("user-123");
+
+    const resProtected = proxy(
+      new NextRequest("http://localhost:3000/", {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${token}` },
+      })
+    );
+    expect(resProtected.status).toBe(200);
+
+    const resLogin = proxy(
+      new NextRequest("http://localhost:3000/login", {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${token}` },
+      })
+    );
+    expect(resLogin.status).toBe(307);
+    expect(resLogin.headers.get("location")).toBe("http://localhost:3000/");
+
+    const resRegister = proxy(
+      new NextRequest("http://localhost:3000/register", {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${token}` },
+      })
+    );
+    expect(resRegister.status).toBe(307);
+    expect(resRegister.headers.get("location")).toBe("http://localhost:3000/");
+  });
+
+  it("redirects tampered or expired session cookies on protected pages to /login", () => {
+    const resTampered = proxy(
+      new NextRequest("http://localhost:3000/pengaturan", {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=corrupt-token` },
+      })
+    );
+    expect(resTampered.status).toBe(307);
+    expect(resTampered.headers.get("location")).toBe(
+      "http://localhost:3000/login?next=%2Fpengaturan"
+    );
+  });
+});

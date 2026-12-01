@@ -17,7 +17,7 @@ const SUPABASE_IPV6_POOLER_HINT =
 export function loadLocalEnvIfPresent(envPath = ".env.local"): void {
   const resolved = path.isAbsolute(envPath)
     ? envPath
-    : path.resolve(process.cwd(), envPath);
+    : path.resolve(/* turbopackIgnore: true */ process.cwd(), envPath);
   if (existsSync(resolved) && typeof process.loadEnvFile === "function") {
     process.loadEnvFile(resolved);
   }
