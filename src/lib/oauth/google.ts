@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { getDb, linkedAccounts } from "@/db";
 import { decryptToken, encryptToken, redactSensitiveTokens } from "@/lib/crypto";
 
@@ -63,15 +63,16 @@ function resolveClientConfig(opts?: {
     process.env.GOOGLE_CLIENT_SECRET ??
     ""
   ).trim();
+  const appUrl =
+    process.env.NEXT_PUBLIC_APP_URL?.trim() || "http://localhost:3000";
   const defaultRedirect = new URL(
     "/api/oauth/google/callback",
-    process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"
+    appUrl
   ).toString();
-  const redirectUri = (
-    opts?.redirectUri ??
-    process.env.GOOGLE_REDIRECT_URI ??
-    defaultRedirect
-  ).trim();
+  const redirectUri =
+    opts?.redirectUri?.trim() ||
+    process.env.GOOGLE_REDIRECT_URI?.trim() ||
+    defaultRedirect;
 
   if (!clientId) {
     throw new GoogleOAuthConfigError("GOOGLE_CLIENT_ID belum dikonfigurasi.");
@@ -265,7 +266,7 @@ export async function upsertGoogleLinkedAccount(
         accessTokenEncrypted,
         refreshTokenEncrypted: refreshTokenEncrypted
           ? refreshTokenEncrypted
-          : sql`${linkedAccounts.refreshTokenEncrypted}`,
+          : sql`CASE WHEN ${linkedAccounts.providerAccountId} = ${params.providerAccountId} THEN ${linkedAccounts.refreshTokenEncrypted} ELSE NULL END`,
         expiresAt: params.expiresAt ?? null,
         status: "connected",
         updatedAt: now,
@@ -293,7 +294,10 @@ async function markGoogleNeedsRelink(
         eq(linkedAccounts.id, accountId),
         eq(linkedAccounts.refreshTokenEncrypted, expectedRefreshTokenEncrypted)
       )
-    : eq(linkedAccounts.id, accountId);
+    : and(
+        eq(linkedAccounts.id, accountId),
+        isNull(linkedAccounts.refreshTokenEncrypted)
+      );
 
   await db
     .update(linkedAccounts)
@@ -377,7 +381,11 @@ export async function getValidGoogleAccessToken(
     );
   }
 
-  if (response.status >= 500) {
+  if (
+    response.status === 408 ||
+    response.status === 429 ||
+    response.status >= 500
+  ) {
     throw new Error(
       `Refresh token Google gagal sementara: HTTP ${response.status}`
     );
@@ -390,6 +398,16 @@ export async function getValidGoogleAccessToken(
     error?: string;
     error_description?: string;
   };
+
+  if (
+    payload.error === "temporarily_unavailable" ||
+    payload.error === "invalid_client"
+  ) {
+    const detail = payload.error_description ?? payload.error;
+    throw new Error(
+      redactSensitiveTokens(`Refresh token Google gagal sementara: ${detail}`)
+    );
+  }
 
   if (!response.ok || payload.error || !payload.access_token) {
     await markGoogleNeedsRelink(db, account.id, account.refreshTokenEncrypted);

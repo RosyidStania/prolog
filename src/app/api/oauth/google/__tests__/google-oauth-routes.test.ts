@@ -191,6 +191,23 @@ describe("Google OAuth Route Handlers (TC-S1-07)", () => {
     );
     expect(crossUserRes.status).toBe(403);
 
+    // Malformed state cookie with non-string fields -> 403 (never 500 TypeError)
+    const malformedCookie = Buffer.from(
+      JSON.stringify({ state: 12345, userId: user.id, next: ["bad"] }),
+      "utf8"
+    ).toString("base64url");
+    const malformedRes = await callbackGet(
+      new NextRequest(
+        "http://localhost:3000/api/oauth/google/callback?code=abc&state=12345",
+        {
+          headers: {
+            cookie: `${sessionCookie}; ${GOOGLE_STATE_COOKIE_NAME}=${malformedCookie}`,
+          },
+        }
+      )
+    );
+    expect(malformedRes.status).toBe(403);
+
     // access_denied clears state cookie and does not touch DB
     const deniedRes = await callbackGet(
       new NextRequest(

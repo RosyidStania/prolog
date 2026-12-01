@@ -294,5 +294,148 @@ describe("Google OAuth helpers, encryption & invalid_grant handling (TC-S1-07..T
         );
       expect(stillConnected.status).toBe("connected");
     });
+
+    it("falls back to default localhost redirect URI when NEXT_PUBLIC_APP_URL or GOOGLE_REDIRECT_URI is empty", () => {
+      const prevAppUrl = process.env.NEXT_PUBLIC_APP_URL;
+      const prevRedirect = process.env.GOOGLE_REDIRECT_URI;
+      try {
+        process.env.NEXT_PUBLIC_APP_URL = "   ";
+        process.env.GOOGLE_REDIRECT_URI = "";
+        const authUrl = buildGoogleAuthorizeUrl({
+          state: "empty-env-state",
+          clientId: "g-cid",
+        });
+        const parsed = new URL(authUrl);
+        expect(parsed.searchParams.get("redirect_uri")).toBe(
+          "http://localhost:3000/api/oauth/google/callback"
+        );
+      } finally {
+        if (prevAppUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
+        else process.env.NEXT_PUBLIC_APP_URL = prevAppUrl;
+        if (prevRedirect === undefined) delete process.env.GOOGLE_REDIRECT_URI;
+        else process.env.GOOGLE_REDIRECT_URI = prevRedirect;
+      }
+    });
+
+    it("preserves connected status on transient 429, 408, and server-side invalid_client refresh responses", async () => {
+      const nowMs = Date.UTC(2026, 11, 2, 12, 0, 0);
+      const user = await createTestUser();
+      await upsertGoogleLinkedAccount(
+        {
+          userId: user.id,
+          providerAccountId: "google-sub-rate",
+          providerUsername: "rate@gmail.com",
+          accessToken: "ya29.a0RateOld111",
+          refreshToken: "1//0gRateRefresh222",
+          expiresAt: new Date(nowMs - 5_000),
+          scopes: ["openid", "email"],
+        },
+        db
+      );
+
+      for (const response of [
+        new Response("Too Many Requests", { status: 429 }),
+        new Response("Timeout", { status: 408 }),
+        new Response(
+          JSON.stringify({
+            error: "invalid_client",
+            error_description: "Unauthorized client secret",
+          }),
+          { status: 401, headers: { "content-type": "application/json" } }
+        ),
+      ]) {
+        const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(response);
+        await expect(
+          getValidGoogleAccessToken(user.id, {
+            db,
+            fetchImpl: fetchMock,
+            nowMs,
+            clientId: "g-cid",
+            clientSecret: "g-csec",
+          })
+        ).rejects.toThrow();
+
+        const [row] = await db
+          .select()
+          .from(linkedAccounts)
+          .where(
+            and(
+              eq(linkedAccounts.userId, user.id),
+              eq(linkedAccounts.provider, "google")
+            )
+          );
+        expect(row.status).toBe("connected");
+      }
+    });
+
+    it("preserves refresh_token_encrypted on re-upsert only when providerAccountId matches", async () => {
+      const user = await createTestUser();
+      await upsertGoogleLinkedAccount(
+        {
+          userId: user.id,
+          providerAccountId: "google-sub-first",
+          providerUsername: "first@gmail.com",
+          accessToken: "ya29.a0FirstAccess",
+          refreshToken: "1//0gFirstRefreshToken",
+          expiresAt: new Date(Date.now() + 3600_000),
+          scopes: ["openid", "email"],
+        },
+        db
+      );
+
+      // Same Google account re-linked without refresh_token -> preserve existing refresh token
+      await upsertGoogleLinkedAccount(
+        {
+          userId: user.id,
+          providerAccountId: "google-sub-first",
+          providerUsername: "first@gmail.com",
+          accessToken: "ya29.a0SecondAccess",
+          refreshToken: null,
+          expiresAt: new Date(Date.now() + 3600_000),
+          scopes: ["openid", "email"],
+        },
+        db
+      );
+
+      const [sameAccount] = await db
+        .select()
+        .from(linkedAccounts)
+        .where(
+          and(
+            eq(linkedAccounts.userId, user.id),
+            eq(linkedAccounts.provider, "google")
+          )
+        );
+      expect(sameAccount.refreshTokenEncrypted).not.toBeNull();
+      expect(decryptToken(sameAccount.refreshTokenEncrypted!)).toBe(
+        "1//0gFirstRefreshToken"
+      );
+
+      // Different Google account linked without refresh_token -> clear old refresh token
+      await upsertGoogleLinkedAccount(
+        {
+          userId: user.id,
+          providerAccountId: "google-sub-other",
+          providerUsername: "other@gmail.com",
+          accessToken: "ya29.a0OtherAccess",
+          refreshToken: null,
+          expiresAt: new Date(Date.now() + 3600_000),
+          scopes: ["openid", "email"],
+        },
+        db
+      );
+
+      const [otherAccount] = await db
+        .select()
+        .from(linkedAccounts)
+        .where(
+          and(
+            eq(linkedAccounts.userId, user.id),
+            eq(linkedAccounts.provider, "google")
+          )
+        );
+      expect(otherAccount.providerAccountId).toBe("google-sub-other");
+      expect(otherAccount.refreshTokenEncrypted).toBeNull();
+    });
   });
 });

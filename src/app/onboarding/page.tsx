@@ -101,6 +101,15 @@ function OnboardingContent() {
         </div>
       )}
 
+      {googleNotice === "error" && (
+        <div
+          role="alert"
+          className="rounded-[var(--radius-card)] bg-error-container px-5 py-4 text-sm text-on-error-container"
+        >
+          Penautan Google gagal diproses. Silakan coba menautkan kembali.
+        </div>
+      )}
+
       {loadError && (
         <div
           role="alert"

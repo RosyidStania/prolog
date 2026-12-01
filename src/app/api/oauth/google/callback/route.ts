@@ -21,8 +21,19 @@ function parseStateCookie(raw: string | undefined): StoredStatePayload | null {
   if (!raw) return null;
   try {
     const decoded = Buffer.from(raw, "base64url").toString("utf8");
-    const parsed = JSON.parse(decoded) as StoredStatePayload;
-    return typeof parsed === "object" && parsed !== null ? parsed : null;
+    const parsed = JSON.parse(decoded) as Record<string, unknown>;
+    if (typeof parsed !== "object" || parsed === null) return null;
+    if (
+      typeof parsed.state !== "string" ||
+      typeof parsed.userId !== "string"
+    ) {
+      return null;
+    }
+    return {
+      state: parsed.state,
+      userId: parsed.userId,
+      next: typeof parsed.next === "string" ? parsed.next : undefined,
+    };
   } catch {
     return null;
   }
