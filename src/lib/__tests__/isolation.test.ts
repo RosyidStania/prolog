@@ -105,9 +105,15 @@ describe("TC-S1-02: strict cross-account data isolation across all 6 entities", 
         assertCanMutateOwnedRecord(entity, idOwnedByB, seeded.studentA.user.id, db)
       ).rejects.toMatchObject({ status: 403 });
 
-      // Non-existent UUID -> 404 NotFoundError
+      // Non-existent UUID & malformed UUID -> 404 NotFoundError
       await expect(
         assertCanMutateOwnedRecord(entity, randomUUID(), seeded.studentA.user.id, db)
+      ).rejects.toBeInstanceOf(NotFoundError);
+      await expect(
+        findOwnedRecordById(entity, "not-a-valid-uuid", seeded.studentA.user.id, db)
+      ).rejects.toBeInstanceOf(NotFoundError);
+      await expect(
+        assertCanMutateOwnedRecord(entity, "not-a-valid-uuid", seeded.studentA.user.id, db)
       ).rejects.toBeInstanceOf(NotFoundError);
 
       // Mahasiswa B's record remains intact

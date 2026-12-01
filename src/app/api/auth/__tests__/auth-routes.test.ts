@@ -167,5 +167,8 @@ describe("TC-S1-01: student auth route handlers", () => {
       })
     );
     expect(deletedMeRes.status).toBe(401);
+    expect((deletedMeRes.headers.get("set-cookie") ?? "").toLowerCase()).toContain(
+      "max-age=0"
+    );
   });
 });

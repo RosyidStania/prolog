@@ -54,6 +54,8 @@ describe("auth crypto & session primitives", () => {
     expect(sanitizeRedirectPath("https://evil.example/phish")).toBe("/");
     expect(sanitizeRedirectPath("//evil.example")).toBe("/");
     expect(sanitizeRedirectPath("/\\evil.example")).toBe("/");
+    expect(sanitizeRedirectPath("/\t/evil.example")).toBe("/");
+    expect(sanitizeRedirectPath("/\n/evil.example")).toBe("/");
     expect(sanitizeRedirectPath(undefined)).toBe("/");
   });
 });

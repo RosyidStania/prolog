@@ -72,7 +72,7 @@ describe("Next.js 16 route protection proxy", () => {
     expect(resRegister.headers.get("location")).toBe("http://localhost:3000/");
   });
 
-  it("redirects tampered or expired session cookies on protected pages to /login", () => {
+  it("redirects tampered or expired session cookies on protected pages to /login and clears stale cookie", () => {
     const resTampered = proxy(
       new NextRequest("http://localhost:3000/pengaturan", {
         headers: { cookie: `${SESSION_COOKIE_NAME}=corrupt-token` },
@@ -81,6 +81,23 @@ describe("Next.js 16 route protection proxy", () => {
     expect(resTampered.status).toBe(307);
     expect(resTampered.headers.get("location")).toBe(
       "http://localhost:3000/login?next=%2Fpengaturan"
+    );
+    expect((resTampered.headers.get("set-cookie") ?? "").toLowerCase()).toContain(
+      "max-age=0"
+    );
+  });
+
+  it("allows /login?reason=expired even with a signed cookie and clears it to prevent redirect loops", () => {
+    const token = createSessionToken("deleted-user-id");
+    const res = proxy(
+      new NextRequest("http://localhost:3000/login?reason=expired", {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${token}` },
+      })
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("location")).toBeNull();
+    expect((res.headers.get("set-cookie") ?? "").toLowerCase()).toContain(
+      "max-age=0"
     );
   });
 });

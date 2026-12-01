@@ -1,5 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth";
+import {
+  buildSessionCookieOptions,
+  SESSION_COOKIE_NAME,
+  verifySessionToken,
+} from "@/lib/session-token";
 
 const AUTH_PAGES = new Set(["/login", "/register"]);
 
@@ -15,11 +19,18 @@ function isPublicPath(pathname: string): boolean {
 }
 
 export function proxy(request: NextRequest): NextResponse {
-  const { pathname, search } = request.nextUrl;
+  const { pathname, search, searchParams } = request.nextUrl;
   const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
   const session = verifySessionToken(token);
 
   if (AUTH_PAGES.has(pathname)) {
+    if (pathname === "/login" && searchParams.get("reason") === "expired") {
+      const res = NextResponse.next();
+      if (token) {
+        res.cookies.set(SESSION_COOKIE_NAME, "", buildSessionCookieOptions(0));
+      }
+      return res;
+    }
     if (session) {
       return NextResponse.redirect(new URL("/", request.url));
     }
@@ -38,7 +49,11 @@ export function proxy(request: NextRequest): NextResponse {
   if (!session) {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("next", `${pathname}${search}`);
-    return NextResponse.redirect(loginUrl);
+    const response = NextResponse.redirect(loginUrl);
+    if (token) {
+      response.cookies.set(SESSION_COOKIE_NAME, "", buildSessionCookieOptions(0));
+    }
+    return response;
   }
 
   return NextResponse.next();

@@ -49,6 +49,9 @@ export type OwnedRecordSummary = {
   userId: string;
 };
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function assertOwnedByUser(
   ownerUserId: string,
   sessionUserId: string
@@ -60,7 +63,7 @@ export function assertOwnedByUser(
 
 /**
  * Reads a record strictly scoped by `(id, user_id)`.
- * Throws 404 NotFoundError if absent or owned by another student.
+ * Throws 404 NotFoundError if absent, malformed UUID, or owned by another student.
  */
 export async function findOwnedRecordById(
   entity: OwnedEntityName,
@@ -68,6 +71,9 @@ export async function findOwnedRecordById(
   sessionUserId: string,
   dbOverride?: ReturnType<typeof getDb>
 ): Promise<OwnedRecordSummary> {
+  if (!UUID_REGEX.test(recordId)) {
+    throw new NotFoundError();
+  }
   const db = dbOverride ?? getDb();
   const table = OWNED_TABLES[entity];
 
@@ -86,7 +92,7 @@ export async function findOwnedRecordById(
 
 /**
  * Verifies mutation permission for a record ID:
- * - 404 NotFoundError if the record does not exist
+ * - 404 NotFoundError if the record does not exist or UUID is malformed
  * - 403 ForbiddenError if the record exists but belongs to another student
  */
 export async function assertCanMutateOwnedRecord(
@@ -95,6 +101,9 @@ export async function assertCanMutateOwnedRecord(
   sessionUserId: string,
   dbOverride?: ReturnType<typeof getDb>
 ): Promise<OwnedRecordSummary> {
+  if (!UUID_REGEX.test(recordId)) {
+    throw new NotFoundError();
+  }
   const db = dbOverride ?? getDb();
   const table = OWNED_TABLES[entity];
 
