@@ -54,9 +54,9 @@ flowchart LR
 **Tujuan:** Mahasiswa bisa register/login dengan isolasi data ketat, menautkan GitHub & Google OAuth secara aman (token terenkripsi), menyelesaikan onboarding, dan mengatur allowlist repo.
 
 ### Tahap 1A — Auth Mahasiswa & Isolasi Data
-- [ ] Buat modul auth & session cookie terenkripsi (`src/lib/auth.ts`, password hashing `scrypt`/`argon2`, helper `requireUser()`)
-- [ ] Buat Route Handlers `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` + halaman `/login` & `/register` → **`TC-S1-01`**
-- [ ] Buat guard kepemilikan data (`assertOwnedByUser`) dan seeder 2 akun mahasiswa (`src/db/seed-isolation.ts`) lalu uji akses lintas akun pada semua 6 entitas → **`TC-S1-02`**
+- [x] Buat modul auth & session cookie terenkripsi (`src/lib/auth.ts`, password hashing `scrypt`/`argon2`, helper `requireUser()`)
+- [x] Buat Route Handlers `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` + halaman `/login` & `/register` → **`TC-S1-01`**
+- [x] Buat guard kepemilikan data (`assertOwnedByUser`) dan seeder 2 akun mahasiswa (`src/db/seed-isolation.ts`) lalu uji akses lintas akun pada semua 6 entitas → **`TC-S1-02`**
 
 ### Tahap 1B — OAuth GitHub & Enkripsi Token
 - [x] Unit test enkripsi AES-256-GCM & redaksi log (`src/lib/__tests__/crypto.test.ts`) → **`TC-S1-05`** *(unit dasar lulus; tambahkan cek DB/log integrasi)*
