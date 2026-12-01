@@ -184,12 +184,21 @@
 
   --font-sans: var(--font-roboto-flex), system-ui, -apple-system, sans-serif;
   --font-serif: var(--font-editorial-serif), Georgia, "Times New Roman", serif;
+  --font-mono: var(--font-roboto-flex), system-ui, -apple-system, sans-serif;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
+}
+
+code,
+kbd,
+samp,
+pre {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Editorial serif heading for primary page titles */

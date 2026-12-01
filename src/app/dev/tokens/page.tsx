@@ -89,7 +89,7 @@ export default function DevTokensPage() {
             >
               <p className="font-semibold text-sm">{token.name}</p>
               <p className="text-xs opacity-90 mt-1">{token.usage}</p>
-              <p className="text-xs font-mono mt-2">{token.contrast}</p>
+              <p className="text-xs tabular-nums mt-2">{token.contrast}</p>
             </div>
           ))}
         </div>
