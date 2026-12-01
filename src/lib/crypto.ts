@@ -57,7 +57,7 @@ export function decryptToken(payload: string, hexKey?: string): string {
  */
 export function redactSensitiveTokens(input: string): string {
   return input
-    .replace(/\b(gh[opsu]_[A-Za-z0-9_]+)\b/g, "[REDACTED_GITHUB_TOKEN]")
+    .replace(/\b(gh[opusr]_[A-Za-z0-9_]+)\b/g, "[REDACTED_GITHUB_TOKEN]")
     .replace(/\b(ya29\.[A-Za-z0-9._-]+)\b/g, "[REDACTED_GOOGLE_TOKEN]")
     .replace(/\b(1\/\/[A-Za-z0-9._-]+)\b/g, "[REDACTED_GOOGLE_REFRESH]");
 }
