@@ -14,6 +14,7 @@ import {
 type StoredStatePayload = {
   state?: string;
   next?: string;
+  userId?: string;
 };
 
 function parseStateCookie(raw: string | undefined): StoredStatePayload | null {
@@ -66,7 +67,11 @@ export async function GET(request: NextRequest) {
   const stored = parseStateCookie(
     request.cookies.get(GITHUB_STATE_COOKIE_NAME)?.value
   );
-  if (!stored || !verifyOAuthState(stored.state, queryState)) {
+  if (
+    !stored ||
+    stored.userId !== user.id ||
+    !verifyOAuthState(stored.state, queryState)
+  ) {
     const res = NextResponse.json(
       { error: "State OAuth GitHub tidak valid atau kedaluwarsa." },
       { status: 403 }

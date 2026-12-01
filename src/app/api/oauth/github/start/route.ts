@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getSessionUser, SESSION_COOKIE_NAME } from "@/lib/auth";
 import { sanitizeRedirectPath } from "@/lib/redirect";
 import {
+  assertGitHubOAuthConfigured,
   buildGitHubAuthorizeUrl,
   generateOAuthState,
   GITHUB_STATE_COOKIE_NAME,
@@ -29,6 +30,7 @@ export async function GET(request: NextRequest) {
 
   let authorizeUrl: string;
   try {
+    assertGitHubOAuthConfigured();
     authorizeUrl = buildGitHubAuthorizeUrl({
       state,
       includePrivateRepos,
@@ -41,7 +43,7 @@ export async function GET(request: NextRequest) {
   }
 
   const stateCookiePayload = Buffer.from(
-    JSON.stringify({ state, next: nextPath }),
+    JSON.stringify({ state, next: nextPath, userId: user.id }),
     "utf8"
   ).toString("base64url");
 

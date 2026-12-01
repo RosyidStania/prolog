@@ -262,6 +262,83 @@ describe("GitHub OAuth helpers, encryption & refresh (TC-S1-04..TC-S1-06)", () =
           )
         );
       expect(updated.status).toBe("needs_relink");
+
+      // Already needs_relink: subsequent call short-circuits without calling fetch
+      const secondFetch = vi.fn<typeof fetch>();
+      await expect(
+        getValidGitHubAccessToken(user.id, {
+          db,
+          fetchImpl: secondFetch,
+          nowMs,
+          clientId: "cid",
+          clientSecret: "csec",
+        })
+      ).rejects.toBeInstanceOf(GitHubRelinkRequiredError);
+      expect(secondFetch).not.toHaveBeenCalled();
+
+      // Missing refresh_token on expired account -> needs_relink without calling fetch
+      const userNoRefresh = await createTestUser();
+      await upsertGitHubLinkedAccount(
+        {
+          userId: userNoRefresh.id,
+          providerAccountId: "9004",
+          providerUsername: "intern-no-refresh",
+          accessToken: "ghu_oldNoRefresh",
+          refreshToken: null,
+          expiresAt: new Date(nowMs - 5_000),
+          scopes: ["read:user", "public_repo"],
+        },
+        db
+      );
+      const noRefreshFetch = vi.fn<typeof fetch>();
+      await expect(
+        getValidGitHubAccessToken(userNoRefresh.id, {
+          db,
+          fetchImpl: noRefreshFetch,
+          nowMs,
+          clientId: "cid",
+          clientSecret: "csec",
+        })
+      ).rejects.toBeInstanceOf(GitHubRelinkRequiredError);
+      expect(noRefreshFetch).not.toHaveBeenCalled();
+
+      // Transient 503 during refresh must NOT permanently mark account as needs_relink
+      const userTransient = await createTestUser();
+      await upsertGitHubLinkedAccount(
+        {
+          userId: userTransient.id,
+          providerAccountId: "9005",
+          providerUsername: "intern-transient",
+          accessToken: "ghu_oldTransient",
+          refreshToken: "ghr_transientRefresh",
+          expiresAt: new Date(nowMs - 5_000),
+          scopes: ["read:user", "public_repo"],
+        },
+        db
+      );
+      const transientFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(new Response("Service Unavailable", { status: 503 }));
+      await expect(
+        getValidGitHubAccessToken(userTransient.id, {
+          db,
+          fetchImpl: transientFetch,
+          nowMs,
+          clientId: "cid",
+          clientSecret: "csec",
+        })
+      ).rejects.toThrow(/503/);
+
+      const [stillConnected] = await db
+        .select()
+        .from(linkedAccounts)
+        .where(
+          and(
+            eq(linkedAccounts.userId, userTransient.id),
+            eq(linkedAccounts.provider, "github")
+          )
+        );
+      expect(stillConnected.status).toBe("connected");
     });
   });
 });

@@ -86,6 +86,17 @@ function resolveClientConfig(opts?: {
   return { clientId, clientSecret, redirectUri };
 }
 
+export function assertGitHubOAuthConfigured(opts?: {
+  clientId?: string;
+  clientSecret?: string;
+}): void {
+  resolveClientConfig({
+    clientId: opts?.clientId,
+    clientSecret: opts?.clientSecret,
+    requireSecret: true,
+  });
+}
+
 export function buildGitHubAuthorizeUrl(params: {
   state: string;
   includePrivateRepos?: boolean;
@@ -268,12 +279,20 @@ export async function upsertGitHubLinkedAccount(
 
 async function markGitHubNeedsRelink(
   db: ReturnType<typeof getDb>,
-  accountId: string
+  accountId: string,
+  expectedRefreshTokenEncrypted: string | null
 ): Promise<void> {
+  const condition = expectedRefreshTokenEncrypted
+    ? and(
+        eq(linkedAccounts.id, accountId),
+        eq(linkedAccounts.refreshTokenEncrypted, expectedRefreshTokenEncrypted)
+      )
+    : eq(linkedAccounts.id, accountId);
+
   await db
     .update(linkedAccounts)
     .set({ status: "needs_relink", updatedAt: new Date() })
-    .where(eq(linkedAccounts.id, accountId));
+    .where(condition);
 }
 
 export async function getValidGitHubAccessToken(
@@ -304,6 +323,10 @@ export async function getValidGitHubAccessToken(
     );
   }
 
+  if (account.status === "needs_relink") {
+    throw new GitHubRelinkRequiredError();
+  }
+
   const nowMs = opts?.nowMs ?? Date.now();
   const isExpired =
     account.expiresAt !== null &&
@@ -314,7 +337,7 @@ export async function getValidGitHubAccessToken(
   }
 
   if (!account.refreshTokenEncrypted) {
-    await markGitHubNeedsRelink(db, account.id);
+    await markGitHubNeedsRelink(db, account.id, null);
     throw new GitHubRelinkRequiredError();
   }
 
@@ -327,16 +350,9 @@ export async function getValidGitHubAccessToken(
   const refreshToken = decryptToken(account.refreshTokenEncrypted);
   const fetchFn = opts?.fetchImpl ?? fetch;
 
-  let payload: {
-    access_token?: string;
-    refresh_token?: string;
-    expires_in?: number;
-    error?: string;
-    error_description?: string;
-  };
-
+  let response: Response;
   try {
-    const response = await fetchFn(GITHUB_TOKEN_ENDPOINT, {
+    response = await fetchFn(GITHUB_TOKEN_ENDPOINT, {
       method: "POST",
       headers: {
         accept: "application/json",
@@ -349,22 +365,33 @@ export async function getValidGitHubAccessToken(
         refresh_token: refreshToken,
       }),
     });
-
-    payload = (await response.json().catch(() => ({}))) as typeof payload;
-    if (!response.ok || payload.error || !payload.access_token) {
-      await markGitHubNeedsRelink(db, account.id);
-      const detail =
-        payload.error_description ?? payload.error ?? `HTTP ${response.status}`;
-      throw new GitHubRelinkRequiredError(
-        `Refresh token GitHub gagal (${detail}). Perlu taut ulang.`
-      );
-    }
   } catch (err) {
-    if (err instanceof GitHubRelinkRequiredError) throw err;
-    await markGitHubNeedsRelink(db, account.id);
     const msg = err instanceof Error ? err.message : "kesalahan jaringan";
+    throw new Error(
+      redactSensitiveTokens(`Refresh token GitHub gagal sementara: ${msg}`)
+    );
+  }
+
+  if (response.status >= 500) {
+    throw new Error(
+      `Refresh token GitHub gagal sementara: HTTP ${response.status}`
+    );
+  }
+
+  const payload = (await response.json().catch(() => ({}))) as {
+    access_token?: string;
+    refresh_token?: string;
+    expires_in?: number;
+    error?: string;
+    error_description?: string;
+  };
+
+  if (!response.ok || payload.error || !payload.access_token) {
+    await markGitHubNeedsRelink(db, account.id, account.refreshTokenEncrypted);
+    const detail =
+      payload.error_description ?? payload.error ?? `HTTP ${response.status}`;
     throw new GitHubRelinkRequiredError(
-      `Refresh token GitHub gagal (${msg}). Perlu taut ulang.`
+      `Refresh token GitHub gagal (${detail}). Perlu taut ulang.`
     );
   }
 

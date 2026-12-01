@@ -107,6 +107,15 @@ describe("GitHub OAuth Route Handlers (TC-S1-03..TC-S1-05)", () => {
       })
     );
     expect(missingCfgRes.status).toBe(503);
+
+    process.env.GITHUB_CLIENT_ID = "test-gh-client-id";
+    process.env.GITHUB_CLIENT_SECRET = "";
+    const missingSecretRes = await startGet(
+      new NextRequest("http://localhost:3000/api/oauth/github/start", {
+        headers: { cookie: sessionCookie },
+      })
+    );
+    expect(missingSecretRes.status).toBe(503);
   });
 
   it("TC-S1-03 & TC-S1-04: starts OAuth with read:user public_repo, rejects bad/empty CSRF state, and handles access_denied without DB write", async () => {
@@ -160,6 +169,20 @@ describe("GitHub OAuth Route Handlers (TC-S1-03..TC-S1-05)", () => {
       )
     );
     expect(mismatchRes.status).toBe(403);
+
+    // Cross-user state cookie reuse -> 403
+    const otherUser = await createAuthedUser();
+    const crossUserRes = await callbackGet(
+      new NextRequest(
+        `http://localhost:3000/api/oauth/github/callback?code=abc&state=${state}`,
+        {
+          headers: {
+            cookie: `${otherUser.sessionCookie}; ${GITHUB_STATE_COOKIE_NAME}=${stateCookieVal}`,
+          },
+        }
+      )
+    );
+    expect(crossUserRes.status).toBe(403);
 
     // Review Focus #2: access_denied clears state cookie and does not touch DB
     const deniedRes = await callbackGet(
