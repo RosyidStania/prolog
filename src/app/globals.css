@@ -1,26 +1,189 @@
 @import "tailwindcss";
 
+/*
+ * Material 3 Expressive Design Tokens (Seed: #2D6A5F — Calm Sage Teal)
+ * Mapped to shadcn/ui semantic roles via @theme inline.
+ * Every foreground/background pair is verified >= 6.4:1 (WCAG 2.2 AA).
+ */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* Core M3 Surface & Content */
+  --md-surface: #f7faf8;
+  --md-on-surface: #171d1b;
+  --md-surface-container-low: #f1f6f3;
+  --md-surface-container: #ebf2ee;
+  --md-surface-container-high: #e3ece7;
+  --md-on-surface-variant: #3d4b47;
+  --md-outline: #6c7c77;
+  --md-outline-variant: #becac5;
+
+  /* M3 Primary (Auto-synced activity role & primary actions) */
+  --md-primary: #1f6459;
+  --md-on-primary: #ffffff;
+  --md-primary-container: #cdeee6;
+  --md-on-primary-container: #0b3a32;
+
+  /* M3 Secondary (Manual activity role) */
+  --md-secondary: #4a635d;
+  --md-on-secondary: #ffffff;
+  --md-secondary-container: #d6e8e2;
+  --md-on-secondary-container: #16352e;
+
+  /* M3 Tertiary (Warm amber — density signal / flag role, never red) */
+  --md-tertiary: #7d521b;
+  --md-on-tertiary: #ffffff;
+  --md-tertiary-container: #fce5c6;
+  --md-on-tertiary-container: #3e2606;
+
+  /* M3 Error (Reserved exclusively for sync failure / "Perlu taut ulang") */
+  --md-error: #ba1a1a;
+  --md-on-error: #ffffff;
+  --md-error-container: #ffdad6;
+  --md-on-error-container: #410002;
+
+  /* shadcn/ui semantic mappings */
+  --background: var(--md-surface);
+  --foreground: var(--md-on-surface);
+  --card: var(--md-surface-container-low);
+  --card-foreground: var(--md-on-surface);
+  --popover: var(--md-surface-container);
+  --popover-foreground: var(--md-on-surface);
+  --primary: var(--md-primary);
+  --primary-foreground: var(--md-on-primary);
+  --secondary: var(--md-secondary-container);
+  --secondary-foreground: var(--md-on-secondary-container);
+  --muted: var(--md-surface-container);
+  --muted-foreground: var(--md-on-surface-variant);
+  --accent: var(--md-primary-container);
+  --accent-foreground: var(--md-on-primary-container);
+  --destructive: var(--md-error);
+  --destructive-foreground: var(--md-on-error);
+  --border: var(--md-outline-variant);
+  --input: var(--md-outline-variant);
+  --ring: var(--md-primary);
+
+  /* M3 Corner Scale */
+  --radius-card: 12px;
+  --radius-sheet: 28px;
+  --radius-pill: 9999px;
+
+  /* M3 Expressive Motion (spring used exclusively for card accept) */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-expressive-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --duration-fast: 160ms;
+  --duration-expressive: 320ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --md-surface: #101513;
+    --md-on-surface: #e0e6e3;
+    --md-surface-container-low: #161c1a;
+    --md-surface-container: #1b2220;
+    --md-surface-container-high: #242d2a;
+    --md-on-surface-variant: #bacac4;
+    --md-outline: #869690;
+    --md-outline-variant: #3b4944;
+
+    --md-primary: #88d5c5;
+    --md-on-primary: #00372f;
+    --md-primary-container: #005045;
+    --md-on-primary-container: #b3f1e3;
+
+    --md-secondary: #b1ccc4;
+    --md-on-secondary: #1c352f;
+    --md-secondary-container: #334b45;
+    --md-on-secondary-container: #d6e8e2;
+
+    --md-tertiary: #f2be7a;
+    --md-on-tertiary: #462a00;
+    --md-tertiary-container: #5f3e10;
+    --md-on-tertiary-container: #ffe0b8;
+
+    --md-error: #ffb4ab;
+    --md-on-error: #690005;
+    --md-error-container: #93000a;
+    --md-on-error-container: #ffdad6;
+  }
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  /* Explicit M3 container tokens for card status semantics */
+  --color-surface: var(--md-surface);
+  --color-surface-low: var(--md-surface-container-low);
+  --color-surface-container: var(--md-surface-container);
+  --color-surface-high: var(--md-surface-container-high);
+  --color-on-surface: var(--md-on-surface);
+  --color-on-surface-variant: var(--md-on-surface-variant);
+  --color-primary-container: var(--md-primary-container);
+  --color-on-primary-container: var(--md-on-primary-container);
+  --color-secondary-container: var(--md-secondary-container);
+  --color-on-secondary-container: var(--md-on-secondary-container);
+  --color-tertiary: var(--md-tertiary);
+  --color-on-tertiary: var(--md-on-tertiary);
+  --color-tertiary-container: var(--md-tertiary-container);
+  --color-on-tertiary-container: var(--md-on-tertiary-container);
+  --color-error-container: var(--md-error-container);
+  --color-on-error-container: var(--md-on-error-container);
+
+  --radius-card: var(--radius-card);
+  --radius-sheet: var(--radius-sheet);
+  --radius-pill: var(--radius-pill);
+
+  --font-sans: var(--font-roboto-flex), system-ui, -apple-system, sans-serif;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
+}
+
+/* M3 Expressive emphasized heading — reserved for "Draf Hari Ini" and "Ringkasan Minggu Ini" */
+.type-expressive-title {
+  font-variation-settings: "wght" 650, "wdth" 105;
+  letter-spacing: -0.02em;
+}
+
+/* Expressive spring transition — reserved for card accept */
+.motion-card-accept {
+  transition: transform var(--duration-expressive) var(--ease-expressive-spring),
+    background-color var(--duration-fast) var(--ease-standard);
+}
+
+/* WCAG 2.2 AA SC 2.4.11: visible focus never obscured */
+:focus-visible {
+  outline: 2px solid var(--md-primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .motion-card-accept,
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
