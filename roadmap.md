@@ -59,9 +59,9 @@ flowchart LR
 - [x] Buat guard kepemilikan data (`assertOwnedByUser`) dan seeder 2 akun mahasiswa (`src/db/seed-isolation.ts`) lalu uji akses lintas akun pada semua 6 entitas → **`TC-S1-02`**
 
 ### Tahap 1B — OAuth GitHub & Enkripsi Token
-- [x] Unit test enkripsi AES-256-GCM & redaksi log (`src/lib/__tests__/crypto.test.ts`) → **`TC-S1-05`** *(unit dasar lulus; tambahkan cek DB/log integrasi)*
-- [ ] Buat `GET /api/oauth/github/start` (CSRF `state` di HTTP-only cookie, scope `read:user public_repo`) & `GET /api/oauth/github/callback` → **`TC-S1-03`**, **`TC-S1-04`**
-- [ ] Implementasikan helper refresh token GitHub & fallback `needs_relink` saat expired → **`TC-S1-06`**
+- [x] Unit test enkripsi AES-256-GCM & redaksi log (`src/lib/__tests__/crypto.test.ts`) → **`TC-S1-05`**
+- [x] Buat `GET /api/oauth/github/start` (CSRF `state` di HTTP-only cookie, scope `read:user public_repo`) & `GET /api/oauth/github/callback` → **`TC-S1-03`**, **`TC-S1-04`**
+- [x] Implementasikan helper refresh token GitHub & fallback `needs_relink` saat expired → **`TC-S1-06`**
 
 ### Tahap 1C — OAuth Google (Tanpa Gmail)
 - [ ] Buat `GET /api/oauth/google/start` (`access_type=offline`, `prompt=consent`, `include_granted_scopes=true`, scope `openid email profile calendar.readonly drive.metadata.readonly`) & `GET /api/oauth/google/callback` → **`TC-S1-07`**
