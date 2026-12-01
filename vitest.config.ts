@@ -1,5 +1,8 @@
 import { defineConfig } from "vitest/config";
 import path from "node:path";
+import { loadLocalEnvIfPresent } from "./src/db/connection";
+
+loadLocalEnvIfPresent();
 
 export default defineConfig({
   test: {
