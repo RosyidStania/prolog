@@ -2,13 +2,20 @@ import { defineConfig } from "drizzle-kit";
 import {
   loadLocalEnvIfPresent,
   parsePgConnectionConfig,
+  resolveDbUrl,
+  warnIfSupabaseDirectIpv6Host,
 } from "./src/db/connection";
 
 loadLocalEnvIfPresent();
 
 const parsed = parsePgConnectionConfig(
-  process.env.DATABASE_URL ?? "postgresql://postgres:postgres@localhost:5432/prolog"
+  resolveDbUrl(
+    process.env.DATABASE_URL,
+    "postgresql://postgres:postgres@localhost:5432/prolog"
+  )!
 );
+
+warnIfSupabaseDirectIpv6Host(parsed);
 
 export default defineConfig({
   schema: "./src/db/schema.ts",

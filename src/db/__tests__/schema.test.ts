@@ -4,8 +4,12 @@ import { eq, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { activities, createDb, users } from "@/db";
+import { resolveDbUrl } from "@/db/connection";
 
-const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
+const testDbUrl = resolveDbUrl(
+  process.env.TEST_DATABASE_URL,
+  process.env.DATABASE_URL
+);
 
 describe("S0 database schema integration (TC-S0-01..TC-S0-03)", () => {
   if (!testDbUrl) {
