@@ -81,9 +81,9 @@ flowchart LR
 **Tujuan:** Metadata aktivitas dari GitHub, Calendar, dan Drive tersinkronisasi idempoten dan bisa direview mahasiswa dalam ≤5 menit/hari.
 
 ### Tahap 2A — Connectors Metadata-Only
-- [ ] Buat `src/lib/connectors/github.ts`: baca hanya repo di `allowedRepos`, pisahkan PR vs Issue via key `pull_request`, potong pesan commit ≤140 karakter, buang `files[].patch`, tangani `Link` pagination & backoff `403`/`429` + unit test `fetch` mock → **`TC-S2-01`**, **`TC-S2-02`**, **`TC-S2-03`**
-- [ ] Buat `src/lib/connectors/calendar.ts`: `events.list` (`singleEvents=true`), tangani all-day event & `status=cancelled` + unit test → **`TC-S2-04`**
-- [ ] Buat `src/lib/connectors/drive.ts`: `changes.list` metadata-only (`id,name,mimeType,modifiedTime,webViewLink`), simpan `newStartPageToken` ke `sync_states.cursor_token` + unit test → **`TC-S2-05`**
+- [x] Buat `src/lib/connectors/github.ts`: baca hanya repo di `allowedRepos`, pisahkan PR vs Issue via key `pull_request`, potong pesan commit ≤140 karakter, buang `files[].patch`, tangani `Link` pagination & backoff `403`/`429` + unit test `fetch` mock → **`TC-S2-01`**, **`TC-S2-02`**, **`TC-S2-03`**
+- [x] Buat `src/lib/connectors/calendar.ts`: `events.list` (`singleEvents=true`), tangani all-day event & `status=cancelled` + unit test → **`TC-S2-04`**
+- [x] Buat `src/lib/connectors/drive.ts`: `changes.list` metadata-only (`id,name,mimeType,modifiedTime,webViewLink`), simpan `newStartPageToken` ke `sync_states.cursor_token` + unit test → **`TC-S2-05`**
 
 ### Tahap 2B — Orchestrator Sync, Dedup & Cron
 - [ ] Buat `src/lib/sync/runner.ts`: lock anti-overlap via `sync_states.status`, 3x retry + exponential backoff, 5-menit cursor overlap, idempotent upsert pada `unique(user_id, source, external_id)`, dan generator `draft_entries` → **`TC-S2-06`**, **`TC-S2-07`**
