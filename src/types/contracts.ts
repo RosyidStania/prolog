@@ -1,3 +1,11 @@
+import type {
+  AllowlistedReposConfig,
+  CustomFieldItem,
+  DensityRuleCode,
+  ExportTemplateConfig,
+  GoogleSourceConfig,
+} from "@/db/schema";
+
 export type OAuthProvider = "github" | "google";
 export type LinkedAccountStatus = "connected" | "needs_relink" | "disconnected";
 export type SyncSource = "github" | "calendar" | "drive";
@@ -5,13 +13,19 @@ export type SyncStatus = "idle" | "syncing" | "error";
 export type ActivitySource = "github" | "calendar" | "drive" | "manual";
 export type ActivityCategory = "coding" | "meeting" | "document" | "manual";
 export type DraftStatus = "pending" | "accepted" | "discarded";
+export type DraftGroupingMode = "aggregated" | "individual";
 export type ReportStatus = "queued" | "generating" | "completed" | "failed";
+
+export type ActionResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: string };
 
 export interface StudentProfileDTO {
   id: string;
   name: string;
   email: string;
   timezone: string;
+  draftGroupingMode?: DraftGroupingMode;
   onboardingCompleted: boolean;
 }
 
@@ -25,14 +39,20 @@ export interface InternshipDTO {
   weeklyTargetHours: number;
   allowedRepos: string[];
   privateReposOptIn: boolean;
+  customFields?: CustomFieldItem[];
+  exportTemplate?: ExportTemplateConfig | null;
 }
 
 export interface LinkedAccountDTO {
+  id?: string;
   provider: OAuthProvider;
   providerUsername: string | null;
+  accountLabel?: string | null;
   status: LinkedAccountStatus;
   scopes: string[];
-  hasExportScopes: boolean;
+  allowlistedRepos?: AllowlistedReposConfig | null;
+  sourceConfig?: GoogleSourceConfig | null;
+  hasExportScopes?: boolean;
 }
 
 export interface SyncStateDTO {
@@ -40,6 +60,7 @@ export interface SyncStateDTO {
   status: SyncStatus;
   lastSyncedAt: string | null;
   lastError: string | null;
+  lockedUntil?: string | null;
 }
 
 export interface DraftEntryDTO {
@@ -48,9 +69,14 @@ export interface DraftEntryDTO {
   source: ActivitySource;
   category: ActivityCategory;
   title: string;
+  summary?: string | null;
   durationMinutes: number;
+  isDurationEstimated?: boolean;
+  sourceItemCount?: number;
   impact: string | null;
   status: DraftStatus;
+  hasDensityFlag?: boolean;
+  densityFlagReasons?: string[];
   externalUrl?: string | null;
 }
 
@@ -58,14 +84,10 @@ export interface WellbeingSignalDTO {
   signalDate: string;
   densityScore: 0 | 1 | 2 | 3;
   triggeredRules: Array<{
-    code:
-      | "high_daily_duration"
-      | "back_to_back_meetings"
-      | "short_breaks"
-      | "after_hours"
-      | "weekend_activity";
+    code: DensityRuleCode;
     reason: string;
   }>;
+  reasons?: string[];
   nudgeDismissedAt: string | null;
 }
 
@@ -75,8 +97,9 @@ export interface ReportDTO {
   periodStart: string;
   periodEnd: string;
   status: ReportStatus;
-  googleDocUrl: string | null;
-  googleSheetUrl: string | null;
+  filename?: string | null;
+  googleDocUrl?: string | null;
+  googleSheetUrl?: string | null;
   errorMessage: string | null;
   entryCount: number;
   createdAt: string;
@@ -93,6 +116,5 @@ export interface SyncTriggerResponse {
 export interface ExportReportResponse {
   reportId: string;
   status: ReportStatus;
-  requiresGoogleExportConsent: boolean;
-  consentUrl?: string;
+  filename?: string;
 }

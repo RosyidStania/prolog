@@ -1,27 +1,25 @@
 import type { Metadata } from "next";
-import { Playfair_Display, Roboto_Flex } from "next/font/google";
+import { Geist_Mono, Inter } from "next/font/google";
 import Script from "next/script";
 import { Toaster } from "sonner";
 import "./globals.css";
 
-const robotoFlex = Roboto_Flex({
-  variable: "--font-roboto-flex",
+const inter = Inter({
+  variable: "--font-inter",
   subsets: ["latin"],
   display: "swap",
 });
 
-const playfairDisplay = Playfair_Display({
-  variable: "--font-editorial-serif",
+const geistMono = Geist_Mono({
+  variable: "--font-geist-mono",
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  style: ["normal", "italic"],
   display: "swap",
 });
 
 export const metadata: Metadata = {
-  title: "Prolog | Internship Log & Digital Wellbeing",
+  title: "Prolog | SDG Digital Wellbeing Internship Log",
   description:
-    "Logbook magang otomatis berbasis metadata untuk mahasiswa, lengkap dengan sinyal kepadatan kerja dan export ke Google Docs serta Sheets.",
+    "Ruang kerja logbook magang otomatis berbasis metadata untuk mahasiswa dengan deteksi sinyal kepadatan kerja (UN SDG 3) dan export Excel (.xlsx) sesuai format prodi.",
 };
 
 const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("prolog-theme");if(t==="light"||t==="dark"){document.documentElement.dataset.theme=t;}}catch(e){}})();`;
@@ -31,7 +29,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html
       lang="id"
       suppressHydrationWarning
-      className={`${robotoFlex.variable} ${playfairDisplay.variable} h-full antialiased`}
+      className={`${inter.variable} ${geistMono.variable} h-full antialiased`}
     >
       <head>
         <Script id="prolog-theme-init" strategy="beforeInteractive">

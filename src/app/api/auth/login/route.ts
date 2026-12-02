@@ -52,7 +52,7 @@ export async function POST(request: NextRequest) {
     .where(eq(users.email, normalizedEmail))
     .limit(1);
 
-  if (!found) {
+  if (!found || !found.passwordHash) {
     return NextResponse.json(
       { error: INVALID_CREDENTIALS_MESSAGE },
       { status: 401 }

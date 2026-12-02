@@ -3,18 +3,28 @@
 import { Suspense, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { OAuthLoginButtons } from "@/components/oauth-login-buttons";
 import { PrologLogo } from "@/components/prolog-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { sanitizeRedirectPath } from "@/lib/redirect";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { isSupabaseAuthConfigured } from "@/lib/supabase/config";
 
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextPath = sanitizeRedirectPath(searchParams.get("next"));
+  const rawNext = searchParams.get("next");
+  const nextPath =
+    rawNext && rawNext !== "/" ? sanitizeRedirectPath(rawNext) : "/drafts/today";
+  const callbackError = searchParams.get("error");
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    callbackError
+      ? "Autentikasi tidak dapat diselesaikan. Silakan coba masuk kembali."
+      : null
+  );
   const [submitting, setSubmitting] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -23,6 +33,32 @@ function LoginForm() {
     setSubmitting(true);
 
     try {
+      if (isSupabaseAuthConfigured()) {
+        const supabase = createSupabaseBrowserClient();
+        const { error: signInError } = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        });
+        if (signInError) {
+          const msg = signInError.message || "";
+          if (/email not confirmed/i.test(msg)) {
+            setError(
+              "Email belum dikonfirmasi. Cek kotak masuk Anda atau matikan 'Confirm email' di Supabase Auth untuk mode dev."
+            );
+          } else {
+            setError(
+              msg
+                ? `Gagal masuk: ${msg}`
+                : "Email atau kata sandi tidak valid."
+            );
+          }
+          return;
+        }
+        router.push(nextPath);
+        router.refresh();
+        return;
+      }
+
       const response = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -34,7 +70,9 @@ function LoginForm() {
       };
 
       if (!response.ok) {
-        setError(data.error ?? "Gagal masuk. Periksa kembali email dan kata sandi.");
+        setError(
+          data.error ?? "Gagal masuk. Periksa kembali email dan kata sandi."
+        );
         return;
       }
 
@@ -48,99 +86,128 @@ function LoginForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="mt-6 flex flex-col gap-4" noValidate>
+    <div className="mt-6 flex flex-col gap-5">
       {error && (
         <div
           role="alert"
-          className="rounded-[var(--radius-card)] bg-error-container px-4 py-3 text-sm text-on-error-container"
+          className="rounded-[var(--radius-button)] bg-error-container px-4 py-3 text-sm text-on-error-container"
         >
           {error}
         </div>
       )}
 
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="login-email" className="text-sm font-medium text-on-surface">
-          Email mahasiswa
-        </label>
-        <input
-          id="login-email"
-          name="email"
-          type="email"
-          autoComplete="email"
-          required
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          placeholder="nama@kampus.ac.id"
-          className="min-h-[44px] rounded-[var(--radius-card)] border border-border bg-surface px-3.5 text-sm text-on-surface placeholder:text-on-surface-variant/70"
-        />
+      <OAuthLoginButtons nextPath={nextPath} onError={setError} />
+
+      <div className="relative flex items-center py-1">
+        <div className="flex-grow border-t border-border" />
+        <span className="mx-3 shrink text-xs text-muted-foreground">
+          atau masuk dengan email
+        </span>
+        <div className="flex-grow border-t border-border" />
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="login-password" className="text-sm font-medium text-on-surface">
-          Kata sandi
-        </label>
-        <input
-          id="login-password"
-          name="password"
-          type="password"
-          autoComplete="current-password"
-          required
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder="Minimal 8 karakter"
-          className="min-h-[44px] rounded-[var(--radius-card)] border border-border bg-surface px-3.5 text-sm text-on-surface placeholder:text-on-surface-variant/70"
-        />
-      </div>
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
+        <div className="flex flex-col gap-1.5">
+          <label
+            htmlFor="login-email"
+            className="text-xs font-medium text-foreground"
+          >
+            Email mahasiswa
+          </label>
+          <input
+            id="login-email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="nama@kampus.ac.id"
+            className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground"
+          />
+        </div>
 
-      <button
-        type="submit"
-        disabled={submitting}
-        className="mt-2 inline-flex min-h-[44px] items-center justify-center rounded-none bg-primary px-6 text-xs uppercase tracking-[0.12em] font-medium text-primary-foreground hover:opacity-85 disabled:opacity-60 transition-opacity cursor-pointer"
-      >
-        {submitting ? "Memproses..." : "Masuk ke Prolog"}
-      </button>
-    </form>
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between">
+            <label
+              htmlFor="login-password"
+              className="text-xs font-medium text-foreground"
+            >
+              Kata sandi
+            </label>
+            <Link
+              href="/forgot-password"
+              className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-4"
+            >
+              Lupa kata sandi?
+            </Link>
+          </div>
+          <input
+            id="login-password"
+            name="password"
+            type="password"
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Minimal 8 karakter"
+            className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground"
+          />
+        </div>
+
+        <button
+          type="submit"
+          disabled={submitting}
+          className="mt-1 inline-flex min-h-[44px] items-center justify-center rounded-[var(--radius-button)] bg-primary px-5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60 transition-opacity cursor-pointer"
+        >
+          {submitting ? "Memproses..." : "Masuk ke Prolog"}
+        </button>
+      </form>
+    </div>
   );
 }
 
 export default function LoginPage() {
   return (
-    <main className="min-h-screen bg-surface text-on-surface flex flex-col items-center justify-center px-4 py-12">
+    <main className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center px-4 py-12">
       <div className="w-full max-w-md">
-        <div className="flex items-center justify-between mb-8">
-          <div className="inline-flex items-center gap-3 text-on-surface">
-            <PrologLogo className="h-8 w-auto" />
-            <span className="font-serif text-xl tracking-[0.16em] uppercase">
+        <div className="flex items-center justify-between mb-6">
+          <div className="inline-flex items-center gap-2.5 text-foreground">
+            <PrologLogo className="h-7 w-auto" />
+            <span className="text-base font-semibold tracking-tight">
               Prolog
             </span>
           </div>
           <ThemeToggle compact />
         </div>
 
-        <section className="rounded-[var(--radius-card)] border border-border bg-surface-low p-7 sm:p-9">
-          <p className="text-[11px] uppercase tracking-[0.16em] text-on-surface-variant">
+        <section className="rounded-[var(--radius-card)] border border-border bg-card p-6 sm:p-8">
+          <p className="text-xs font-medium text-muted-foreground">
             Akses Mahasiswa
           </p>
-          <h1 className="type-expressive-title text-3xl text-on-surface mt-1">
-            Masuk <span className="italic">ke akun Anda</span>
+          <h1 className="type-expressive-title text-2xl text-foreground mt-1">
+            Masuk ke akun Anda
           </h1>
-          <p className="text-sm text-on-surface-variant mt-2 leading-relaxed">
-            Catat aktivitas magang harian dan pantau kepadatan kerja Anda dengan tenang.
+          <p className="text-sm text-muted-foreground mt-1.5 leading-relaxed">
+            Catat aktivitas magang harian dan pantau kepadatan kerja Anda dengan
+            tenang.
           </p>
 
           <Suspense
             fallback={
-              <p className="mt-6 text-sm text-on-surface-variant">Memuat formulir...</p>
+              <p className="mt-6 text-sm text-muted-foreground">
+                Memuat formulir...
+              </p>
             }
           >
             <LoginForm />
           </Suspense>
 
-          <p className="mt-6 text-center text-sm text-on-surface-variant">
+          <p className="mt-6 text-center text-sm text-muted-foreground">
             Belum punya akun?{" "}
             <Link
               href="/register"
-              className="font-medium text-primary underline underline-offset-4"
+              className="font-medium text-foreground underline underline-offset-4"
             >
               Daftar sekarang
             </Link>

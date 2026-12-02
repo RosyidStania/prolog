@@ -33,5 +33,13 @@ describe("generated Drizzle SQL migration artifacts", () => {
     expect(combinedSql).not.toMatch(/CREATE TABLE "reviews"/i);
     expect(combinedSql).toContain("draft_entries_activity_id_idx");
     expect(combinedSql).toContain("activities_user_source_external_uidx");
+    expect(combinedSql).toContain("activities_draft_entry_id_idx");
+    expect(combinedSql).toContain("sync_states_cron_idx");
+    expect(combinedSql).toContain("draft_grouping_mode");
+    expect(combinedSql).toContain("custom_fields");
+    expect(combinedSql).toContain("export_template");
+    expect(combinedSql).toContain("has_density_flag");
+    expect(combinedSql).toContain("density_flag_reasons");
+    expect(combinedSql).toContain('"filename"');
   });
 });

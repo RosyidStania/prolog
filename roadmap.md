@@ -1,18 +1,30 @@
-# Roadmap Implementasi & Penyelesaian Test Case — Prolog
+# Roadmap Implementasi — Prolog (*Project Log*)
 
-Panduan kerja bertahap dari `S0-Foundation` sampai `S4-Export` (target deadline **15 Desember 2026**) untuk menuntaskan seluruh **51 test case** pada [docs/test-cases.md](docs/test-cases.md) di codebase Next.js Full-Stack ini.
+Panduan kerja bertahap dari `S0-Foundation` sampai `S4-Export` menuju rilis **`v1.0.0` (Deadline: Selasa, 15 Desember 2026)** untuk kompetisi **TECHCOMFEST 2027 (UN SDG 3 — *Good Health and Well-Being*)**.
+
+Dokumen ini diselaraskan dengan spesifikasi final Amru dan prioritas **Lean Scope (Opsi B)** di [GitHub Project #8](https://github.com/users/amrudzr/projects/8):
+- [docs/BRD.md](docs/BRD.md) *(Final v3.0)*
+- [docs/PRD.md](docs/PRD.md) *(Final v1.0)*
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) *(Final v1.0)*
+
+> **Prinsip Penguncian Scope (Anti-Scope Guardrails):**
+> - **Single-role `Mahasiswa` saja** (tanpa login dosen/mentor, tanpa tabel `reviews`).
+> - **Export memakai Excel (`.xlsx`) via ExcelJS** (tanpa export Google Docs/Sheets di MVP).
+> - **Metadata-only & Zero-Trust DB**: tanpa `files[].patch`/diff, tanpa isi dokumen Drive, **0 scope `gmail.*`**, enkripsi **AES-256-GCM pada 7 kolom sensitif (Opsi 7a)**.
+> - **100% Deterministik**: tanpa AI/ML/LLM, tanpa gamifikasi (*streak*/skor produktivitas/*leaderboard*), tanpa efek suara, tanpa komponen UI Pro berbayar.
 
 ---
 
-## Ringkasan Timeline & Milestone
+## Ringkasan Timeline & Milestone (Lean Scope Opsi B)
 
-| Sprint | Target Tanggal | Fokus Utama | Test Case | Tag Rilis |
+| Sprint | Target Tanggal | Fokus Utama (Teknis — `Rosyid` / `Both`) | Fokus Non-Teknis (`Amru`) | Tag Rilis |
 |---|---|---|---|---|
-| **S0-Foundation** | Sel 1 – Rab 2 Des 2026 | Migrasi DB 8 tabel, kontrak API, token M3, CI | `TC-S0-01` – `TC-S0-06` (6 TC) | `s0-done` |
-| **S1-Sync** | Kam 3 – Sab 5 Des 2026 | Auth mahasiswa, isolasi akun, OAuth GitHub & Google, Onboarding, Allowlist | `TC-S1-01` – `TC-S1-12` (12 TC) | `s1-done` |
-| **S2-Review** | Min 6 – Sel 8 Des 2026 | Connector GitHub/Calendar/Drive, Sync & Dedup, Draf Hari Ini, Input Manual & Shortcut | `TC-S2-01` – `TC-S2-14` (14 TC) | `s2-done` |
-| **S3-Signal** | Rab 9 – Kam 10 Des 2026 | Sinyal kepadatan rule-based, Ringkasan Mingguan & Nudge, Layar Export | `TC-S3-01` – `TC-S3-10` (10 TC) | `s3-done` |
-| **S4-Export** | Jum 11 – Min 13 Des 2026 *(Buffer 14 Des)* | Export Google Docs + Sheets, Retensi 90 hari, Audit A11y, Deploy Produksi | `TC-S4-01` – `TC-S4-09` (9 TC) | `s4-done` |
+| **S0-Foundation** | Kam 3 – Jum 4 Des 2026 | Kunci kontrak skema DB & API, migrasi 8 tabel + RLS, Design System *Calm Dashboard* & App Shell | Setup Supabase/Vercel/OAuth, Wireframe 5 layar & contoh format Excel prodi | `s0-done` |
+| **S1-Sync** | Sab 5 – Sen 7 Des 2026 | Migrasi **Supabase Auth (Opsi A)** + RLS, OAuth GitHub & Google Calendar (Lean: 1 akun) + enkripsi 7 kolom, Onboarding & Allowlist | Skenario data demo 2 minggu (`seed.ts`), Draft Proposal TECHCOMFEST 2027 | `s1-done` |
+| **S2-Review** | Sen 7 – Rab 9 Des 2026 | Connector GitHub & Calendar, Scheduler `pg_cron` batch + Estimasi Durasi (**Opsi 3b**), Layar `/drafts/today` (Agregasi/1:1, Flag **5a**, `A`/`E`/`X`) & `+ Aktivitas` | Checklist QA per layar (PRD AC) & uji Vercel Preview, Pitch Deck | `s2-done` |
+| **S3-Signal** | Kam 10 – Jum 11 Des 2026 | Engine `DensitySignal` (5 aturan murni TS), `/summary/weekly` (Recharts + `sr-only` + nudge), `/reports` (Logbook DataTable & panel `Sesuaikan Format Prodi`) | Skrip Demo 90 Detik, Bank Q&A Juri, Audit Aksesibilitas (`axe DevTools`) | `s3-done` |
+| **S4-Export** | Sab 12 – Min 13 Des 2026 *(Buffer 14 Des)* | Export 1-klik **Excel (`.xlsx`)** via ExcelJS, `seed.ts` & polish UI/a11y, Deploy produksi Vercel + Supabase + `pg_cron` + `keep-alive` | Rekam Video Demo 90 Detik, Screenshot Light/Dark & Gladi Bersih Final | `s4-done` / `v1.0.0` |
+| **Stretch (P2)** | Min 13 – Sen 14 Des 2026 *(Opsional pasca-MVP)* | Retensi 90 hari (`pg_cron` SQL), Multi-Akun GitHub/Google & Opt-in Repo Privat Org, Connector Google Drive Metadata (`9route`) | — | — |
 
 ---
 
@@ -20,125 +32,145 @@ Panduan kerja bertahap dari `S0-Foundation` sampai `S4-Export` (target deadline 
 
 ```mermaid
 flowchart LR
-  S0["S0: DB Migrate & CI"] --> S1A["S1: Auth & Session"]
-  S1A --> S1B["S1: OAuth GitHub & Google"]
-  S1B --> S1C["S1: Onboarding & Allowlist"]
-  S1C --> S2A["S2: Connectors & Sync Job"]
-  S2A --> S2B["S2: Draf Hari Ini & Shortcut"]
-  S2B --> S3A["S3: Density Signal & Mingguan"]
-  S2B --> S3B["S3: Layar Export & Riwayat"]
-  S3B --> S4A["S4: Google Docs + Sheets Export"]
-  S4A --> S4B["S4: Prune 90 Hari, Audit A11y & Deploy"]
+  S0["S0: Schema 8 Tabel + RLS & Calm UI"] --> S1A["S1: Supabase Auth (Opsi A) & RLS"]
+  S1A --> S1B["S1: OAuth GitHub & Calendar + AES-256-GCM (7 Kolom)"]
+  S1B --> S1C["S1: Onboarding & Allowlist Repo"]
+  S1C --> S2A["S2: Connectors, pg_cron Batch & Estimasi Durasi (3b)"]
+  S2A --> S2B["S2: /drafts/today (Agregasi/1:1, Flag 5a, A/E/X)"]
+  S2B --> S3A["S3: DensitySignal (5 Aturan) & /summary/weekly"]
+  S2B --> S3B["S3: /reports Logbook DataTable & Format Prodi"]
+  S3B --> S4A["S4: Export Excel (.xlsx) ExcelJS & Riwayat"]
+  S4A --> S4B["S4: seed.ts, Audit A11y & Deploy Vercel+Supabase"]
+  S4B -.-> STR["Stretch (P2): Retensi 90 Hari, Multi-Akun, Drive"]
 ```
 
 ---
 
-## Sprint 0: `S0-Foundation` (Sel 1 – Rab 2 Des 2026)
+## Sprint 0: `S0-Foundation` (3 – 4 Des 2026)
 
-**Status saat ini:** Scaffolding Next.js, skema Drizzle 8 tabel (`src/db/schema.ts`), token M3 (`/dev/tokens`), helper enkripsi (`src/lib/crypto.ts`), dan CI sudah siap. Tinggal menjalankan migrasi ke PostgreSQL lokal/cloud dan verifikasi visual.
+**Tujuan:** Menyelaraskan fondasi codebase Next.js 16 + Drizzle + Tailwind v4 ke kontrak final `ARCHITECTURE.md` (8 tabel + RLS + Supavisor `:6543`) dan sistem desain *Calm Productivity & Data Dashboard*.
 
 ### Checklist Pekerjaan
-- [x] Scaffold Next.js App Router + TypeScript + Tailwind v4 + Vitest + CI (`.github/workflows/ci.yml`) → **`TC-S0-04`**
-- [x] Definisikan skema 8 tabel inti di `src/db/schema.ts` tanpa tabel `reviews`
-- [x] Buat token M3 Expressive (`src/app/globals.css`) & halaman cek kontras `/dev/tokens` → **`TC-S0-05`**, **`TC-S0-06`**
-- [x] Salin `.env.example` ke `.env.local`, isi `DATABASE_URL`, `AUTH_SECRET`, dan `TOKEN_ENCRYPTION_KEY`
-- [x] Jalankan `npm run db:generate && npm run db:migrate` lalu tulis integration test schema untuk verifikasi 8 tabel, constraint unik `activities(user_id, source, external_id)`, dan enum `source` → **`TC-S0-01`**, **`TC-S0-02`**, **`TC-S0-03`**
-- [x] Verifikasi visual `/dev/tokens` dan 5 halaman dasar di mode light & dark (`npm run dev`)
+- [x] Scaffold Next.js 16 App Router + TypeScript + Tailwind v4 + Drizzle ORM + Vitest + CI (`.github/workflows/ci.yml`)
+- [x] **Kunci kontrak skema DB & API (`Both`)**: selaraskan `docs/contract.md` dan `src/db/schema.ts` dengan `docs/ARCHITECTURE.md` (migrasi `drizzle/0001_smooth_pet_avengers.sql` sudah diterapkan; `DIRECT_DATABASE_URL` aktif di `drizzle.config.ts`):
+  - Tambah kolom `users.draft_grouping_mode` (`aggregated` | `individual`) & `users.last_manual_sync_at` (`password_hash` nullable untuk Opsi A)
+  - Tambah `internships.custom_fields` & `internships.export_template` (JSONB)
+  - Tambah `linked_accounts.account_label`, `allowlisted_repos`, `source_config` (`9route`)
+  - Tambah `sync_states.linked_account_id`, `locked_until`, index `sync_states_cron_idx`; `activities.linked_account_id`, `draft_entry_id` (`ON DELETE SET NULL`), `is_duration_estimated`
+  - Tambah `draft_entries.summary`, `is_duration_estimated`, `source_item_count`, `has_density_flag`, `density_flag_reasons` (Opsi 5a), `reports.filename`, dan `wellbeing_signals.reasons`
+- [x] **Kebijakan RLS & Trigger Supabase**: SQL migrasi idempoten [supabase/migrations/20261203000000_rls_and_auth_trigger.sql](supabase/migrations/20261203000000_rls_and_auth_trigger.sql) untuk policy `auth.uid() = id/user_id` pada 8 tabel + trigger `on_auth_user_created` siap dijalankan di Supabase SQL Editor / `supabase db push`
+- [x] **Design System *Calm Dashboard* & App Shell**:
+  - Konfigurasi `Inter` + `Geist Mono` (`tabular-nums`), palet netral *warm zinc* Light/Dark, 4 token status kartu (`auto`, `manual`, `flag` amber `--signal-*`, `error` `--destructive`), skala sudut `12px`/`16px`/`8px`/`pill` di `src/app/globals.css`, `src/app/layout.tsx`, & `DESIGN.md`
+  - Bangun App Shell responsif (`md:` sidebar rail `≥ 768px`, bottom nav `< 768px`) dan petakan 5 route inti: `/onboarding`, `/drafts/today`, `/summary/weekly`, `/reports`, `/settings/internship` (dengan redirect kompatibel dari route lama)
+  - Perbarui `/dev/tokens` untuk verifikasi kontras WCAG 2.2 AA (`≥ 4.5:1`) Light/Dark & 4 status kartu
 
-**Gate selesai S0:** `npm run typecheck && npm run lint && npm run test && npm run build` lulus, migrasi DB sukses, tag `s0-done`.
-
----
-
-## Sprint 1: `S1-Sync` (Kam 3 – Sab 5 Des 2026)
-
-**Tujuan:** Mahasiswa bisa register/login dengan isolasi data ketat, menautkan GitHub & Google OAuth secara aman (token terenkripsi), menyelesaikan onboarding, dan mengatur allowlist repo.
-
-### Tahap 1A — Auth Mahasiswa & Isolasi Data
-- [x] Buat modul auth & session cookie terenkripsi (`src/lib/auth.ts`, password hashing `scrypt`/`argon2`, helper `requireUser()`)
-- [x] Buat Route Handlers `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` + halaman `/login` & `/register` → **`TC-S1-01`**
-- [x] Buat guard kepemilikan data (`assertOwnedByUser`) dan seeder 2 akun mahasiswa (`src/db/seed-isolation.ts`) lalu uji akses lintas akun pada semua 6 entitas → **`TC-S1-02`**
-
-### Tahap 1B — OAuth GitHub & Enkripsi Token
-- [x] Unit test enkripsi AES-256-GCM & redaksi log (`src/lib/__tests__/crypto.test.ts`) → **`TC-S1-05`**
-- [x] Buat `GET /api/oauth/github/start` (CSRF `state` di HTTP-only cookie, scope `read:user public_repo`) & `GET /api/oauth/github/callback` → **`TC-S1-03`**, **`TC-S1-04`**
-- [x] Implementasikan helper refresh token GitHub & fallback `needs_relink` saat expired → **`TC-S1-06`**
-
-### Tahap 1C — OAuth Google (Tanpa Gmail)
-- [x] Buat `GET /api/oauth/google/start` (`access_type=offline`, `prompt=consent`, `include_granted_scopes=true`, scope `openid email profile calendar.readonly drive.metadata.readonly`) & `GET /api/oauth/google/callback` → **`TC-S1-07`**
-- [x] Tangani `invalid_grant` / token expired dengan mengubah `linked_accounts.status` ke `needs_relink` (`'Perlu taut ulang'`) → **`TC-S1-08`**
-
-### Tahap 1D — Onboarding Wizard & Allowlist Repo
-- [x] Bangun wizard 3 langkah di `/onboarding` (profil `internships` + target jam mingguan → tautan GitHub → tautan Google, tombol `Lewati dulu`) → **`TC-S1-09`**
-- [x] Tambahkan aksi unlink dengan 5 detik `sonner` undo toast (tanpa modal blokir) dan navigasi keyboard penuh → **`TC-S1-10`**
-- [x] Buat `GET /api/github/repos`, `PATCH /api/internship/allowlist`, dan re-consent opt-in scope `repo` privat + UI di `/pengaturan` → **`TC-S1-11`**, **`TC-S1-12`**
-
-**Gate selesai S1:** Semua 12 TC S1 lulus (termasuk test isolasi 2 akun), CI hijau, tag `s1-done`.
+**Gate selesai S0:** `npm run typecheck && npm run lint && npm run test && npm run build` lulus, migrasi 8 tabel + RLS sukses, tag `s0-done`.
 
 ---
 
-## Sprint 2: `S2-Review` (Min 6 – Sel 8 Des 2026)
+## Sprint 1: `S1-Sync` (5 – 7 Des 2026) — *MVP-Lean (Opsi B)*
 
-**Tujuan:** Metadata aktivitas dari GitHub, Calendar, dan Drive tersinkronisasi idempoten dan bisa direview mahasiswa dalam ≤5 menit/hari.
+**Tujuan:** Mahasiswa login 1-klik lewat Supabase Auth (terpisah dari integrasi data), isolasi data ketat (RLS + server guard), menautkan 1 akun GitHub (publik/personal) & 1 akun Google Calendar (tanpa Gmail) dengan enkripsi AES-256-GCM pada 7 kolom.
+
+### Tahap 1A — Migrasi ke Supabase Auth (Opsi A) & Isolasi Data
+- [x] Pasang `@supabase/ssr` & `@supabase/supabase-js`; buat client browser/server (`src/lib/supabase/*`) dan perbarui `src/proxy.ts` untuk refresh sesi Supabase + proteksi route `(app)`
+- [x] Buat helper `requireAuthUser()` (`src/lib/auth/guard.ts`) menggunakan `supabase.auth.getUser()` (bukan `getSession()`) + sinkronisasi idempoten `public.users` + filter eksplisit `eq(table.userId, user.id)`
+- [x] Bangun `/login`, `/register`, `/forgot-password` (tombol 1-klik **Lanjutkan dengan Google** via **Google Identity Services + `signInWithIdToken` + SHA-256 nonce** agar tampil *"Login ke Prolog"* & **Lanjutkan dengan GitHub** scope identitas dasar Opsi A + fallback email/password), `/auth/callback`, dan `POST /api/auth/sync-profile` *(terverifikasi live di Supabase Auth)*
+- [x] Verifikasi isolasi lintas akun (Mahasiswa A tidak bisa mengakses/mutasi data Mahasiswa B → `403`/`404`) & unit test guard (`src/lib/auth/__tests__/guard.test.ts`)
+
+### Tahap 1B — Enkripsi 7 Kolom (Opsi 7a) & OAuth GitHub (Lean: 1 Akun)
+- [x] Modul enkripsi AES-256-GCM (`src/lib/crypto.ts`) + unit test & redaksi secret (`gho_`, `ghu_`, `ya29.`, `Bearer`)
+- [ ] Terapkan format `v1:<iv>:<tag>:<cipher>` dan pastikan enkripsi mencakup **7 kolom sensitif (Opsi 7a)**: `linked_accounts.access_token`, `linked_accounts.refresh_token`, `activities.title`, `draft_entries.title`, `draft_entries.summary`, `draft_entries.impact_note`, `reports.title`
+- [x] Alur OAuth GitHub dasar & CSRF `state` `HttpOnly` sudah ada — selaraskan endpoint ke `/api/oauth/github/{connect,callback}` (scope `read:user public_repo read:org`, token non-expiring, `401` → `needs_relink`)
+
+### Tahap 1C — OAuth Google Calendar (Lean: 1 Akun, Tanpa Gmail)
+- [x] Alur OAuth Google dasar & penanganan `invalid_grant` → `needs_relink` sudah ada — selaraskan endpoint ke `/api/oauth/google/{connect,callback}` (`access_type=offline`, `prompt=select_account consent`, `include_granted_scopes=true`, scope `openid email profile calendar.readonly`, **0 scope `gmail.*`**)
+
+### Tahap 1D — Onboarding Wizard & Allowlist Repo GitHub
+- [x] Wizard 3 langkah di `/onboarding` (profil `internships` → tautan GitHub → tautan Google, tombol `'Lewati dulu'`, putus tautan *toast undo* 5 detik `sonner` tanpa memutus sesi login) — selaraskan dengan Supabase Auth & Server Actions (`saveInternshipAction`, `unlinkAccountAction`)
+- [x] Pengambilan daftar repo & simpan allowlist sudah ada — selaraskan UI & `updateAllowlistAction` di `/settings/internship` (Lean: repo publik & personal)
+
+**Gate selesai S1:** Auth Supabase 1-klik + fallback email lulus, isolasi 2 akun terbukti, token & teks terenkripsi AES-256-GCM tanpa bocor ke log, CI hijau, tag `s1-done`.
+
+---
+
+## Sprint 2: `S2-Review` (7 – 9 Des 2026) — *MVP-Lean (Opsi B)*
+
+**Tujuan:** Metadata GitHub & Google Calendar tersinkronisasi terjadwal (`pg_cron`) maupun manual (throttle 1×/mnt), durasi terestimasi deterministik, dan mahasiswa dapat meninjau draf harian dalam ≤ 5 menit.
 
 ### Tahap 2A — Connectors Metadata-Only
-- [x] Buat `src/lib/connectors/github.ts`: baca hanya repo di `allowedRepos`, pisahkan PR vs Issue via key `pull_request`, potong pesan commit ≤140 karakter, buang `files[].patch`, tangani `Link` pagination & backoff `403`/`429` + unit test `fetch` mock → **`TC-S2-01`**, **`TC-S2-02`**, **`TC-S2-03`**
-- [x] Buat `src/lib/connectors/calendar.ts`: `events.list` (`singleEvents=true`), tangani all-day event & `status=cancelled` + unit test → **`TC-S2-04`**
-- [x] Buat `src/lib/connectors/drive.ts`: `changes.list` metadata-only (`id,name,mimeType,modifiedTime,webViewLink`), simpan `newStartPageToken` ke `sync_states.cursor_token` + unit test → **`TC-S2-05`**
+- [x] `src/lib/connectors/github.ts`: hanya repo allowlist, commits (`≤ 140` karakter, tanpa `files[].patch`/diff), PR vs Issue (`pull_request`), pagination `Link`, backoff `403`/`429` + unit test — selaraskan output `raw_metadata` & enkripsi `title`
+- [x] `src/lib/connectors/calendar.ts`: `events.list` (`singleEvents=true`, `orderBy=startTime`), tangani *all-day event* & `status=cancelled` + unit test — selaraskan dengan `source_config` & enkripsi `title`
+  *(Catatan: `src/lib/connectors/drive.ts` sudah tersedia sebagai fondasi; integrasi penuh diaktifkan di item Stretch #30.)*
 
-### Tahap 2B — Orchestrator Sync, Dedup & Cron
-- [ ] Buat `src/lib/sync/runner.ts`: lock anti-overlap via `sync_states.status`, 3x retry + exponential backoff, 5-menit cursor overlap, idempotent upsert pada `unique(user_id, source, external_id)`, dan generator `draft_entries` → **`TC-S2-06`**, **`TC-S2-07`**
-- [ ] Lengkapi `POST /api/sync` dengan rate-limit `1x/menit/mahasiswa` (`429`) → **`TC-S2-08`**
-- [ ] Buat `POST /api/cron/sync` dengan validasi header `Authorization: Bearer <CRON_SECRET>` (`401` jika tidak valid) → **`TC-S2-09`**
+### Tahap 2B — Scheduler `pg_cron` Batching, Estimasi Durasi (Opsi 3b) & Upsert
+- [ ] Buat `src/lib/sync/duration-estimator.ts` (**Opsi 3b**): klaster sesi GitHub (repo & `work_date` sama, jeda `≤ 30` mnt → `min(120, span + 15)` mnt; item tunggal `15` mnt; `is_duration_estimated = true`), Calendar memakai durasi aktual (`is_duration_estimated = false`)
+- [ ] Buat `src/lib/sync/draft-materializer.ts`: mode **Agregasi (default)** per repo & `work_date` pada draf `pending` (tidak pernah memutasi draf `accepted`/`dismissed`) vs mode **Detail 1:1** (`users.draft_grouping_mode`)
+- [ ] Buat `src/lib/sync/orchestrator.ts` & `POST /api/cron/sync` (`Authorization: Bearer <CRON_SECRET>`, batch maks. **5 akun** `ORDER BY last_synced_at ASC NULLS FIRST LIMIT 5`, atomic lock `sync_states.locked_until` 60 mnt, retry eksponensial maks. 3×, overlap 5 mnt, idempotent upsert `unique(user_id, source, external_id)`)
+- [ ] Buat `POST /api/sync` (cek atomik `users.last_manual_sync_at` → `429` jika `< 60` detik, eksekusi non-blocking via Next.js `after()`) & `GET /api/sync/status` (lightweight polling)
 
-### Tahap 2C — Layar Draf Hari Ini, Input Manual & Shortcut
-- [ ] Buat `GET /api/drafts`, `POST /api/drafts`, `PATCH /api/drafts/[id]` (aksi `accept`, `edit impact`, `discard`, `restore`)
-- [ ] Bangun UI Draf Hari Ini di `src/app/page.tsx`: 4 grup (`Coding`, `Rapat`, `Dokumen`, `Manual`), inline edit hanya `dampak/hasil`, optimistic Discard + `sonner` undo toast & rollback saat gagal, polling status sync, empty state persis `'Tidak ada aktivitas tercatat. Tidak apa-apa.'`, dan `prefers-reduced-motion` → **`TC-S2-10`**, **`TC-S2-11`**, **`TC-S2-12`**, **`TC-S2-13`**
-- [ ] Bangun modal/sheet `+ Aktivitas` (radius `28px`, maks 3 field: `judul`, `durasi`, `dampak/hasil`, `source=manual`, `secondary-container`) + keyboard shortcut `ArrowUp`/`ArrowDown` & `A`/`E`/`X` yang nonaktif di dalam `<input>`/`<textarea>` → **`TC-S2-14`**
+### Tahap 2C — Layar `/drafts/today`, Input Manual Cepat & Pintasan Keyboard
+- [ ] Buat Server Actions (`src/actions/drafts.ts`): `acceptDraftAction`, `updateDraftAction` (`impact_note` + opsional koreksi durasi → re-run `DensitySignal`), `dismissDraftAction`, `restoreDraftAction`, `createManualActivityAction`, `toggleDraftGroupingModeAction`
+- [ ] Bangun `/drafts/today`: 4 grup (`Coding`, `Rapat`, `Dokumen`, `Manual`), toggle `Ringkas / Agregasi` vs `Detail 1:1`, cooldown client 60 detik pada `'Sync sekarang'`, kartu status `auto`/`manual`/`flag` amber (**Opsi 5a**)/`error`, 1 momen *tactile spring* (`motion`) saat Terima (`prefers-reduced-motion` aware), *optimistic UI* + *toast undo* 5 dtk (`sonner`) + rollback saat Buang, dan empty state persis **`'Tidak ada aktivitas tercatat. Tidak apa-apa.'`**
+- [ ] Bangun dialog/sheet `+ Aktivitas` (Base UI, radius `14–16px`, maks. 3 field: `judul`, `durasi`, `dampak/hasil`, `source=manual`) + pintasan keyboard `↑`/`↓`, `A`, `E`, `X`, `Esc` (otomatis nonaktif saat fokus di `<input>`/`<textarea>`/`<select>`)
 
-**Gate selesai S2:** Semua 14 TC S2 lulus, review harian terasa lancar ≤5 menit, CI hijau, tag `s2-done`.
-
----
-
-## Sprint 3: `S3-Signal` (Rab 9 – Kam 10 Des 2026)
-
-**Tujuan:** Evaluasi kepadatan kerja rule-based yang netral + tampilan ringkasan mingguan dan layar persiapan export laporan.
-
-### Tahap 3A — Engine Sinyal Kepadatan (Rule-Based)
-- [ ] Buat fungsi murni `src/lib/wellbeing/density-signal.ts` (tanpa ML/LLM) untuk 5 aturan dalam `users.timezone`: durasi harian tinggi, rapat back-to-back, jeda `<15 menit`, after-hours `>=22:00`, dan aktivitas akhir pekan → skor `0..3` + 1 kalimat netral per aturan
-- [ ] Tulis unit test lengkap termasuk semua boundary case (`21:59` vs `22:00`, jeda `14` vs `15` menit, Jumat malam vs Sabtu/Minggu) dan upsert ke `wellbeing_signals` → **`TC-S3-01`**, **`TC-S3-02`**, **`TC-S3-03`**, **`TC-S3-04`**
-
-### Tahap 3B — Layar Ringkasan Mingguan & Nudge
-- [ ] Buat `GET /api/weekly` & `PATCH /api/wellbeing/[date]/dismiss`
-- [ ] Bangun `/mingguan`: grafik timeline 7 hari + tabel `sr-only`, panel sinyal kepadatan warna hangat `tertiary-container` (istilah `'sinyal kepadatan'`, bukan diagnosis), banner nudge istirahat dismissible tanpa penalti, dan tombol `Siapkan draft laporan` ke `/export?from=...&to=...` → **`TC-S3-05`**, **`TC-S3-06`**, **`TC-S3-07`**
-
-### Tahap 3C — Layar Export & Riwayat Laporan
-- [ ] Buat `GET /api/reports` & preview draf `accepted` berdasarkan rentang tanggal
-- [ ] Bangun `/export`: date-range picker & preview hanya draf `accepted`, banner izin inkremental jika scope Docs/Sheets belum aktif, polling progres export tanpa WebSocket, daftar riwayat laporan + tombol `Salin tautan` (toast konfirmasi), serta error state `'Perlu taut ulang'` + tombol coba lagi → **`TC-S3-08`**, **`TC-S3-09`**, **`TC-S3-10`**
-
-**Gate selesai S3:** Semua 10 TC S3 lulus, zero streak/gamifikasi, zero layar mentor, CI hijau, tag `s3-done`.
+**Gate selesai S2:** Sync terjadwal & manual idempoten, estimasi durasi & agregasi teruji Vitest, review `/drafts/today` lancar ≤ 5 menit, CI hijau, tag `s2-done`.
 
 ---
 
-## Sprint 4: `S4-Export` (Jum 11 – Min 13 Des 2026 · Buffer 14 Des · Deadline 15 Des)
+## Sprint 3: `S3-Signal` (10 – 11 Des 2026)
 
-**Tujuan:** Export nyata ke Google Docs & Sheets, pembersihan metadata 90 hari, seeder demo 2 minggu, audit aksesibilitas final, dan deploy produksi HTTPS.
+**Tujuan:** Evaluasi kepadatan kerja *rule-based* murni TypeScript (SDG 3), Ringkasan Mingguan aksesibel, serta Logbook DataTable & kustomisasi format prodi (Level 1).
 
-### Tahap 4A — Export Google Docs + Sheets
-- [ ] Tambahkan alur re-consent inkremental Google untuk `https://www.googleapis.com/auth/documents` dan `https://www.googleapis.com/auth/spreadsheets` → **`TC-S4-01`**
-- [ ] Implementasikan `src/lib/export/google-reports.ts` & aktifkan `POST /api/reports/export` (buat Google Doc naratif dengan header `internships` + ringkasan draf `accepted`, serta Google Sheet terstruktur; simpan URL di `reports`) + test mock payload bersih tanpa diff/isi file → **`TC-S4-02`**
-- [ ] Tangani error API / `invalid_grant` (tandai `reports.status = failed`, redaksi token di `error_message`, update `linked_accounts.status = needs_relink`) → **`TC-S4-03`**
+### Tahap 3A — Engine `DensitySignal` & Pemetaan Flag Kartu (Opsi 5a)
+- [ ] Buat fungsi murni `src/lib/wellbeing/density-signal.ts` (tanpa ML/LLM) untuk **5 aturan deterministik** sesuai `users.timezone`:
+  1. `daily_duration_exceeded` (`> min(480, round((target_hours_per_week / 5) * 60))` menit)
+  2. `back_to_back_meetings` (`≥ 2` rapat berjeda `< 5` mnt berakumulasi `≥ 120` mnt, atau `≥ 3` rapat beruntun)
+  3. `short_break_gaps` (`0 < gap < 15` menit antar-aktivitas berjadwal)
+  4. `after_hours_activity` (`22:00`–`04:59` waktu lokal)
+  5. `weekend_activity` (Sabtu/Minggu waktu lokal)
+- [ ] Hitung `score = min(3, triggered_rules.length)`, upsert `wellbeing_signals`, dan perbarui `draft_entries.has_density_flag` + `density_flag_reasons` (**Opsi 5a**) + unit test boundary case (`21:59` vs `22:00`, `14` vs `15` mnt, akhir pekan)
 
-### Tahap 4B — Retensi 90 Hari & Prune Metadata Mentah
-- [ ] Buat `src/lib/retention/prune-metadata.ts` & `POST /api/cron/prune` (kosongkan `activities.metadata` dan isi `metadata_pruned_at` untuk aktivitas yang drafnya `accepted` >90 hari lalu; pertahankan token terenkripsi, `draft_entries`, dan `reports`)
-- [ ] Tulis test simulasi hari ke-89 vs hari ke-91 → **`TC-S4-04`**, **`TC-S4-05`**
+### Tahap 3B — Layar `/summary/weekly` & Nudge Tanpa Penalti
+- [ ] Bangun `/summary/weekly` + `dismissNudgeAction`: header `'Ringkasan Minggu Ini'` (`tabular-nums`), grafik timeline 7 hari (**Recharts** + tabel HTML `sr-only`), panel **Sinyal Kepadatan** *amber* hangat (1 kalimat netral per pemicu, tanpa diagnosis medis), banner *nudge* istirahat (*calm motion* Arc UI, dapat ditutup tanpa penalti), dan CTA `'Buka Logbook & Export'` ke `/reports?start=...&end=...`
 
-### Tahap 4C — Seeder Demo, Audit A11y & Deploy Produksi
-- [ ] Buat seeder realistis 2 minggu (`src/db/seed-demo.ts`: GitHub, Calendar, Drive, Manual, 1–2 hari sinyal kepadatan, 1 riwayat report) + tulis skrip demo 90 detik → **`TC-S4-06`**
-- [ ] Jalankan audit axe DevTools pada seluruh 5 layar (Light & Dark, mobile `<600px` & desktop `>=1024px`) dan pastikan `0` critical/serious violations → **`TC-S4-07`**
-- [ ] Deploy ke target produksi HTTPS (Vercel + Neon/Supabase atau VPS), daftarkan production OAuth redirect URI di GitHub & Google Cloud Console (tambahkan akun demo juri ke Google Test Users) → **`TC-S4-08`**
-- [ ] Konfigurasi scheduled cron (`/api/cron/sync` & `/api/cron/prune`) dengan `CRON_SECRET`, uji end-to-end di domain produksi HTTPS, dan pastikan zero error di log → **`TC-S4-09`**
+### Tahap 3C — Layar `/reports` (Logbook DataTable & Panel `Sesuaikan Format Prodi`)
+- [ ] Tambahkan manajemen **Variabel Header Custom Prodi** (`internships.custom_fields`, maks. 10 item: `nim`, `prodi`, `fakultas`, `divisi`, dll.) di `/settings/internship`
+- [ ] Bangun `/reports`: **Logbook DataTable** hanya untuk draf `accepted`, filter SQL (rentang tanggal, kategori, sumber, akun) + **keyword search & sorting pasca-dekripsi AES-256-GCM**
+- [ ] Bangun panel **`Sesuaikan Format Prodi`** (`saveExportTemplateAction` + validasi Zod whitelist 10 variabel sistem `{{tanggal}}`..`{{tautan_bukti}}` & `{{custom.<key>}}`, tanpa `eval`, pratinjau langsung pada DataTable, tombol `'Reset ke Default'`)
 
-**Gate selesai S4:** Seluruh 51/51 TC lulus, demo 90 detik berjalan mulus di HTTPS produksi, tag `s4-done`.
+**Gate selesai S3:** Unit test `DensitySignal` & whitelist template lulus, 0 gamifikasi/diagnosis medis, DataTable search pasca-dekripsi berjalan mulus, CI hijau, tag `s3-done`.
+
+---
+
+## Sprint 4: `S4-Export` (12 – 13 Des 2026 · Buffer 14 Des · Deadline 15 Des)
+
+**Tujuan:** Export 1-klik Excel (`.xlsx`) via ExcelJS, data demo realistis 2 minggu, audit aksesibilitas WCAG 2.2 AA, dan deploy produksi HTTPS di Vercel + Supabase.
+
+### Tahap 4A — Export Excel (`.xlsx`) via ExcelJS & Riwayat Laporan
+- [ ] Pasang `exceljs` & buat `src/lib/export/excel-builder.ts` (whitelist resolver deterministik tanpa `eval`): Sheet 1 `Logbook Magang` berisi blok header profil + `custom_fields`, tabel logbook terformat (auto-width, wrapText, hyperlink bukti), dan baris total durasi
+- [ ] Buat `POST /api/reports/export` (nama file `logbook-magang-<period_start>-sd-<period_end>.xlsx`, catat riwayat di `reports` dengan `title` terenkripsi AES-256-GCM, dukung `'Unduh Ulang .xlsx'`) + unit test payload bersih (tanpa diff/isi file)
+
+### Tahap 4B — `seed.ts`, Polish UI & Audit Aksesibilitas
+- [ ] Implementasikan `src/db/seed.ts` (skenario data demo realistis 2 minggu dari Amru: GitHub, Calendar, Manual, 1–2 hari sinyal kepadatan, riwayat export) untuk demo 90 detik
+- [ ] Polish UI Light/Dark, jalankan audit **axe DevTools** pada seluruh 5 layar (mobile `< 768px` & desktop `≥ 768px`) → pastikan **0 critical/serious violations** dan kontras `≥ 4.5:1`
+
+### Tahap 4C — Deploy Produksi Vercel (Hobby) + Supabase (Free) (`Both`)
+- [ ] Konfigurasi Environment Variables produksi di Vercel (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `DATABASE_URL` Supavisor `:6543`, `DIRECT_DATABASE_URL`, `TOKEN_ENCRYPTION_KEY`, `GITHUB_CLIENT_*`, `GOOGLE_CLIENT_*`, `CRON_SECRET`, `NEXT_PUBLIC_APP_URL`)
+- [ ] Daftarkan production OAuth `redirect_uri` di GitHub OAuth App & Google Cloud Console (pastikan akun demo juri masuk *Test Users* Google)
+- [ ] Aktifkan jadwal `pg_cron` + `pg_net` untuk `POST /api/cron/sync` dan buat `.github/workflows/keep-alive.yml` (ping `GET /api/health` setiap 3 hari untuk mitigasi *7-day inactivity pause*)
+- [ ] Uji end-to-end alur demo 90 detik di domain produksi HTTPS Vercel tanpa error di Function Logs
+
+**Gate selesai S4:** Demo 90 detik lulus di HTTPS produksi, export `.xlsx` rapi di Excel/LibreOffice, 0 pelanggaran a11y kritis/serius, tag `s4-done` & `v1.0.0`.
+
+---
+
+## Stretch Goals (P2 — 13–14 Des 2026, Setelah MVP-Lean Selesai)
+
+Sesuai pemisahan prioritas **Lean Scope (Opsi B)** di [GitHub Project #8](https://github.com/users/amrudzr/projects/8):
+- [ ] **`[S4][Stretch]` Retensi 90 Hari**: jadwalkan `pg_cron` SQL harian (`prune-expired-activities` pukul `02:00 UTC`) untuk menghapus baris `activities` dengan `draft_entries.accepted_at <= NOW() - INTERVAL '90 days'` tanpa merusak `draft_entries` & `reports` + test simulasi hari ke-89 vs ke-91
+- [ ] **`[Stretch]` Multi-Akun GitHub/Google & Opt-in Repo Privat Organisasi**: dukung `unique(user_id, provider, provider_user_id)` dengan `account_label` per akun + tombol *re-consent* opt-in scope `repo` + banner panduan persetujuan *Organization Owner*
+- [ ] **`[Stretch]` Connector Google Drive Metadata (`9route`)**: aktifkan scope `drive.metadata.readonly`, toggle `drive_enabled` + `selected_drive_folder_ids` di `linked_accounts.source_config`, dan sambungkan `src/lib/connectors/drive.ts` (`changes.list`) ke orchestrator sync
 
 ---
 
@@ -152,3 +184,4 @@ npm run build
 ```
 
 > **Konvensi Git:** branch `feat/<sprint>-<slug>`, commit bergaya Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`, `chore:`), dan tandai setiap akhir sprint dengan tag `s0-done` sampai `s4-done`.
+> **Peringatan Keamanan:** jangan pernah merotasi `TOKEN_ENCRYPTION_KEY` di produksi tanpa migrasi dekripsi–enkripsi ulang seluruh 7 kolom terenkripsi.

@@ -1,0 +1,92 @@
+import type { User as SupabaseUser } from "@supabase/supabase-js";
+import { eq } from "drizzle-orm";
+import { getDb, users } from "@/db";
+import {
+  getSessionUser,
+  normalizeEmail,
+  type SafeUser,
+  UnauthorizedError,
+} from "@/lib/auth";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+
+export { UnauthorizedError, type SafeUser };
+
+function deriveDisplayName(supabaseUser: SupabaseUser): string {
+  const meta = supabaseUser.user_metadata as Record<string, unknown> | undefined;
+  const candidate =
+    (typeof meta?.full_name === "string" && meta.full_name.trim()) ||
+    (typeof meta?.name === "string" && meta.name.trim()) ||
+    (typeof meta?.user_name === "string" && meta.user_name.trim()) ||
+    (supabaseUser.email ? supabaseUser.email.split("@")[0] : "");
+
+  return candidate || "Mahasiswa";
+}
+
+export async function syncPublicUserFromSupabase(
+  supabaseUser: SupabaseUser,
+  dbOverride?: ReturnType<typeof getDb>
+): Promise<SafeUser | null> {
+  if (!supabaseUser.email) {
+    return null;
+  }
+
+  const db = dbOverride ?? getDb();
+  const normalizedEmail = normalizeEmail(supabaseUser.email);
+  const name = deriveDisplayName(supabaseUser);
+
+  await db
+    .insert(users)
+    .values({
+      id: supabaseUser.id,
+      name,
+      email: normalizedEmail,
+    })
+    .onConflictDoNothing({ target: users.id });
+
+  const [found] = await db
+    .select({
+      id: users.id,
+      name: users.name,
+      email: users.email,
+      timezone: users.timezone,
+      onboardingCompletedAt: users.onboardingCompletedAt,
+    })
+    .from(users)
+    .where(eq(users.id, supabaseUser.id))
+    .limit(1);
+
+  return found ?? null;
+}
+
+export async function getAuthenticatedUser(
+  options?: {
+    tokenOverride?: string;
+    dbOverride?: ReturnType<typeof getDb>;
+  }
+): Promise<SafeUser | null> {
+  if (!options?.tokenOverride) {
+    const supabase = await createSupabaseServerClient();
+    if (supabase) {
+      // Strictly use getUser() (verifies JWT with Supabase Auth), never getSession().
+      const { data, error } = await supabase.auth.getUser();
+      if (!error && data.user) {
+        return syncPublicUserFromSupabase(data.user, options?.dbOverride);
+      }
+    }
+  }
+
+  return getSessionUser(options?.tokenOverride, options?.dbOverride);
+}
+
+export async function requireAuthUser(
+  options?: {
+    tokenOverride?: string;
+    dbOverride?: ReturnType<typeof getDb>;
+  }
+): Promise<SafeUser> {
+  const user = await getAuthenticatedUser(options);
+  if (!user) {
+    throw new UnauthorizedError();
+  }
+  return user;
+}

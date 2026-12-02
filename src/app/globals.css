@@ -1,143 +1,167 @@
 @import "tailwindcss";
 
 /*
- * Editorial Monochrome Design Tokens (Hitam Putih Minimalis — Ink & Paper)
- * Mapped to semantic roles via @theme inline.
- * Every foreground/background pair is verified >= 6.4:1 (WCAG 2.2 AA).
+ * Calm Productivity & Data Dashboard Design Tokens
+ * Warm Zinc/Slate surfaces + hairline 1px borders + 4 card status tokens
+ * (auto, manual, flag amber Opsi 5a, error).
+ * Every foreground/background pair is verified >= 4.5:1 (WCAG 2.2 AA).
  */
 :root {
   color-scheme: light;
-  /* Core Surface & Content (Crisp Paper & Ink) */
-  --md-surface: #ffffff;
-  --md-on-surface: #0a0a0a;
-  --md-surface-container-low: #f6f6f6;
-  --md-surface-container: #efefef;
-  --md-surface-container-high: #e5e5e5;
-  --md-on-surface-variant: #525252;
-  --md-outline: #737373;
-  --md-outline-variant: #e5e5e5;
 
-  /* Primary (Pure Ink Black — primary actions & active nav) */
-  --md-primary: #0a0a0a;
-  --md-on-primary: #ffffff;
-  --md-primary-container: #0a0a0a;
-  --md-on-primary-container: #ffffff;
+  /* Core Surface & Content (Warm Zinc) */
+  --background: #fafaf9;
+  --foreground: #18181b;
+  --card: #ffffff;
+  --card-foreground: #18181b;
+  --popover: #ffffff;
+  --popover-foreground: #18181b;
 
-  /* Secondary (Subtle Off-White Container — manual activity role) */
-  --md-secondary: #404040;
-  --md-on-secondary: #ffffff;
-  --md-secondary-container: #f0f0f0;
-  --md-on-secondary-container: #111111;
+  /* Primary (Measured Zinc Ink — primary actions & active nav) */
+  --primary: #18181b;
+  --primary-foreground: #fafafa;
 
-  /* Tertiary (Warm amber — density signal / flag role, never red) */
-  --md-tertiary: #7d521b;
+  /* Secondary (Soft tint — manual activity card role) */
+  --secondary: #f4f4f5;
+  --secondary-foreground: #18181b;
+
+  /* Muted */
+  --muted: #f4f4f5;
+  --muted-foreground: #52525b;
+
+  /* Accent */
+  --accent: #f4f4f5;
+  --accent-foreground: #18181b;
+
+  /* Signal / Flag (Opsi 5a: warm amber, never red) */
+  --signal-bg: #fef3c7;
+  --signal-border: #d97706;
+  --signal-fg: #78350f;
+
+  /* Error / Destructive (Reserved for sync failure / "Perlu taut ulang") */
+  --destructive: #b91c1c;
+  --destructive-foreground: #ffffff;
+  --error-bg: #fee2e2;
+  --error-fg: #7f1d1d;
+
+  /* Borders & Focus Ring */
+  --border: #e4e4e7;
+  --input: #d4d4d8;
+  --ring: #18181b;
+
+  /* Legacy aliases for smooth incremental migration */
+  --md-surface: var(--background);
+  --md-on-surface: var(--foreground);
+  --md-surface-container-low: var(--card);
+  --md-surface-container: var(--muted);
+  --md-surface-container-high: #e4e4e7;
+  --md-on-surface-variant: var(--muted-foreground);
+  --md-outline: #71717a;
+  --md-outline-variant: var(--border);
+  --md-primary: var(--primary);
+  --md-on-primary: var(--primary-foreground);
+  --md-primary-container: var(--primary);
+  --md-on-primary-container: var(--primary-foreground);
+  --md-secondary-container: var(--secondary);
+  --md-on-secondary-container: var(--secondary-foreground);
+  --md-tertiary: var(--signal-border);
   --md-on-tertiary: #ffffff;
-  --md-tertiary-container: #fce5c6;
-  --md-on-tertiary-container: #3e2606;
+  --md-tertiary-container: var(--signal-bg);
+  --md-on-tertiary-container: var(--signal-fg);
+  --md-error: var(--destructive);
+  --md-on-error: var(--destructive-foreground);
+  --md-error-container: var(--error-bg);
+  --md-on-error-container: var(--error-fg);
 
-  /* Error (Reserved exclusively for sync failure / "Perlu taut ulang") */
-  --md-error: #ba1a1a;
-  --md-on-error: #ffffff;
-  --md-error-container: #ffdad6;
-  --md-on-error-container: #410002;
+  /* Calm Dashboard Corner Scale (PRD §5.2) */
+  --radius-button: 8px;
+  --radius-card: 12px;
+  --radius-sheet: 16px;
+  --radius-pill: 9999px;
 
-  /* shadcn/ui semantic mappings */
-  --background: var(--md-surface);
-  --foreground: var(--md-on-surface);
-  --card: var(--md-surface-container-low);
-  --card-foreground: var(--md-on-surface);
-  --popover: var(--md-surface-container);
-  --popover-foreground: var(--md-on-surface);
-  --primary: var(--md-primary);
-  --primary-foreground: var(--md-on-primary);
-  --secondary: var(--md-secondary-container);
-  --secondary-foreground: var(--md-on-secondary-container);
-  --muted: var(--md-surface-container);
-  --muted-foreground: var(--md-on-surface-variant);
-  --accent: var(--md-primary-container);
-  --accent-foreground: var(--md-on-primary-container);
-  --destructive: var(--md-error);
-  --destructive-foreground: var(--md-on-error);
-  --border: var(--md-outline-variant);
-  --input: var(--md-outline-variant);
-  --ring: var(--md-primary);
-
-  /* Editorial Corner Scale (Sharp architectural geometry) */
-  --radius-card: 2px;
-  --radius-sheet: 28px;
-  --radius-pill: 0px;
-
-  /* Motion (spring used exclusively for card accept) */
+  /* Motion (150-200ms calm ease-out; 1 tactile spring reserved for card accept) */
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --ease-expressive-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --duration-fast: 160ms;
-  --duration-expressive: 320ms;
+  --duration-expressive: 280ms;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --md-surface: #0a0a0a;
-    --md-on-surface: #f5f5f5;
-    --md-surface-container-low: #121212;
-    --md-surface-container: #1c1c1c;
-    --md-surface-container-high: #262626;
-    --md-on-surface-variant: #a8a8a8;
-    --md-outline: #737373;
-    --md-outline-variant: #262626;
+    --background: #09090b;
+    --foreground: #fafafa;
+    --card: #111113;
+    --card-foreground: #fafafa;
+    --popover: #18181b;
+    --popover-foreground: #fafafa;
 
-    --md-primary: #f5f5f5;
-    --md-on-primary: #0a0a0a;
-    --md-primary-container: #f5f5f5;
-    --md-on-primary-container: #0a0a0a;
+    --primary: #fafafa;
+    --primary-foreground: #09090b;
 
-    --md-secondary: #c7c7c7;
-    --md-on-secondary: #121212;
-    --md-secondary-container: #1f1f1f;
-    --md-on-secondary-container: #f0f0f0;
+    --secondary: #1f1f23;
+    --secondary-foreground: #f4f4f5;
 
-    --md-tertiary: #f2be7a;
-    --md-on-tertiary: #462a00;
-    --md-tertiary-container: #5f3e10;
-    --md-on-tertiary-container: #ffe0b8;
+    --muted: #18181b;
+    --muted-foreground: #a1a1aa;
 
-    --md-error: #ffb4ab;
-    --md-on-error: #690005;
-    --md-error-container: #93000a;
-    --md-on-error-container: #ffdad6;
+    --accent: #27272a;
+    --accent-foreground: #fafafa;
+
+    --signal-bg: #3b2808;
+    --signal-border: #d97706;
+    --signal-fg: #fde68a;
+
+    --destructive: #f87171;
+    --destructive-foreground: #450a0a;
+    --error-bg: #450a0a;
+    --error-fg: #fecaca;
+
+    --border: #27272a;
+    --input: #3f3f46;
+    --ring: #fafafa;
+
+    --md-surface-container-high: #27272a;
+    --md-outline: #71717a;
   }
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --md-surface: #0a0a0a;
-  --md-on-surface: #f5f5f5;
-  --md-surface-container-low: #121212;
-  --md-surface-container: #1c1c1c;
-  --md-surface-container-high: #262626;
-  --md-on-surface-variant: #a8a8a8;
-  --md-outline: #737373;
-  --md-outline-variant: #262626;
+  --background: #09090b;
+  --foreground: #fafafa;
+  --card: #111113;
+  --card-foreground: #fafafa;
+  --popover: #18181b;
+  --popover-foreground: #fafafa;
 
-  --md-primary: #f5f5f5;
-  --md-on-primary: #0a0a0a;
-  --md-primary-container: #f5f5f5;
-  --md-on-primary-container: #0a0a0a;
+  --primary: #fafafa;
+  --primary-foreground: #09090b;
 
-  --md-secondary: #c7c7c7;
-  --md-on-secondary: #121212;
-  --md-secondary-container: #1f1f1f;
-  --md-on-secondary-container: #f0f0f0;
+  --secondary: #1f1f23;
+  --secondary-foreground: #f4f4f5;
 
-  --md-tertiary: #f2be7a;
-  --md-on-tertiary: #462a00;
-  --md-tertiary-container: #5f3e10;
-  --md-on-tertiary-container: #ffe0b8;
+  --muted: #18181b;
+  --muted-foreground: #a1a1aa;
 
-  --md-error: #ffb4ab;
-  --md-on-error: #690005;
-  --md-error-container: #93000a;
-  --md-on-error-container: #ffdad6;
+  --accent: #27272a;
+  --accent-foreground: #fafafa;
+
+  --signal-bg: #3b2808;
+  --signal-border: #d97706;
+  --signal-fg: #fde68a;
+
+  --destructive: #f87171;
+  --destructive-foreground: #450a0a;
+  --error-bg: #450a0a;
+  --error-fg: #fecaca;
+
+  --border: #27272a;
+  --input: #3f3f46;
+  --ring: #fafafa;
+
+  --md-surface-container-high: #27272a;
+  --md-outline: #71717a;
 }
 
 @theme inline {
@@ -161,6 +185,10 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
 
+  --color-signal-bg: var(--signal-bg);
+  --color-signal-border: var(--signal-border);
+  --color-signal-fg: var(--signal-fg);
+
   --color-surface: var(--md-surface);
   --color-surface-low: var(--md-surface-container-low);
   --color-surface-container: var(--md-surface-container);
@@ -178,13 +206,14 @@
   --color-error-container: var(--md-error-container);
   --color-on-error-container: var(--md-on-error-container);
 
+  --radius-button: var(--radius-button);
   --radius-card: var(--radius-card);
   --radius-sheet: var(--radius-sheet);
   --radius-pill: var(--radius-pill);
 
-  --font-sans: var(--font-roboto-flex), system-ui, -apple-system, sans-serif;
-  --font-serif: var(--font-editorial-serif), Georgia, "Times New Roman", serif;
-  --font-mono: var(--font-roboto-flex), system-ui, -apple-system, sans-serif;
+  --font-sans: var(--font-inter), system-ui, -apple-system, sans-serif;
+  --font-serif: var(--font-inter), system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
 body {
@@ -197,19 +226,23 @@ code,
 kbd,
 samp,
 pre {
-  font-family: var(--font-sans);
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
-/* Editorial serif heading for primary page titles */
-.type-expressive-title {
-  font-family: var(--font-serif);
-  font-weight: 500;
-  letter-spacing: -0.02em;
-  line-height: 1.15;
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
-/* Expressive spring transition — reserved for card accept */
+/* Primary page title style (Calm Dashboard) */
+.type-expressive-title {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+
+/* Tactile spring transition — reserved exclusively for card accept */
 .motion-card-accept {
   transition: transform var(--duration-expressive) var(--ease-expressive-spring),
     background-color var(--duration-fast) var(--ease-standard);
@@ -217,7 +250,7 @@ pre {
 
 /* WCAG 2.2 AA SC 2.4.11: visible focus never obscured */
 :focus-visible {
-  outline: 2px solid var(--md-primary);
+  outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 

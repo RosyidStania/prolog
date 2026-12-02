@@ -10,8 +10,11 @@ loadLocalEnvIfPresent();
 
 const parsed = parsePgConnectionConfig(
   resolveDbUrl(
-    process.env.DATABASE_URL,
-    "postgresql://postgres:postgres@localhost:5432/prolog"
+    process.env.DIRECT_DATABASE_URL,
+    resolveDbUrl(
+      process.env.DATABASE_URL,
+      "postgresql://postgres:postgres@localhost:5432/prolog"
+    )
   )!
 );
 
