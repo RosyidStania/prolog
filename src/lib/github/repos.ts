@@ -1,4 +1,7 @@
+import { eq } from "drizzle-orm";
+import { getDb, internships } from "@/db";
 import { redactSensitiveTokens } from "@/lib/crypto";
+import { GitHubRelinkRequiredError } from "@/lib/oauth/github";
 
 export type GitHubRepoMetadata = {
   fullName: string;
@@ -9,10 +12,17 @@ export type GitHubRepoMetadata = {
   updatedAt: string | null;
 };
 
-const REPO_FULL_NAME_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
+const REPO_RE = /^[A-Za-z0-9_.-]{1,100}$/;
 
 export function isValidRepoFullName(value: string): boolean {
-  return REPO_FULL_NAME_RE.test(value.trim());
+  const trimmed = value.trim();
+  const parts = trimmed.split("/");
+  if (parts.length !== 2) return false;
+  const [owner, repo] = parts;
+  if (!OWNER_RE.test(owner) || !REPO_RE.test(repo)) return false;
+  if (repo === "." || repo === "..") return false;
+  return true;
 }
 
 export function normalizeAllowedRepos(repos: readonly string[]): string[] {
@@ -21,7 +31,7 @@ export function normalizeAllowedRepos(repos: readonly string[]): string[] {
 
   for (const raw of repos) {
     const trimmed = raw.trim();
-    if (!REPO_FULL_NAME_RE.test(trimmed)) continue;
+    if (!isValidRepoFullName(trimmed)) continue;
     const key = trimmed.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
@@ -29,6 +39,20 @@ export function normalizeAllowedRepos(repos: readonly string[]): string[] {
   }
 
   return normalized;
+}
+
+export async function resolveAllowedReposForUser(
+  userId: string,
+  dbOverride?: ReturnType<typeof getDb>
+): Promise<string[]> {
+  const db = dbOverride ?? getDb();
+  const [row] = await db
+    .select({ allowedRepos: internships.allowedRepos })
+    .from(internships)
+    .where(eq(internships.userId, userId))
+    .limit(1);
+
+  return normalizeAllowedRepos(row?.allowedRepos ?? []);
 }
 
 export function filterReposByAllowlist(
@@ -74,6 +98,12 @@ export async function fetchGitHubUserRepos(opts: {
       "user-agent": "Prolog-Internship-Logbook",
     },
   });
+
+  if (response.status === 401) {
+    throw new GitHubRelinkRequiredError(
+      "Token GitHub ditolak atau telah dicabut. Perlu taut ulang."
+    );
+  }
 
   if (!response.ok) {
     const text = await response.text().catch(() => "");

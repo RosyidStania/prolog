@@ -6,6 +6,17 @@ import { getSessionUser, SESSION_COOKIE_NAME } from "@/lib/auth";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+function isValidIsoDate(value: string): boolean {
+  if (!DATE_RE.test(value)) return false;
+  const [y, m, d] = value.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
 function isValidTimeZone(tz: string): boolean {
   try {
     Intl.DateTimeFormat(undefined, { timeZone: tz });
@@ -28,14 +39,14 @@ const putInternshipSchema = z
       .transform((v) => (v && v.length > 0 ? v : null)),
     startDate: z
       .string()
-      .regex(DATE_RE, "Tanggal mulai harus berformat YYYY-MM-DD."),
+      .refine(isValidIsoDate, "Tanggal mulai harus berupa tanggal valid (YYYY-MM-DD)."),
     endDate: z
       .string()
       .optional()
       .nullable()
       .transform((v) => (v && v.trim().length > 0 ? v.trim() : null))
-      .refine((v) => v === null || DATE_RE.test(v), {
-        message: "Tanggal selesai harus berformat YYYY-MM-DD.",
+      .refine((v) => v === null || isValidIsoDate(v), {
+        message: "Tanggal selesai harus berupa tanggal valid (YYYY-MM-DD).",
       }),
     weeklyTargetHours: z.coerce
       .number()

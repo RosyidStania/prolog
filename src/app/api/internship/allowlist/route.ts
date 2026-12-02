@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getDb, internships } from "@/db";
@@ -68,7 +68,7 @@ export async function PATCH(request: NextRequest) {
   const [updated] = await db
     .update(internships)
     .set(updateFields)
-    .where(eq(internships.id, existing.id))
+    .where(and(eq(internships.id, existing.id), eq(internships.userId, user.id)))
     .returning({
       allowedRepos: internships.allowedRepos,
       privateReposOptIn: internships.privateReposOptIn,

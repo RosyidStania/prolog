@@ -83,6 +83,10 @@ export async function GET(request: NextRequest) {
     );
   } catch (err) {
     if (err instanceof GitHubRelinkRequiredError) {
+      await db
+        .update(linkedAccounts)
+        .set({ status: "needs_relink", updatedAt: new Date() })
+        .where(eq(linkedAccounts.id, account.id));
       return NextResponse.json(
         { error: err.message },
         { status: 401, headers: { "Cache-Control": "no-store" } }

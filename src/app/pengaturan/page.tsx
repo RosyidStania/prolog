@@ -357,7 +357,7 @@ function SettingsContent() {
                 value={repoSearch}
                 onChange={(e) => setRepoSearch(e.target.value)}
                 placeholder="Cari repository (owner/nama)..."
-                className="min-h-[44px] w-full sm:max-w-sm rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-on-surface focus:outline-none"
+                className="min-h-[44px] w-full sm:max-w-sm rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-on-surface"
               />
               <button
                 type="button"
@@ -436,15 +436,23 @@ function SettingsContent() {
               <GitHubIcon className="h-5 w-5 shrink-0 text-on-surface" />
               <div>
                 <p className="text-sm font-medium text-on-surface">GitHub</p>
-                <p className="text-xs text-on-surface-variant">
-                  {pendingUnlink.github
-                    ? "Memutuskan tautan dalam 5 detik..."
-                    : githubConnected
-                      ? `Terhubung: @${githubAccount.providerUsername ?? "github"}`
-                      : githubNeedsRelink
-                        ? "Perlu taut ulang"
-                        : "Belum ditaut"}
-                </p>
+                <div className="mt-1 text-xs">
+                  {pendingUnlink.github ? (
+                    <span className="text-on-surface-variant">
+                      Memutuskan tautan dalam 5 detik...
+                    </span>
+                  ) : githubConnected ? (
+                    <span className="text-on-surface-variant">
+                      Terhubung: @{githubAccount.providerUsername ?? "github"}
+                    </span>
+                  ) : githubNeedsRelink ? (
+                    <span className="inline-flex items-center bg-error-container px-2 py-0.5 font-medium text-on-error-container">
+                      Perlu taut ulang
+                    </span>
+                  ) : (
+                    <span className="text-on-surface-variant">Belum ditaut</span>
+                  )}
+                </div>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -483,15 +491,23 @@ function SettingsContent() {
                 <p className="text-sm font-medium text-on-surface">
                   Google Calendar &amp; Drive
                 </p>
-                <p className="text-xs text-on-surface-variant">
-                  {pendingUnlink.google
-                    ? "Memutuskan tautan dalam 5 detik..."
-                    : googleConnected
-                      ? `Terhubung: ${googleAccount.providerUsername ?? "google"}`
-                      : googleNeedsRelink
-                        ? "Perlu taut ulang"
-                        : "Belum ditaut"}
-                </p>
+                <div className="mt-1 text-xs">
+                  {pendingUnlink.google ? (
+                    <span className="text-on-surface-variant">
+                      Memutuskan tautan dalam 5 detik...
+                    </span>
+                  ) : googleConnected ? (
+                    <span className="text-on-surface-variant">
+                      Terhubung: {googleAccount.providerUsername ?? "google"}
+                    </span>
+                  ) : googleNeedsRelink ? (
+                    <span className="inline-flex items-center bg-error-container px-2 py-0.5 font-medium text-on-error-container">
+                      Perlu taut ulang
+                    </span>
+                  ) : (
+                    <span className="text-on-surface-variant">Belum ditaut</span>
+                  )}
+                </div>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -542,7 +558,7 @@ function SettingsContent() {
               required
               value={companyName}
               onChange={(e) => setCompanyName(e.target.value)}
-              className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface focus:border-on-surface focus:outline-none"
+              className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface focus:border-on-surface"
             />
           </div>
           <div className="grid gap-1.5">
@@ -555,7 +571,7 @@ function SettingsContent() {
               required
               value={roleTitle}
               onChange={(e) => setRoleTitle(e.target.value)}
-              className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface focus:border-on-surface focus:outline-none"
+              className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface focus:border-on-surface"
             />
           </div>
           <div className="grid gap-1.5">
@@ -567,7 +583,7 @@ function SettingsContent() {
               type="text"
               value={supervisorName}
               onChange={(e) => setSupervisorName(e.target.value)}
-              className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface focus:border-on-surface focus:outline-none"
+              className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface focus:border-on-surface"
             />
           </div>
           <div className="grid gap-1.5">
@@ -582,7 +598,7 @@ function SettingsContent() {
               required
               value={weeklyTargetHours}
               onChange={(e) => setWeeklyTargetHours(e.target.value)}
-              className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface focus:border-on-surface focus:outline-none"
+              className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface focus:border-on-surface"
             />
           </div>
           <div className="grid gap-1.5">
@@ -595,7 +611,7 @@ function SettingsContent() {
               required
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
-              className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface focus:border-on-surface focus:outline-none"
+              className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface focus:border-on-surface"
             />
           </div>
           <div className="grid gap-1.5">
@@ -607,7 +623,7 @@ function SettingsContent() {
               type="date"
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
-              className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface focus:border-on-surface focus:outline-none"
+              className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface focus:border-on-surface"
             />
           </div>
         </div>
@@ -620,7 +636,7 @@ function SettingsContent() {
             id="s-tz"
             value={timezone}
             onChange={(e) => setTimezone(e.target.value)}
-            className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface focus:border-on-surface focus:outline-none"
+            className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface focus:border-on-surface"
           >
             {TIMEZONE_OPTIONS.map((tz) => (
               <option key={tz.value} value={tz.value}>

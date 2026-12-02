@@ -163,12 +163,18 @@ function OnboardingContent() {
   async function handleFinishOnboarding() {
     setCompleting(true);
     try {
-      await fetch("/api/internship", {
+      const res = await fetch("/api/internship", {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ completeOnboarding: true }),
       });
+      if (!res.ok) {
+        toast.error("Gagal menyelesaikan onboarding. Silakan coba lagi.");
+        return;
+      }
       router.push("/");
+    } catch {
+      toast.error("Tidak dapat terhubung ke server.");
     } finally {
       setCompleting(false);
     }
@@ -318,7 +324,7 @@ function OnboardingContent() {
                 value={companyName}
                 onChange={(e) => setCompanyName(e.target.value)}
                 placeholder="Contoh: PT Prolog Nusantara"
-                className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-on-surface focus:outline-none"
+                className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-on-surface"
               />
             </div>
 
@@ -336,7 +342,7 @@ function OnboardingContent() {
                 value={roleTitle}
                 onChange={(e) => setRoleTitle(e.target.value)}
                 placeholder="Contoh: Software Engineering Intern"
-                className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-on-surface focus:outline-none"
+                className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-on-surface"
               />
             </div>
 
@@ -353,7 +359,7 @@ function OnboardingContent() {
                 value={supervisorName}
                 onChange={(e) => setSupervisorName(e.target.value)}
                 placeholder="Hanya untuk header dokumen export"
-                className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-on-surface focus:outline-none"
+                className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-on-surface"
               />
             </div>
 
@@ -372,7 +378,7 @@ function OnboardingContent() {
                 required
                 value={weeklyTargetHours}
                 onChange={(e) => setWeeklyTargetHours(e.target.value)}
-                className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface focus:border-on-surface focus:outline-none"
+                className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface focus:border-on-surface"
               />
             </div>
 
@@ -389,7 +395,7 @@ function OnboardingContent() {
                 required
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface focus:border-on-surface focus:outline-none"
+                className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface focus:border-on-surface"
               />
             </div>
 
@@ -405,7 +411,7 @@ function OnboardingContent() {
                 type="date"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
-                className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface focus:border-on-surface focus:outline-none"
+                className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface focus:border-on-surface"
               />
             </div>
           </div>
@@ -421,7 +427,7 @@ function OnboardingContent() {
               id="timezone"
               value={timezone}
               onChange={(e) => setTimezone(e.target.value)}
-              className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface focus:border-on-surface focus:outline-none"
+              className="min-h-[44px] rounded-none border border-border bg-surface px-3.5 text-sm text-on-surface focus:border-on-surface"
             >
               {TIMEZONE_OPTIONS.map((tz) => (
                 <option key={tz.value} value={tz.value}>

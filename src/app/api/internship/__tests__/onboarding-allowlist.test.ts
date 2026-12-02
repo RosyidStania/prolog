@@ -6,11 +6,15 @@ import { getDb, internships, linkedAccounts, users } from "@/db";
 import { hashPassword, SESSION_COOKIE_NAME } from "@/lib/auth";
 import { upsertGitHubLinkedAccount } from "@/lib/oauth/github";
 import { createSessionToken } from "@/lib/session-token";
+import { GET as githubStartGet } from "@/app/api/oauth/github/start/route";
 import { GET as githubReposGet } from "@/app/api/github/repos/route";
 import { GET as internshipGet, PUT as internshipPut } from "@/app/api/internship/route";
 import { PATCH as allowlistPatch } from "@/app/api/internship/allowlist/route";
 import { DELETE as unlinkDelete } from "@/app/api/linked-accounts/[provider]/route";
-import { filterReposByAllowlist } from "@/lib/github/repos";
+import {
+  filterReposByAllowlist,
+  resolveAllowedReposForUser,
+} from "@/lib/github/repos";
 
 const createdUserIds: string[] = [];
 
@@ -22,7 +26,7 @@ async function createAuthedUser() {
     .values({
       name: "Mahasiswa 1D",
       email,
-      passwordHash: hashPassword("password123"),
+      passwordHash: await hashPassword("password123"),
     })
     .returning();
   createdUserIds.push(user.id);
@@ -390,5 +394,119 @@ describe("Sprint 1D: Onboarding, Unlink, GitHub Repos & Allowlist (TC-S1-09..TC-
       "octostudent/secret-internal",
     ]);
     expect(patchPrivateBody.privateReposOptIn).toBe(true);
+
+    // resolveAllowedReposForUser returns normalized repos for this user only
+    const resolved = await resolveAllowedReposForUser(user.id, db);
+    expect(resolved).toEqual([
+      "octostudent/repo-a",
+      "octostudent/secret-internal",
+    ]);
+  });
+
+  it("validates private=true opt-in param, invalid calendar dates, path-traversal repos, and GitHub 401 -> needs_relink", async () => {
+    const prevGhId = process.env.GITHUB_CLIENT_ID;
+    const prevGhSecret = process.env.GITHUB_CLIENT_SECRET;
+    process.env.GITHUB_CLIENT_ID = "gh-cid-test";
+    process.env.GITHUB_CLIENT_SECRET = "gh-csec-test";
+
+    try {
+      const db = getDb();
+      const { user, sessionCookie } = await createAuthedUser();
+
+      // 1. /api/oauth/github/start?private=true&next=/pengaturan requests repo scope
+      const startRes = await githubStartGet(
+        new NextRequest(
+          "http://localhost:3000/api/oauth/github/start?private=true&next=/pengaturan",
+          { headers: { cookie: sessionCookie } }
+        )
+      );
+      expect(startRes.status).toBe(302);
+      const authUrl = new URL(startRes.headers.get("location")!);
+      expect(authUrl.searchParams.get("scope")).toBe("read:user repo");
+
+      // 2. Invalid calendar date (2026-02-31) returns 400 (never 500)
+      const badDateRes = await internshipPut(
+        new NextRequest("http://localhost:3000/api/internship", {
+          method: "PUT",
+          headers: {
+            cookie: sessionCookie,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            companyName: "PT Tanggal",
+            roleTitle: "Intern",
+            startDate: "2026-02-31",
+            weeklyTargetHours: 40,
+          }),
+        })
+      );
+      expect(badDateRes.status).toBe(400);
+
+      // Seed valid internship for allowlist test
+      await db.insert(internships).values({
+        userId: user.id,
+        companyName: "PT Valid",
+        roleTitle: "Intern",
+        startDate: "2026-09-01",
+        weeklyTargetHours: 40,
+      });
+
+      // 3. Reject path traversal segments in allowlist
+      const traversalRes = await allowlistPatch(
+        new NextRequest("http://localhost:3000/api/internship/allowlist", {
+          method: "PATCH",
+          headers: {
+            cookie: sessionCookie,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            allowedRepos: ["../admin", "owner/.."],
+          }),
+        })
+      );
+      expect(traversalRes.status).toBe(400);
+
+      // 4. GitHub 401 on /api/github/repos marks needs_relink and returns 401
+      await upsertGitHubLinkedAccount(
+        {
+          userId: user.id,
+          providerAccountId: "gh-revoked-1",
+          providerUsername: "revokeduser",
+          accessToken: "gho_revokedToken999",
+          scopes: ["read:user", "public_repo"],
+        },
+        db
+      );
+
+      vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+        new Response(JSON.stringify({ message: "Bad credentials" }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        })
+      );
+
+      const revokedRes = await githubReposGet(
+        new NextRequest("http://localhost:3000/api/github/repos", {
+          headers: { cookie: sessionCookie },
+        })
+      );
+      expect(revokedRes.status).toBe(401);
+
+      const [accountRow] = await db
+        .select()
+        .from(linkedAccounts)
+        .where(
+          and(
+            eq(linkedAccounts.userId, user.id),
+            eq(linkedAccounts.provider, "github")
+          )
+        );
+      expect(accountRow.status).toBe("needs_relink");
+    } finally {
+      if (prevGhId === undefined) delete process.env.GITHUB_CLIENT_ID;
+      else process.env.GITHUB_CLIENT_ID = prevGhId;
+      if (prevGhSecret === undefined) delete process.env.GITHUB_CLIENT_SECRET;
+      else process.env.GITHUB_CLIENT_SECRET = prevGhSecret;
+    }
   });
 });
