@@ -76,6 +76,10 @@ export async function fetchCalendarActivities(opts: {
     url.searchParams.set("singleEvents", "true");
     url.searchParams.set("showDeleted", "true");
     url.searchParams.set("maxResults", "250");
+    url.searchParams.set(
+      "fields",
+      "nextPageToken,nextSyncToken,items(id,status,summary,htmlLink,start,end,attendees(self,responseStatus))"
+    );
     if (timeMinIso) url.searchParams.set("timeMin", timeMinIso);
     if (timeMaxIso) url.searchParams.set("timeMax", timeMaxIso);
     if (nextPageToken) url.searchParams.set("pageToken", nextPageToken);

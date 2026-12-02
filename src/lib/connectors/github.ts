@@ -41,7 +41,7 @@ export function parseGitHubNextLink(linkHeader: string | null): string | null {
   return null;
 }
 
-function computeRateLimitWaitMs(
+function computeRawRateLimitWaitMs(
   response: Response,
   attempt: number,
   nowMs: number
@@ -50,7 +50,7 @@ function computeRateLimitWaitMs(
   if (retryAfter) {
     const seconds = Number(retryAfter);
     if (Number.isFinite(seconds) && seconds > 0) {
-      return Math.min(Math.round(seconds * 1_000), MAX_WAIT_MS);
+      return Math.round(seconds * 1_000);
     }
   }
 
@@ -60,7 +60,7 @@ function computeRateLimitWaitMs(
     if (Number.isFinite(resetEpochSec) && resetEpochSec > 0) {
       const deltaMs = resetEpochSec * 1_000 - nowMs;
       if (deltaMs > 0) {
-        return Math.min(deltaMs, MAX_WAIT_MS);
+        return deltaMs;
       }
     }
   }
@@ -68,7 +68,7 @@ function computeRateLimitWaitMs(
   return Math.min(BASE_BACKOFF_MS * 2 ** attempt, MAX_WAIT_MS);
 }
 
-function isRateLimitResponse(response: Response): boolean {
+function isRateLimitHeader(response: Response): boolean {
   if (response.status === 429) return true;
   if (response.status === 403) {
     const remaining = response.headers.get("x-ratelimit-remaining");
@@ -85,6 +85,7 @@ async function fetchGitHubJsonPage(opts: {
   sleepImpl: (ms: number) => Promise<void>;
   nowMs: () => number;
   maxRateLimitRetries: number;
+  allowEmptyRepo409?: boolean;
 }): Promise<{ data: unknown[]; nextUrl: string | null }> {
   let attempt = 0;
 
@@ -104,26 +105,43 @@ async function fetchGitHubJsonPage(opts: {
       );
     }
 
-    if (isRateLimitResponse(response)) {
-      const waitMs = computeRateLimitWaitMs(response, attempt, opts.nowMs());
-      if (attempt < opts.maxRateLimitRetries) {
+    if (opts.allowEmptyRepo409 && response.status === 409) {
+      return { data: [], nextUrl: null };
+    }
+
+    const headerRateLimited = isRateLimitHeader(response);
+    let bodyText: string | null = null;
+    let isRateLimited = headerRateLimited;
+
+    if (!isRateLimited && response.status === 403) {
+      bodyText = await response.text().catch(() => "");
+      if (bodyText.toLowerCase().includes("rate limit")) {
+        isRateLimited = true;
+      }
+    }
+
+    if (isRateLimited) {
+      const waitMs = computeRawRateLimitWaitMs(response, attempt, opts.nowMs());
+      if (waitMs <= MAX_WAIT_MS && attempt < opts.maxRateLimitRetries) {
         attempt += 1;
         await opts.sleepImpl(waitMs);
         continue;
       }
-      const bodyText = await response.text().catch(() => "");
+      const detail =
+        bodyText !== null ? bodyText : await response.text().catch(() => "");
       throw new ConnectorRateLimitError(
-        `GitHub API rate limit tercapai (HTTP ${response.status}): ${bodyText.slice(0, 120)}`,
+        `GitHub API rate limit tercapai (HTTP ${response.status}): ${detail.slice(0, 120)}`,
         response.status,
         waitMs
       );
     }
 
     if (!response.ok) {
-      const bodyText = await response.text().catch(() => "");
+      const detail =
+        bodyText !== null ? bodyText : await response.text().catch(() => "");
       throw new Error(
         redactSensitiveTokens(
-          `GitHub API gagal (HTTP ${response.status}): ${bodyText.slice(0, 160)}`
+          `GitHub API gagal (HTTP ${response.status}): ${detail.slice(0, 160)}`
         )
       );
     }
@@ -209,6 +227,7 @@ export async function fetchGitHubActivities(opts: {
         sleepImpl,
         nowMs,
         maxRateLimitRetries,
+        allowEmptyRepo409: true,
       });
 
       for (const raw of page.data as RawGitHubCommit[]) {
@@ -269,8 +288,9 @@ export async function fetchGitHubActivities(opts: {
         const occurredAt = dateStr ? new Date(dateStr) : new Date(nowMs());
         if (Number.isNaN(occurredAt.getTime())) continue;
 
+        const fallbackTitle = `${isPr ? "PR" : "Issue"} #${raw.number}`;
         const title = truncateCommitMessage(
-          raw.title ?? `${isPr ? "PR" : "Issue"} #${raw.number}`
+          raw.title?.trim() ? raw.title : fallbackTitle
         );
 
         activities.push({

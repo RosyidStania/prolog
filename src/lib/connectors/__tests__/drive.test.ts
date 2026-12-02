@@ -7,6 +7,7 @@ import {
   fetchDriveActivities,
   saveDriveSyncCursor,
 } from "@/lib/connectors/drive";
+import { ConnectorRateLimitError } from "@/lib/connectors/types";
 
 const createdUserIds: string[] = [];
 
@@ -154,5 +155,45 @@ describe("Google Drive Metadata Connector (TC-S2-05)", () => {
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain(
       "/drive/v3/changes/startPageToken"
     );
+
+    // 429 on startPageToken throws ConnectorRateLimitError
+    const rateLimitedStart = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response("Too Many Requests", {
+          status: 429,
+          headers: { "retry-after": "3" },
+        })
+      );
+    await expect(
+      fetchDriveActivities({
+        accessToken: "ya29.a0DriveInitToken",
+        cursorToken: null,
+        fetchImpl: rateLimitedStart,
+      })
+    ).rejects.toBeInstanceOf(ConnectorRateLimitError);
+  });
+
+  it("advances cursor to nextPageToken when MAX_PAGES is reached before newStartPageToken", async () => {
+    let pageCount = 0;
+    const paginatedFetch = vi.fn<typeof fetch>().mockImplementation(async () => {
+      pageCount += 1;
+      return new Response(
+        JSON.stringify({
+          nextPageToken: `drive-next-page-${pageCount + 1}`,
+          changes: [],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    });
+
+    const result = await fetchDriveActivities({
+      accessToken: "ya29.a0DrivePagedToken",
+      cursorToken: "drive-page-1",
+      fetchImpl: paginatedFetch,
+    });
+
+    expect(pageCount).toBe(10);
+    expect(result.nextCursor).toBe("drive-next-page-11");
   });
 });

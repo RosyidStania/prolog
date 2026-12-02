@@ -55,6 +55,17 @@ export async function fetchDriveActivities(opts: {
       );
     }
 
+    if (startRes.status === 429) {
+      const retryAfter = Number(startRes.headers.get("retry-after") ?? "5");
+      throw new ConnectorRateLimitError(
+        "Google Drive API rate limit tercapai saat inisialisasi cursor (HTTP 429).",
+        429,
+        Number.isFinite(retryAfter) && retryAfter > 0
+          ? retryAfter * 1_000
+          : 5_000
+      );
+    }
+
     if (!startRes.ok) {
       const bodyText = await startRes.text().catch(() => "");
       throw new Error(
@@ -191,7 +202,7 @@ export async function fetchDriveActivities(opts: {
   return {
     activities,
     removedExternalIds,
-    nextCursor: newStartPageToken ?? opts.cursorToken.trim(),
+    nextCursor: newStartPageToken ?? pageToken ?? opts.cursorToken.trim(),
   };
 }
 
@@ -216,6 +227,7 @@ export async function saveDriveSyncCursor(
     .onConflictDoUpdate({
       target: [syncStates.userId, syncStates.source],
       set: {
+        status: "idle",
         cursorToken,
         lastSyncedAt: now,
         lastError: null,

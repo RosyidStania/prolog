@@ -248,5 +248,50 @@ describe("GitHub Metadata Connector (TC-S1-11, TC-S2-01..TC-S2-03)", () => {
 
     expect(thrown).toBeInstanceOf(ConnectorRateLimitError);
     expect((thrown as Error).message).not.toContain("gho_rateLimitSecret999");
+
+    // 409 empty repo on /commits does not crash sync
+    const emptyRepoFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ message: "Git Repository is empty." }), {
+          status: 409,
+          headers: { "content-type": "application/json" },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        })
+      );
+    const emptyRepoResult = await fetchGitHubActivities({
+      accessToken: "gho_testToken123",
+      allowedRepos: ["octo/brand-new-empty"],
+      fetchImpl: emptyRepoFetch,
+    });
+    expect(emptyRepoResult.activities).toHaveLength(0);
+
+    // 403 secondary rate limit with long reset (> 60s) fails fast without sleeping
+    const farResetSec = Math.floor((nowMs + 30 * 60_000) / 1000);
+    const longSleepMock = vi.fn(async () => {});
+    const farLimitFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response("You have exceeded a secondary rate limit", {
+        status: 403,
+        headers: {
+          "x-ratelimit-remaining": "4500",
+          "x-ratelimit-reset": String(farResetSec),
+        },
+      })
+    );
+    await expect(
+      fetchGitHubActivities({
+        accessToken: "gho_testToken123",
+        allowedRepos: ["octo/app"],
+        fetchImpl: farLimitFetch,
+        sleepImpl: longSleepMock,
+        nowMs: () => nowMs,
+      })
+    ).rejects.toBeInstanceOf(ConnectorRateLimitError);
+    expect(longSleepMock).not.toHaveBeenCalled();
   });
 });
