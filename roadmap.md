@@ -68,9 +68,9 @@ flowchart LR
 - [x] Tangani `invalid_grant` / token expired dengan mengubah `linked_accounts.status` ke `needs_relink` (`'Perlu taut ulang'`) → **`TC-S1-08`**
 
 ### Tahap 1D — Onboarding Wizard & Allowlist Repo
-- [ ] Bangun wizard 3 langkah di `/onboarding` (profil `internships` + target jam mingguan → tautan GitHub → tautan Google, tombol `Lewati dulu`) → **`TC-S1-09`**
-- [ ] Tambahkan aksi unlink dengan 5 detik `sonner` undo toast (tanpa modal blokir) dan navigasi keyboard penuh → **`TC-S1-10`**
-- [ ] Buat `GET /api/github/repos`, `PATCH /api/internship/allowlist`, dan re-consent opt-in scope `repo` privat + UI di `/pengaturan` → **`TC-S1-11`**, **`TC-S1-12`**
+- [x] Bangun wizard 3 langkah di `/onboarding` (profil `internships` + target jam mingguan → tautan GitHub → tautan Google, tombol `Lewati dulu`) → **`TC-S1-09`**
+- [x] Tambahkan aksi unlink dengan 5 detik `sonner` undo toast (tanpa modal blokir) dan navigasi keyboard penuh → **`TC-S1-10`**
+- [x] Buat `GET /api/github/repos`, `PATCH /api/internship/allowlist`, dan re-consent opt-in scope `repo` privat + UI di `/pengaturan` → **`TC-S1-11`**, **`TC-S1-12`**
 
 **Gate selesai S1:** Semua 12 TC S1 lulus (termasuk test isolasi 2 akun), CI hijau, tag `s1-done`.
 
