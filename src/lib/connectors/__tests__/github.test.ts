@@ -1,0 +1,297 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  fetchGitHubActivities,
+  parseGitHubNextLink,
+  truncateCommitMessage,
+} from "@/lib/connectors/github";
+import { ConnectorRateLimitError } from "@/lib/connectors/types";
+
+describe("GitHub Metadata Connector (TC-S1-11, TC-S2-01..TC-S2-03)", () => {
+  it("TC-S2-01: truncates 250-char commit messages to <= 140 chars and strips files[].patch / diffs", async () => {
+    const longMessage = `${"A".repeat(250)}\n\nDetailed multi-line body with secret code`;
+    expect(truncateCommitMessage(longMessage).length).toBeLessThanOrEqual(140);
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([
+            {
+              sha: "abc123def456",
+              html_url: "https://github.com/octo/prolog/commit/abc123def456",
+              commit: {
+                message: longMessage,
+                author: { date: "2026-12-01T10:00:00Z" },
+              },
+              author: { login: "octo" },
+              files: [
+                {
+                  filename: "src/secret.ts",
+                  patch: "@@ -1,3 +1,5 @@\n+const secretKey = 'DO_NOT_STORE';",
+                },
+              ],
+            },
+          ]),
+          { status: 200, headers: { "content-type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        })
+      );
+
+    const result = await fetchGitHubActivities({
+      accessToken: "gho_testToken123",
+      allowedRepos: ["octo/prolog"],
+      fetchImpl: fetchMock,
+    });
+
+    expect(result.activities).toHaveLength(1);
+    const [commit] = result.activities;
+    expect(commit.source).toBe("github");
+    expect(commit.category).toBe("coding");
+    expect(commit.title.length).toBeLessThanOrEqual(140);
+    expect(commit.externalId).toBe("commit:octo/prolog:abc123def456");
+
+    const serialized = JSON.stringify(commit);
+    expect(serialized).not.toContain("DO_NOT_STORE");
+    expect(serialized).not.toContain("patch");
+    expect(serialized).not.toContain("Detailed multi-line body");
+  });
+
+  it("TC-S1-11: queries only repos in allowedRepos and makes zero calls when allowlist is empty", async () => {
+    const emptyFetch = vi.fn<typeof fetch>();
+    const emptyResult = await fetchGitHubActivities({
+      accessToken: "gho_testToken123",
+      allowedRepos: [],
+      fetchImpl: emptyFetch,
+    });
+    expect(emptyResult.activities).toHaveLength(0);
+    expect(emptyFetch).not.toHaveBeenCalled();
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        })
+      );
+
+    await fetchGitHubActivities({
+      accessToken: "gho_testToken123",
+      allowedRepos: ["octo/allowed-only"],
+      fetchImpl: fetchMock,
+    });
+
+    const calledUrls = fetchMock.mock.calls.map(([url]) => String(url));
+    expect(calledUrls.length).toBe(2);
+    expect(calledUrls.every((u) => u.includes("/repos/octo/allowed-only/"))).toBe(
+      true
+    );
+  });
+
+  it("TC-S2-02: classifies PR vs Issue via pull_request key and follows Link header pagination", async () => {
+    expect(
+      parseGitHubNextLink(
+        '<https://api.github.com/repos/octo/app/issues?page=2>; rel="next", <https://api.github.com/repos/octo/app/issues?page=5>; rel="last"'
+      )
+    ).toBe("https://api.github.com/repos/octo/app/issues?page=2");
+    expect(
+      parseGitHubNextLink(
+        '<https://evil.example.com/steal?page=2>; rel="next"'
+      )
+    ).toBeNull();
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      // Commits page 1 (empty)
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        })
+      )
+      // Issues page 1 (1 PR + Link next)
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([
+            {
+              number: 42,
+              title: "feat: implement OAuth callback",
+              state: "closed",
+              html_url: "https://github.com/octo/app/pull/42",
+              created_at: "2026-12-01T09:00:00Z",
+              updated_at: "2026-12-01T11:00:00Z",
+              body: "Long PR body should not be persisted",
+              pull_request: {
+                url: "https://api.github.com/repos/octo/app/pulls/42",
+                merged_at: "2026-12-01T10:55:00Z",
+              },
+            },
+          ]),
+          {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              link: '<https://api.github.com/repos/octo/app/issues?state=all&per_page=100&page=2>; rel="next"',
+            },
+          }
+        )
+      )
+      // Issues page 2 (1 Issue, no Link next)
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([
+            {
+              number: 43,
+              title: "bug: fix calendar all-day parsing",
+              state: "open",
+              html_url: "https://github.com/octo/app/issues/43",
+              created_at: "2026-12-01T12:00:00Z",
+              updated_at: "2026-12-01T12:30:00Z",
+              body: "Issue body omitted",
+            },
+          ]),
+          { status: 200, headers: { "content-type": "application/json" } }
+        )
+      );
+
+    const result = await fetchGitHubActivities({
+      accessToken: "gho_testToken123",
+      allowedRepos: ["octo/app"],
+      fetchImpl: fetchMock,
+    });
+
+    expect(result.activities).toHaveLength(2);
+    const pr = result.activities.find((a) => a.externalId === "pr:octo/app#42");
+    const issue = result.activities.find(
+      (a) => a.externalId === "issue:octo/app#43"
+    );
+
+    expect(pr).toBeDefined();
+    expect(pr?.metadata?.kind).toBe("pr");
+    expect(pr?.metadata?.merged).toBe(true);
+    expect(JSON.stringify(pr)).not.toContain("Long PR body");
+
+    expect(issue).toBeDefined();
+    expect(issue?.metadata?.kind).toBe("issue");
+    expect(JSON.stringify(issue)).not.toContain("Issue body omitted");
+  });
+
+  it("TC-S2-03: backs off on HTTP 403/429 rate-limit headers and redacts tokens on exhaustion", async () => {
+    const nowMs = Date.UTC(2026, 11, 2, 10, 0, 0);
+    const resetEpochSec = Math.floor((nowMs + 3_000) / 1000);
+    const sleeps: number[] = [];
+    const sleepMock = vi.fn(async (ms: number) => {
+      sleeps.push(ms);
+    });
+
+    // 403 rate limit -> sleep -> succeeds on retry
+    const retryFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response("API rate limit exceeded", {
+          status: 403,
+          headers: {
+            "x-ratelimit-remaining": "0",
+            "x-ratelimit-reset": String(resetEpochSec),
+          },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        })
+      );
+
+    const okResult = await fetchGitHubActivities({
+      accessToken: "gho_rateLimitSecret999",
+      allowedRepos: ["octo/app"],
+      fetchImpl: retryFetch,
+      sleepImpl: sleepMock,
+      nowMs: () => nowMs,
+    });
+    expect(okResult.activities).toHaveLength(0);
+    expect(sleeps).toHaveLength(1);
+    expect(sleeps[0]).toBeGreaterThanOrEqual(3_000);
+
+    // Exhausted 429 throws ConnectorRateLimitError with redacted message
+    const exhaustedFetch = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response("Too many requests for gho_rateLimitSecret999", {
+        status: 429,
+        headers: { "retry-after": "2" },
+      })
+    );
+
+    let thrown: unknown;
+    try {
+      await fetchGitHubActivities({
+        accessToken: "gho_rateLimitSecret999",
+        allowedRepos: ["octo/app"],
+        fetchImpl: exhaustedFetch,
+        sleepImpl: vi.fn(async () => {}),
+        maxRateLimitRetries: 1,
+      });
+    } catch (err) {
+      thrown = err;
+    }
+
+    expect(thrown).toBeInstanceOf(ConnectorRateLimitError);
+    expect((thrown as Error).message).not.toContain("gho_rateLimitSecret999");
+
+    // 409 empty repo on /commits does not crash sync
+    const emptyRepoFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ message: "Git Repository is empty." }), {
+          status: 409,
+          headers: { "content-type": "application/json" },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        })
+      );
+    const emptyRepoResult = await fetchGitHubActivities({
+      accessToken: "gho_testToken123",
+      allowedRepos: ["octo/brand-new-empty"],
+      fetchImpl: emptyRepoFetch,
+    });
+    expect(emptyRepoResult.activities).toHaveLength(0);
+
+    // 403 secondary rate limit with long reset (> 60s) fails fast without sleeping
+    const farResetSec = Math.floor((nowMs + 30 * 60_000) / 1000);
+    const longSleepMock = vi.fn(async () => {});
+    const farLimitFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response("You have exceeded a secondary rate limit", {
+        status: 403,
+        headers: {
+          "x-ratelimit-remaining": "4500",
+          "x-ratelimit-reset": String(farResetSec),
+        },
+      })
+    );
+    await expect(
+      fetchGitHubActivities({
+        accessToken: "gho_testToken123",
+        allowedRepos: ["octo/app"],
+        fetchImpl: farLimitFetch,
+        sleepImpl: longSleepMock,
+        nowMs: () => nowMs,
+      })
+    ).rejects.toBeInstanceOf(ConnectorRateLimitError);
+    expect(longSleepMock).not.toHaveBeenCalled();
+  });
+});
