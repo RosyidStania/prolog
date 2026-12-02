@@ -16,6 +16,7 @@ type LinkedAccountSummary = {
 function OnboardingContent() {
   const searchParams = useSearchParams();
   const githubNotice = searchParams.get("github");
+  const googleNotice = searchParams.get("google");
 
   const [accounts, setAccounts] = useState<LinkedAccountSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -51,6 +52,10 @@ function OnboardingContent() {
   const githubConnected = githubAccount?.status === "connected";
   const githubNeedsRelink = githubAccount?.status === "needs_relink";
 
+  const googleAccount = accounts.find((a) => a.provider === "google");
+  const googleConnected = googleAccount?.status === "connected";
+  const googleNeedsRelink = googleAccount?.status === "needs_relink";
+
   return (
     <section className="mt-8 grid gap-5">
       {githubNotice === "connected" && (
@@ -73,6 +78,35 @@ function OnboardingContent() {
         >
           Otorisasi GitHub dibatalkan. Anda dapat mencoba menautkan kembali
           kapan saja.
+        </div>
+      )}
+
+      {googleNotice === "connected" && (
+        <div
+          role="status"
+          className="rounded-[var(--radius-card)] border border-border bg-surface-low px-5 py-4 text-sm text-on-surface"
+        >
+          Akun Google berhasil ditautkan dengan izin metadata Calendar &amp;
+          Drive (tanpa akses Gmail).
+        </div>
+      )}
+
+      {googleNotice === "denied" && (
+        <div
+          role="alert"
+          className="rounded-[var(--radius-card)] bg-error-container px-5 py-4 text-sm text-on-error-container"
+        >
+          Otorisasi Google dibatalkan. Anda dapat mencoba menautkan kembali
+          kapan saja.
+        </div>
+      )}
+
+      {googleNotice === "error" && (
+        <div
+          role="alert"
+          className="rounded-[var(--radius-card)] bg-error-container px-5 py-4 text-sm text-on-error-container"
+        >
+          Penautan Google gagal diproses. Silakan coba menautkan kembali.
         </div>
       )}
 
@@ -144,16 +178,48 @@ function OnboardingContent() {
       </div>
 
       <div className="rounded-[var(--radius-card)] border border-border bg-surface-low p-6">
-        <p className="text-[11px] uppercase tracking-[0.16em] text-on-surface-variant">
-          Langkah 3
-        </p>
-        <h2 className="font-serif text-xl text-on-surface mt-1">
-          Tautan Google Calendar &amp; Drive
-        </h2>
-        <p className="text-sm text-on-surface-variant mt-1.5 leading-relaxed">
-          Segera hadir di Tahap 1C (hanya metadata Calendar &amp; Drive, tanpa
-          akses Gmail).
-        </p>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-[11px] uppercase tracking-[0.16em] text-on-surface-variant">
+              Langkah 3
+            </p>
+            <h2 className="font-serif text-xl text-on-surface mt-1">
+              Tautan Google Calendar &amp; Drive
+            </h2>
+            <p className="text-sm text-on-surface-variant mt-1.5 max-w-lg leading-relaxed">
+              Hanya membaca jadwal Calendar dan metadata file Drive (tanpa isi
+              file dan nol akses Gmail).
+            </p>
+            <div className="mt-3 text-xs font-medium">
+              {loading ? (
+                <span className="text-on-surface-variant">
+                  Memeriksa status...
+                </span>
+              ) : googleConnected ? (
+                <span className="inline-flex items-center border border-border bg-surface px-2.5 py-1 text-on-surface">
+                  Terhubung: {googleAccount.providerUsername ?? "google"}
+                </span>
+              ) : googleNeedsRelink ? (
+                <span className="inline-flex items-center bg-error-container px-2.5 py-1 text-on-error-container">
+                  Perlu taut ulang
+                </span>
+              ) : (
+                <span className="text-on-surface-variant">Belum ditaut</span>
+              )}
+            </div>
+          </div>
+
+          <a
+            href="/api/oauth/google/start?next=/onboarding"
+            className="inline-flex shrink-0 items-center justify-center rounded-none bg-primary px-6 min-h-[44px] text-xs uppercase tracking-[0.12em] font-medium text-primary-foreground hover:opacity-85 transition-opacity"
+          >
+            {googleConnected
+              ? "Taut Ulang Google"
+              : googleNeedsRelink
+                ? "Taut Ulang Sekarang"
+                : "Tautkan Google"}
+          </a>
+        </div>
       </div>
 
       <div className="pt-2">
