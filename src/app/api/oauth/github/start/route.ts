@@ -24,6 +24,7 @@ export async function GET(request: NextRequest) {
   const nextParam = request.nextUrl.searchParams.get("next");
   const nextPath = nextParam ? sanitizeRedirectPath(nextParam) : "/onboarding";
   const includePrivateRepos =
+    request.nextUrl.searchParams.get("private") === "true" ||
     request.nextUrl.searchParams.get("scope") === "private";
 
   const state = generateOAuthState();
