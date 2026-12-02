@@ -64,8 +64,8 @@ flowchart LR
 - [x] Implementasikan helper refresh token GitHub & fallback `needs_relink` saat expired → **`TC-S1-06`**
 
 ### Tahap 1C — OAuth Google (Tanpa Gmail)
-- [ ] Buat `GET /api/oauth/google/start` (`access_type=offline`, `prompt=consent`, `include_granted_scopes=true`, scope `openid email profile calendar.readonly drive.metadata.readonly`) & `GET /api/oauth/google/callback` → **`TC-S1-07`**
-- [ ] Tangani `invalid_grant` / token expired dengan mengubah `linked_accounts.status` ke `needs_relink` (`'Perlu taut ulang'`) → **`TC-S1-08`**
+- [x] Buat `GET /api/oauth/google/start` (`access_type=offline`, `prompt=consent`, `include_granted_scopes=true`, scope `openid email profile calendar.readonly drive.metadata.readonly`) & `GET /api/oauth/google/callback` → **`TC-S1-07`**
+- [x] Tangani `invalid_grant` / token expired dengan mengubah `linked_accounts.status` ke `needs_relink` (`'Perlu taut ulang'`) → **`TC-S1-08`**
 
 ### Tahap 1D — Onboarding Wizard & Allowlist Repo
 - [ ] Bangun wizard 3 langkah di `/onboarding` (profil `internships` + target jam mingguan → tautan GitHub → tautan Google, tombol `Lewati dulu`) → **`TC-S1-09`**
