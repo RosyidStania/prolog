@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
+import { GitHubIcon, GoogleIcon } from "@/components/provider-icons";
 
 type LinkedAccountSummary = {
   id: string;
@@ -138,8 +139,9 @@ function OnboardingContent() {
             <p className="text-[11px] uppercase tracking-[0.16em] text-on-surface-variant">
               Langkah 2
             </p>
-            <h2 className="font-serif text-xl text-on-surface mt-1">
-              Tautan GitHub
+            <h2 className="font-serif text-xl text-on-surface mt-1 flex items-center gap-2.5">
+              <GitHubIcon className="h-5 w-5 shrink-0 text-on-surface" />
+              <span>Tautan GitHub</span>
             </h2>
             <p className="text-sm text-on-surface-variant mt-1.5 max-w-lg leading-relaxed">
               Hanya membaca metadata commit, pull request, dan issue pada
@@ -166,13 +168,16 @@ function OnboardingContent() {
 
           <a
             href="/api/oauth/github/start?next=/onboarding"
-            className="inline-flex shrink-0 items-center justify-center rounded-none bg-primary px-6 min-h-[44px] text-xs uppercase tracking-[0.12em] font-medium text-primary-foreground hover:opacity-85 transition-opacity"
+            className="inline-flex shrink-0 items-center justify-center gap-2.5 rounded-none bg-primary px-6 min-h-[44px] text-xs uppercase tracking-[0.12em] font-medium text-primary-foreground hover:opacity-85 transition-opacity"
           >
-            {githubConnected
-              ? "Taut Ulang GitHub"
-              : githubNeedsRelink
-                ? "Taut Ulang Sekarang"
-                : "Tautkan GitHub"}
+            <GitHubIcon className="h-4 w-4 shrink-0" />
+            <span>
+              {githubConnected
+                ? "Taut Ulang GitHub"
+                : githubNeedsRelink
+                  ? "Taut Ulang Sekarang"
+                  : "Tautkan GitHub"}
+            </span>
           </a>
         </div>
       </div>
@@ -183,8 +188,9 @@ function OnboardingContent() {
             <p className="text-[11px] uppercase tracking-[0.16em] text-on-surface-variant">
               Langkah 3
             </p>
-            <h2 className="font-serif text-xl text-on-surface mt-1">
-              Tautan Google Calendar &amp; Drive
+            <h2 className="font-serif text-xl text-on-surface mt-1 flex items-center gap-2.5">
+              <GoogleIcon className="h-5 w-5 shrink-0 text-on-surface" />
+              <span>Tautan Google Calendar &amp; Drive</span>
             </h2>
             <p className="text-sm text-on-surface-variant mt-1.5 max-w-lg leading-relaxed">
               Hanya membaca jadwal Calendar dan metadata file Drive (tanpa isi
@@ -211,13 +217,16 @@ function OnboardingContent() {
 
           <a
             href="/api/oauth/google/start?next=/onboarding"
-            className="inline-flex shrink-0 items-center justify-center rounded-none bg-primary px-6 min-h-[44px] text-xs uppercase tracking-[0.12em] font-medium text-primary-foreground hover:opacity-85 transition-opacity"
+            className="inline-flex shrink-0 items-center justify-center gap-2.5 rounded-none bg-primary px-6 min-h-[44px] text-xs uppercase tracking-[0.12em] font-medium text-primary-foreground hover:opacity-85 transition-opacity"
           >
-            {googleConnected
-              ? "Taut Ulang Google"
-              : googleNeedsRelink
-                ? "Taut Ulang Sekarang"
-                : "Tautkan Google"}
+            <GoogleIcon className="h-4 w-4 shrink-0" />
+            <span>
+              {googleConnected
+                ? "Taut Ulang Google"
+                : googleNeedsRelink
+                  ? "Taut Ulang Sekarang"
+                  : "Tautkan Google"}
+            </span>
           </a>
         </div>
       </div>
