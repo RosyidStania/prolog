@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getDb, internships } from "@/db";
-import { getSessionUser, SESSION_COOKIE_NAME } from "@/lib/auth";
+import { getRequestAuthUser } from "@/lib/auth/guard";
 import { isValidRepoFullName, normalizeAllowedRepos } from "@/lib/github/repos";
 
 const allowlistSchema = z.object({
@@ -16,8 +16,7 @@ const allowlistSchema = z.object({
 });
 
 export async function PATCH(request: NextRequest) {
-  const sessionToken = request.cookies.get(SESSION_COOKIE_NAME)?.value ?? "";
-  const user = await getSessionUser(sessionToken);
+  const user = await getRequestAuthUser(request);
   if (!user) {
     return NextResponse.json(
       { error: "Sesi tidak valid atau telah berakhir." },

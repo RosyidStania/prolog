@@ -1,19 +1,29 @@
+import { createCipheriv, randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
+  decryptNullableText,
+  decryptSensitiveText,
   decryptToken,
+  encryptNullableText,
+  encryptSensitiveText,
   encryptToken,
+  isEncryptedPayload,
+  redactSecrets,
   redactSensitiveTokens,
 } from "@/lib/crypto";
 
 const TEST_KEY =
   "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-describe("token encryption & redaction", () => {
-  it("encrypts and decrypts OAuth tokens round-trip with AES-256-GCM", () => {
+describe("token & Opsi 7a text encryption + redaction", () => {
+  it("encrypts and decrypts OAuth tokens round-trip in v1:iv:tag:cipher format", () => {
     const raw = "gho_exampleSuperSecretToken123456";
     const encrypted = encryptToken(raw, TEST_KEY);
 
+    expect(encrypted.startsWith("v1:")).toBe(true);
+    expect(encrypted.split(":")).toHaveLength(4);
     expect(encrypted).not.toContain(raw);
+    expect(isEncryptedPayload(encrypted)).toBe(true);
     expect(decryptToken(encrypted, TEST_KEY)).toBe(raw);
   });
 
@@ -27,24 +37,65 @@ describe("token encryption & redaction", () => {
     expect(decryptToken(b, TEST_KEY)).toBe(raw);
   });
 
-  it("rejects tampered ciphertext", () => {
+  it("rejects tampered v1 ciphertext", () => {
     const encrypted = encryptToken("ghu_secretTokenValue", TEST_KEY);
-    const buf = Buffer.from(encrypted, "base64");
-    buf[buf.length - 1] ^= 0xff;
+    const parts = encrypted.split(":");
+    const cipherBuf = Buffer.from(parts[3], "base64url");
+    cipherBuf[cipherBuf.length - 1] ^= 0xff;
+    parts[3] = cipherBuf.toString("base64url");
 
-    expect(() => decryptToken(buf.toString("base64"), TEST_KEY)).toThrow();
+    expect(() => decryptToken(parts.join(":"), TEST_KEY)).toThrow();
   });
 
-  it("redacts GitHub and Google tokens in log strings", () => {
+  it("remains backward-compatible with legacy raw base64 AES-256-GCM payloads", () => {
+    const key = Buffer.from(TEST_KEY, "hex");
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", key, iv);
+    const encrypted = Buffer.concat([
+      cipher.update("gho_legacyPayloadToken", "utf8"),
+      cipher.final(),
+    ]);
+    const legacyPayload = Buffer.concat([
+      iv,
+      cipher.getAuthTag(),
+      encrypted,
+    ]).toString("base64");
+
+    expect(decryptToken(legacyPayload, TEST_KEY)).toBe("gho_legacyPayloadToken");
+  });
+
+  it("encrypts and decrypts Opsi 7a sensitive text & nullable fields cleanly", () => {
+    const note = "Menyelesaikan endpoint login Supabase Auth & RLS";
+    const enc = encryptSensitiveText(note, TEST_KEY);
+
+    expect(enc.startsWith("v1:")).toBe(true);
+    expect(enc).not.toContain("Supabase");
+    expect(decryptSensitiveText(enc, TEST_KEY)).toBe(note);
+    expect(decryptSensitiveText("plaintext-legacy", TEST_KEY)).toBe(
+      "plaintext-legacy"
+    );
+
+    expect(encryptNullableText(null, TEST_KEY)).toBeNull();
+    expect(decryptNullableText(null, TEST_KEY)).toBeNull();
+    const encNullable = encryptNullableText("Laporan Mingguan #1", TEST_KEY);
+    expect(decryptNullableText(encNullable, TEST_KEY)).toBe(
+      "Laporan Mingguan #1"
+    );
+  });
+
+  it("redacts GitHub, Google, and Bearer tokens in log strings", () => {
     const log =
-      "Failed call with gho_abc123XYZ and ya29.a0AfH6SM_token and 1//0gRefreshToken";
+      "Failed call with gho_abc123XYZ, ya29.a0AfH6SM_token, 1//0gRefreshToken, and Authorization: Bearer secret-jwt-123";
     const redacted = redactSensitiveTokens(log);
 
     expect(redacted).not.toContain("gho_abc123XYZ");
     expect(redacted).not.toContain("ya29.a0AfH6SM_token");
     expect(redacted).not.toContain("1//0gRefreshToken");
+    expect(redacted).not.toContain("secret-jwt-123");
     expect(redacted).toContain("[REDACTED_GITHUB_TOKEN]");
     expect(redacted).toContain("[REDACTED_GOOGLE_TOKEN]");
     expect(redacted).toContain("[REDACTED_GOOGLE_REFRESH]");
+    expect(redacted).toContain("Bearer [REDACTED]");
+    expect(redactSecrets(log)).toBe(redacted);
   });
 });

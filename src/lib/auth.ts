@@ -96,8 +96,12 @@ export async function getSessionUser(
 ): Promise<SafeUser | null> {
   let token = tokenOverride;
   if (token === undefined) {
-    const cookieStore = await cookies();
-    token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    try {
+      const cookieStore = await cookies();
+      token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    } catch {
+      return null;
+    }
   }
 
   const session = verifySessionToken(token);

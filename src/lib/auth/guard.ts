@@ -1,9 +1,11 @@
 import type { User as SupabaseUser } from "@supabase/supabase-js";
 import { eq } from "drizzle-orm";
+import type { NextRequest } from "next/server";
 import { getDb, users } from "@/db";
 import {
   getSessionUser,
   normalizeEmail,
+  SESSION_COOKIE_NAME,
   type SafeUser,
   UnauthorizedError,
 } from "@/lib/auth";
@@ -105,4 +107,23 @@ export async function requireAuthUser(
     throw new UnauthorizedError();
   }
   return user;
+}
+
+/**
+ * Resolves the authenticated student for Next.js Route Handlers.
+ * Supports both local signed session cookies (tests/dev) and Supabase Auth (Opsi A).
+ */
+export async function getRequestAuthUser(
+  request: NextRequest,
+  dbOverride?: ReturnType<typeof getDb>
+): Promise<SafeUser | null> {
+  const localCookieToken = request.cookies.get(SESSION_COOKIE_NAME)?.value;
+  if (localCookieToken) {
+    const localUser = await getSessionUser(localCookieToken, dbOverride);
+    if (localUser) {
+      return localUser;
+    }
+  }
+
+  return getAuthenticatedUser({ dbOverride });
 }

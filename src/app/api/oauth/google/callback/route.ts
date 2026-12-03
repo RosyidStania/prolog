@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getSessionUser, SESSION_COOKIE_NAME } from "@/lib/auth";
+import { getRequestAuthUser } from "@/lib/auth/guard";
 import { redactSensitiveTokens } from "@/lib/crypto";
 import { verifyOAuthState } from "@/lib/oauth/github";
 import {
@@ -56,8 +56,7 @@ function appendQueryFlag(baseUrl: string, path: string, status: string): URL {
 }
 
 export async function GET(request: NextRequest) {
-  const sessionToken = request.cookies.get(SESSION_COOKIE_NAME)?.value ?? "";
-  const user = await getSessionUser(sessionToken);
+  const user = await getRequestAuthUser(request);
   if (!user) {
     return NextResponse.json(
       { error: "Sesi tidak valid atau telah berakhir." },

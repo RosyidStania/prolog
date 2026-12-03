@@ -3,6 +3,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 const ALGORITHM = "aes-256-gcm";
 const IV_LENGTH = 12;
 const AUTH_TAG_LENGTH = 16;
+const VERSION_PREFIX = "v1";
 
 function getEncryptionKey(hexKey?: string): Buffer {
   const raw = hexKey ?? process.env.TOKEN_ENCRYPTION_KEY;
@@ -15,8 +16,15 @@ function getEncryptionKey(hexKey?: string): Buffer {
 }
 
 /**
- * Encrypts an OAuth access/refresh token using AES-256-GCM.
- * Format: base64(iv[12] || authTag[16] || ciphertext)
+ * Checks whether a stored string uses the versioned AES-256-GCM ciphertext format.
+ */
+export function isEncryptedPayload(value: string | null | undefined): boolean {
+  return typeof value === "string" && value.startsWith(`${VERSION_PREFIX}:`);
+}
+
+/**
+ * Encrypts sensitive values (OAuth tokens & Opsi 7a text columns) using AES-256-GCM.
+ * Format: v1:<iv_base64url>:<authTag_base64url>:<ciphertext_base64url>
  */
 export function encryptToken(plaintext: string, hexKey?: string): string {
   const key = getEncryptionKey(hexKey);
@@ -27,14 +35,45 @@ export function encryptToken(plaintext: string, hexKey?: string): string {
     cipher.final(),
   ]);
   const authTag = cipher.getAuthTag();
-  return Buffer.concat([iv, authTag, encrypted]).toString("base64");
+
+  return [
+    VERSION_PREFIX,
+    iv.toString("base64url"),
+    authTag.toString("base64url"),
+    encrypted.toString("base64url"),
+  ].join(":");
 }
 
 /**
- * Decrypts an AES-256-GCM encrypted token string.
+ * Decrypts an AES-256-GCM encrypted payload.
+ * Supports both v1:<iv>:<tag>:<cipher> (base64url) and legacy base64(iv||tag||cipher).
  */
 export function decryptToken(payload: string, hexKey?: string): string {
   const key = getEncryptionKey(hexKey);
+
+  if (payload.startsWith(`${VERSION_PREFIX}:`)) {
+    const parts = payload.split(":");
+    if (parts.length !== 4 || parts[0] !== VERSION_PREFIX) {
+      throw new Error("Invalid v1 encrypted payload.");
+    }
+    const iv = Buffer.from(parts[1], "base64url");
+    const authTag = Buffer.from(parts[2], "base64url");
+    const ciphertext = Buffer.from(parts[3], "base64url");
+
+    if (iv.length !== IV_LENGTH || authTag.length !== AUTH_TAG_LENGTH) {
+      throw new Error("Invalid v1 encrypted payload header.");
+    }
+
+    const decipher = createDecipheriv(ALGORITHM, key, iv);
+    decipher.setAuthTag(authTag);
+    const decrypted = Buffer.concat([
+      decipher.update(ciphertext),
+      decipher.final(),
+    ]);
+    return decrypted.toString("utf8");
+  }
+
+  // Legacy base64(iv[12] || authTag[16] || ciphertext) compatibility
   const buf = Buffer.from(payload, "base64");
   if (buf.length < IV_LENGTH + AUTH_TAG_LENGTH + 1) {
     throw new Error("Invalid encrypted token payload.");
@@ -53,11 +92,57 @@ export function decryptToken(payload: string, hexKey?: string): string {
 }
 
 /**
- * Redacts GitHub/Google OAuth tokens before logging errors or diagnostics.
+ * Opsi 7a sensitive text encryption helpers for:
+ * activities.title, draft_entries.title, draft_entries.summary,
+ * draft_entries.impact_note, reports.title.
+ */
+export function encryptSensitiveText(
+  plaintext: string,
+  hexKey?: string
+): string {
+  return encryptToken(plaintext, hexKey);
+}
+
+export function decryptSensitiveText(
+  payload: string,
+  hexKey?: string
+): string {
+  // Allows safe read of legacy unencrypted dev rows while decrypting all v1 ciphertexts
+  if (!isEncryptedPayload(payload)) {
+    return payload;
+  }
+  return decryptToken(payload, hexKey);
+}
+
+export function encryptNullableText(
+  plaintext: string | null | undefined,
+  hexKey?: string
+): string | null {
+  if (plaintext === null || plaintext === undefined) {
+    return null;
+  }
+  return encryptToken(plaintext, hexKey);
+}
+
+export function decryptNullableText(
+  payload: string | null | undefined,
+  hexKey?: string
+): string | null {
+  if (payload === null || payload === undefined) {
+    return null;
+  }
+  return decryptSensitiveText(payload, hexKey);
+}
+
+/**
+ * Redacts GitHub/Google OAuth tokens and Bearer headers before logging errors or diagnostics.
  */
 export function redactSensitiveTokens(input: string): string {
   return input
     .replace(/\b(gh[opusr]_[A-Za-z0-9_]+)\b/g, "[REDACTED_GITHUB_TOKEN]")
     .replace(/\b(ya29\.[A-Za-z0-9._-]+)\b/g, "[REDACTED_GOOGLE_TOKEN]")
-    .replace(/\b(1\/\/[A-Za-z0-9._-]+)\b/g, "[REDACTED_GOOGLE_REFRESH]");
+    .replace(/\b(1\/\/[A-Za-z0-9._-]+)\b/g, "[REDACTED_GOOGLE_REFRESH]")
+    .replace(/\bBearer\s+\S+/gi, "Bearer [REDACTED]");
 }
+
+export const redactSecrets = redactSensitiveTokens;

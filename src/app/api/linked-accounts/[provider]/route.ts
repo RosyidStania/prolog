@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { getDb, linkedAccounts } from "@/db";
-import { getSessionUser, SESSION_COOKIE_NAME } from "@/lib/auth";
+import { getRequestAuthUser } from "@/lib/auth/guard";
 
 const VALID_PROVIDERS = new Set(["github", "google"] as const);
 type Provider = "github" | "google";
@@ -10,8 +10,7 @@ export async function DELETE(
   request: NextRequest,
   context: { params: Promise<{ provider: string }> }
 ) {
-  const sessionToken = request.cookies.get(SESSION_COOKIE_NAME)?.value ?? "";
-  const user = await getSessionUser(sessionToken);
+  const user = await getRequestAuthUser(request);
   if (!user) {
     return NextResponse.json(
       { error: "Sesi tidak valid atau telah berakhir." },

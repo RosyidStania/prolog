@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getDb, internships, users } from "@/db";
-import { getSessionUser, SESSION_COOKIE_NAME } from "@/lib/auth";
+import { getRequestAuthUser } from "@/lib/auth/guard";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -79,8 +79,7 @@ const patchOnboardingSchema = z.object({
 });
 
 export async function GET(request: NextRequest) {
-  const sessionToken = request.cookies.get(SESSION_COOKIE_NAME)?.value ?? "";
-  const user = await getSessionUser(sessionToken);
+  const user = await getRequestAuthUser(request);
   if (!user) {
     return NextResponse.json(
       { error: "Sesi tidak valid atau telah berakhir." },
@@ -115,8 +114,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
-  const sessionToken = request.cookies.get(SESSION_COOKIE_NAME)?.value ?? "";
-  const user = await getSessionUser(sessionToken);
+  const user = await getRequestAuthUser(request);
   if (!user) {
     return NextResponse.json(
       { error: "Sesi tidak valid atau telah berakhir." },
@@ -194,8 +192,7 @@ export async function PUT(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const sessionToken = request.cookies.get(SESSION_COOKIE_NAME)?.value ?? "";
-  const user = await getSessionUser(sessionToken);
+  const user = await getRequestAuthUser(request);
   if (!user) {
     return NextResponse.json(
       { error: "Sesi tidak valid atau telah berakhir." },

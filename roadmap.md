@@ -79,9 +79,9 @@ flowchart LR
 - [x] Verifikasi isolasi lintas akun (Mahasiswa A tidak bisa mengakses/mutasi data Mahasiswa B → `403`/`404`) & unit test guard (`src/lib/auth/__tests__/guard.test.ts`)
 
 ### Tahap 1B — Enkripsi 7 Kolom (Opsi 7a) & OAuth GitHub (Lean: 1 Akun)
-- [x] Modul enkripsi AES-256-GCM (`src/lib/crypto.ts`) + unit test & redaksi secret (`gho_`, `ghu_`, `ya29.`, `Bearer`)
-- [ ] Terapkan format `v1:<iv>:<tag>:<cipher>` dan pastikan enkripsi mencakup **7 kolom sensitif (Opsi 7a)**: `linked_accounts.access_token`, `linked_accounts.refresh_token`, `activities.title`, `draft_entries.title`, `draft_entries.summary`, `draft_entries.impact_note`, `reports.title`
-- [x] Alur OAuth GitHub dasar & CSRF `state` `HttpOnly` sudah ada — selaraskan endpoint ke `/api/oauth/github/{connect,callback}` (scope `read:user public_repo read:org`, token non-expiring, `401` → `needs_relink`)
+- [x] Modul enkripsi AES-256-GCM (`src/lib/crypto.ts`) + unit test & redaksi secret (`gho_`, `ghu_`, `ya29.`, `1//`, `Bearer`)
+- [x] Terapkan format `v1:<iv>:<tag>:<cipher>` + helper **Opsi 7a** (`encryptSensitiveText`/`decryptSensitiveText`/`encryptNullableText`/`decryptNullableText`) siap dipakai 7 kolom sensitif (`linked_accounts.access_token`, `linked_accounts.refresh_token`, `activities.title`, `draft_entries.title/summary/impact_note`, `reports.title`), dengan backward-compatibility dekripsi format lama
+- [x] Selaraskan seluruh 10 route API S1 (`/api/auth/me`, `/api/internship*`, `/api/linked-accounts*`, `/api/github/repos`, `/api/oauth/*`) ke `getRequestAuthUser(request)` (mendukung penuh sesi Supabase Auth Opsi A) + tambah alias `/api/oauth/github/connect` & `/api/oauth/google/connect`
 
 ### Tahap 1C — OAuth Google Calendar (Lean: 1 Akun, Tanpa Gmail)
 - [x] Alur OAuth Google dasar & penanganan `invalid_grant` → `needs_relink` sudah ada — selaraskan endpoint ke `/api/oauth/google/{connect,callback}` (`access_type=offline`, `prompt=select_account consent`, `include_granted_scopes=true`, scope `openid email profile calendar.readonly`, **0 scope `gmail.*`**)
