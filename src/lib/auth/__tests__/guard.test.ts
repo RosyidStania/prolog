@@ -38,7 +38,7 @@ describe("Supabase RLS & Auth Trigger SQL artifact", () => {
     expect(sql).toContain("auth.uid() = id");
     expect(sql).toContain("auth.uid() = user_id");
     expect(sql).toContain("on_auth_user_created");
-    expect(sql).toContain("ON CONFLICT (id) DO NOTHING");
+    expect(sql).toContain("ON CONFLICT DO NOTHING");
   });
 });
 

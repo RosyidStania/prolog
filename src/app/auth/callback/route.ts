@@ -5,29 +5,68 @@ import { syncPublicUserFromSupabase } from "@/lib/auth/guard";
 import { sanitizeRedirectPath } from "@/lib/redirect";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
+function redirectWithError(
+  origin: string,
+  code: string,
+  detail?: string | null
+) {
+  const url = new URL("/login", origin);
+  url.searchParams.set("error", code);
+  if (detail) {
+    url.searchParams.set("detail", detail.slice(0, 200));
+  }
+  return NextResponse.redirect(url);
+}
+
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = request.nextUrl;
   const code = searchParams.get("code");
   const nextParam = searchParams.get("next");
+  const oauthError = searchParams.get("error");
+  const oauthErrorDesc = searchParams.get("error_description");
+
+  if (oauthError) {
+    return redirectWithError(
+      origin,
+      oauthError,
+      oauthErrorDesc ?? oauthError
+    );
+  }
 
   const supabase = await createSupabaseServerClient();
   if (!supabase || !code) {
-    return NextResponse.redirect(
-      new URL("/login?error=auth_callback_failed", origin)
+    return redirectWithError(
+      origin,
+      "auth_callback_failed",
+      !supabase
+        ? "Supabase Auth belum dikonfigurasi."
+        : "Kode OAuth tidak diterima pada callback."
     );
   }
 
   const { data, error } = await supabase.auth.exchangeCodeForSession(code);
   if (error || !data.user) {
-    return NextResponse.redirect(
-      new URL("/login?error=auth_callback_failed", origin)
+    return redirectWithError(
+      origin,
+      "auth_callback_failed",
+      error?.message ?? "Gagal menukar kode OAuth."
     );
   }
 
-  const publicUser = await syncPublicUserFromSupabase(data.user);
+  let publicUser;
+  try {
+    publicUser = await syncPublicUserFromSupabase(data.user);
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Gagal menyinkronkan profil.";
+    return redirectWithError(origin, "auth_profile_sync_failed", message);
+  }
+
   if (!publicUser) {
-    return NextResponse.redirect(
-      new URL("/login?error=auth_profile_sync_failed", origin)
+    return redirectWithError(
+      origin,
+      "auth_profile_sync_failed",
+      "Email akun tidak ditemukan dari provider OAuth."
     );
   }
 

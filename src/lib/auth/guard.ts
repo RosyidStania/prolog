@@ -41,9 +41,9 @@ export async function syncPublicUserFromSupabase(
       name,
       email: normalizedEmail,
     })
-    .onConflictDoNothing({ target: users.id });
+    .onConflictDoNothing();
 
-  const [found] = await db
+  const [foundById] = await db
     .select({
       id: users.id,
       name: users.name,
@@ -55,7 +55,23 @@ export async function syncPublicUserFromSupabase(
     .where(eq(users.id, supabaseUser.id))
     .limit(1);
 
-  return found ?? null;
+  if (foundById) {
+    return foundById;
+  }
+
+  const [foundByEmail] = await db
+    .select({
+      id: users.id,
+      name: users.name,
+      email: users.email,
+      timezone: users.timezone,
+      onboardingCompletedAt: users.onboardingCompletedAt,
+    })
+    .from(users)
+    .where(eq(users.email, normalizedEmail))
+    .limit(1);
+
+  return foundByEmail ?? null;
 }
 
 export async function getAuthenticatedUser(

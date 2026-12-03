@@ -17,12 +17,15 @@ function LoginForm() {
   const nextPath =
     rawNext && rawNext !== "/" ? sanitizeRedirectPath(rawNext) : "/drafts/today";
   const callbackError = searchParams.get("error");
+  const callbackDetail = searchParams.get("detail");
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(
     callbackError
-      ? "Autentikasi tidak dapat diselesaikan. Silakan coba masuk kembali."
+      ? callbackDetail
+        ? `Autentikasi gagal: ${callbackDetail}`
+        : "Autentikasi tidak dapat diselesaikan. Silakan coba masuk kembali."
       : null
   );
   const [submitting, setSubmitting] = useState(false);

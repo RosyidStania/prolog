@@ -78,7 +78,7 @@ BEGIN
 
   INSERT INTO public.users (id, name, email)
   VALUES (NEW.id, display_name, LOWER(TRIM(NEW.email)))
-  ON CONFLICT (id) DO NOTHING;
+  ON CONFLICT DO NOTHING;
 
   RETURN NEW;
 END;
