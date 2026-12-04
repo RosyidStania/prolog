@@ -250,19 +250,24 @@ export function ReportsClient({ data }: ReportsClientProps) {
     }
   }
 
-  async function handleExportExcel(
-    targetStart = data.periodStart,
-    targetEnd = data.periodEnd
-  ) {
+  async function handleExportExcel(opts?: {
+    reportId?: string;
+    periodStart?: string;
+    periodEnd?: string;
+  }) {
+    const targetStart = opts?.periodStart ?? data.periodStart;
+    const targetEnd = opts?.periodEnd ?? data.periodEnd;
+
     setExporting(true);
     try {
+      const payloadBody = opts?.reportId
+        ? { reportId: opts.reportId }
+        : { periodStart: targetStart, periodEnd: targetEnd };
+
       const res = await fetch("/api/reports/export", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          periodStart: targetStart,
-          periodEnd: targetEnd,
-        }),
+        body: JSON.stringify(payloadBody),
       });
 
       const contentType = res.headers.get("content-type") ?? "";
@@ -857,12 +862,23 @@ export function ReportsClient({ data }: ReportsClientProps) {
                     type="button"
                     disabled={exporting}
                     onClick={() =>
-                      handleExportExcel(rep.periodStart, rep.periodEnd)
+                      handleExportExcel(
+                        rep.status === "completed"
+                          ? {
+                              reportId: rep.id,
+                              periodStart: rep.periodStart,
+                              periodEnd: rep.periodEnd,
+                            }
+                          : {
+                              periodStart: rep.periodStart,
+                              periodEnd: rep.periodEnd,
+                            }
+                      )
                     }
                     className="inline-flex min-h-[34px] items-center gap-1 rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 cursor-pointer"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                    Unduh Ulang .xlsx
+                    {rep.status === "completed" ? "Unduh Ulang .xlsx" : "Coba lagi"}
                   </button>
                 </div>
               </li>

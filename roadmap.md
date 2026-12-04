@@ -148,8 +148,8 @@ flowchart LR
 **Tujuan:** Export 1-klik Excel (`.xlsx`) via ExcelJS, data demo realistis 2 minggu, audit aksesibilitas WCAG 2.2 AA, dan deploy produksi HTTPS di Vercel + Supabase.
 
 ### Tahap 4A — Export Excel (`.xlsx`) via ExcelJS & Riwayat Laporan
-- [ ] Pasang `exceljs` & buat `src/lib/export/excel-builder.ts` (whitelist resolver deterministik tanpa `eval`): Sheet 1 `Logbook Magang` berisi blok header profil + `custom_fields`, tabel logbook terformat (auto-width, wrapText, hyperlink bukti), dan baris total durasi
-- [ ] Buat `POST /api/reports/export` (nama file `logbook-magang-<period_start>-sd-<period_end>.xlsx`, catat riwayat di `reports` dengan `title` terenkripsi AES-256-GCM, dukung `'Unduh Ulang .xlsx'`) + unit test payload bersih (tanpa diff/isi file)
+- [x] Pasang `exceljs` & buat `src/lib/export/excel-builder.ts` (whitelist resolver deterministik tanpa `eval`): Sheet 1 `Logbook Magang` berisi blok header profil + `custom_fields`, tabel logbook terformat (auto-width, wrapText, hyperlink bukti), dan baris total durasi
+- [x] Buat `POST /api/reports/export` (nama file `logbook-magang-<period_start>-sd-<period_end>.xlsx`, catat riwayat di `reports` dengan `title` terenkripsi AES-256-GCM, dukung `'Unduh Ulang .xlsx'`) + unit test payload bersih (tanpa diff/isi file)
 
 ### Tahap 4B — `seed.ts`, Polish UI & Audit Aksesibilitas
 - [ ] Implementasikan `src/db/seed.ts` (skenario data demo realistis 2 minggu dari Amru: GitHub, Calendar, Manual, 1–2 hari sinyal kepadatan, riwayat export) untuk demo 90 detik

@@ -11,6 +11,7 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from "vitest";
 import {
   activities,
@@ -26,6 +27,7 @@ import { GET as syncStatusGet } from "@/app/api/sync/status/route";
 import { SESSION_COOKIE_NAME } from "@/lib/auth";
 import { decryptSensitiveText, encryptToken, isEncryptedPayload } from "@/lib/crypto";
 import { createSessionToken } from "@/lib/session-token";
+import * as orchestrator from "../orchestrator";
 import { runCronSyncBatch, tryAcquireSyncLock } from "../orchestrator";
 
 const hasDbUrl = Boolean(process.env.DATABASE_URL?.trim());
@@ -58,6 +60,7 @@ describe("Sprint 2B: Sync Orchestrator, Cron Security & Manual Throttle (TC-S2-0
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     for (const id of createdUserIds.splice(0)) {
       await db.delete(users).where(eq(users.id, id));
     }
@@ -157,6 +160,15 @@ describe("Sprint 2B: Sync Orchestrator, Cron Security & Manual Throttle (TC-S2-0
     );
     expect(invalidLimit.status).toBe(400);
 
+    const batchSpy = vi
+      .spyOn(orchestrator, "runCronSyncBatch")
+      .mockResolvedValueOnce({
+        processed: 0,
+        skipped: 0,
+        failed: 0,
+        results: [],
+      });
+
     const validCron = await cronSyncPost(
       new NextRequest("http://localhost:3000/api/cron/sync", {
         method: "POST",
@@ -168,9 +180,10 @@ describe("Sprint 2B: Sync Orchestrator, Cron Security & Manual Throttle (TC-S2-0
       })
     );
     expect(validCron.status).toBe(200);
+    expect(batchSpy).toHaveBeenCalledWith({ limit: 5 });
     const body = (await validCron.json()) as { ok: boolean; processed: number };
     expect(body.ok).toBe(true);
-    expect(typeof body.processed).toBe("number");
+    expect(body.processed).toBe(0);
   });
 
   it("TC-S2-06: prevents concurrent lock overlap and performs idempotent upsert over 5-minute cursor overlap", async () => {

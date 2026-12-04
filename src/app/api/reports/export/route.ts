@@ -1,18 +1,55 @@
-import { NextResponse } from "next/server";
+import { and, eq } from "drizzle-orm";
+import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import { getDb, reports } from "@/db";
+import { getRequestAuthUser } from "@/lib/auth/guard";
+import {
+  decryptSensitiveText,
+  encryptSensitiveText,
+  redactSensitiveTokens,
+} from "@/lib/crypto";
+import { buildInternshipLogbookWorkbook } from "@/lib/export/excel-builder";
+import { getReportsScreenDataForUser } from "@/lib/reports/service";
 
-const exportRequestSchema = z
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const exportByRangeSchema = z
   .object({
-    periodStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    periodEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    title: z.string().min(1).max(140).optional(),
+    periodStart: z.string().regex(ISO_DATE_RE, "Format tanggal mulai invalid."),
+    periodEnd: z.string().regex(ISO_DATE_RE, "Format tanggal selesai invalid."),
+    title: z.string().trim().min(1).max(140).optional(),
   })
   .refine((data) => data.periodStart <= data.periodEnd, {
     message: "periodStart must be on or before periodEnd",
     path: ["periodEnd"],
   });
 
-export async function POST(request: Request) {
+const exportByReportIdSchema = z.object({
+  reportId: z.string().uuid("ID laporan tidak valid."),
+});
+
+const exportRequestSchema = z.union([
+  exportByReportIdSchema,
+  exportByRangeSchema,
+]);
+
+function decryptTitleSafe(raw: string): string {
+  try {
+    return decryptSensitiveText(raw);
+  } catch {
+    return raw;
+  }
+}
+
+export async function POST(request: NextRequest) {
+  const user = await getRequestAuthUser(request);
+  if (!user) {
+    return NextResponse.json(
+      { error: "Autentikasi diperlukan." },
+      { status: 401 }
+    );
+  }
+
   const body = await request.json().catch(() => null);
   const parsed = exportRequestSchema.safeParse(body);
 
@@ -23,15 +60,141 @@ export async function POST(request: Request) {
     );
   }
 
-  return NextResponse.json(
-    {
-      error:
-        "Export Excel (.xlsx) via ExcelJS akan diaktifkan pada Sprint 4.",
-      requestedRange: {
-        periodStart: parsed.data.periodStart,
-        periodEnd: parsed.data.periodEnd,
+  const db = getDb();
+  let periodStart: string;
+  let periodEnd: string;
+  let reportTitle: string;
+  let isRedownloadCompleted = false;
+  let redownloadReportId: string | null = null;
+
+  if ("reportId" in parsed.data) {
+    const [existingReport] = await db
+      .select()
+      .from(reports)
+      .where(
+        and(
+          eq(reports.id, parsed.data.reportId),
+          eq(reports.userId, user.id)
+        )
+      )
+      .limit(1);
+
+    if (!existingReport) {
+      return NextResponse.json(
+        { error: "Riwayat laporan tidak ditemukan." },
+        { status: 404 }
+      );
+    }
+
+    periodStart = existingReport.periodStart;
+    periodEnd = existingReport.periodEnd;
+    reportTitle = decryptTitleSafe(existingReport.title);
+    isRedownloadCompleted = existingReport.status === "completed";
+    redownloadReportId = existingReport.id;
+  } else {
+    periodStart = parsed.data.periodStart;
+    periodEnd = parsed.data.periodEnd;
+    reportTitle =
+      parsed.data.title ?? `Logbook Magang (${periodStart} s/d ${periodEnd})`;
+  }
+
+  const filename = `logbook-magang-${periodStart}-sd-${periodEnd}.xlsx`;
+
+  const screenData = await getReportsScreenDataForUser({
+    userId: user.id,
+    periodStart,
+    periodEnd,
+    sortBy: "date",
+    sortDir: "asc",
+    db,
+  });
+
+  if (screenData.entries.length === 0) {
+    return NextResponse.json(
+      {
+        error:
+          "Belum ada draf yang diterima pada rentang tanggal ini untuk diekspor.",
       },
-    },
-    { status: 501 }
-  );
+      { status: 400 }
+    );
+  }
+
+  try {
+    const xlsxBuffer = await buildInternshipLogbookWorkbook({
+      reportTitle,
+      periodStart,
+      periodEnd,
+      internship: screenData.internship
+        ? {
+            studentName: user.name,
+            companyName: screenData.internship.companyName,
+            position: screenData.internship.position,
+            supervisorName: screenData.internship.supervisorName,
+            startDate: screenData.internship.startDate,
+            endDate: screenData.internship.endDate,
+          }
+        : {
+            studentName: user.name,
+            companyName: "-",
+            position: "-",
+            supervisorName: null,
+            startDate: periodStart,
+            endDate: periodEnd,
+          },
+      customFields: screenData.customFields,
+      exportTemplate: screenData.exportTemplate,
+      entries: screenData.entries,
+    });
+
+    let reportId = redownloadReportId;
+    if (!isRedownloadCompleted) {
+      const [inserted] = await db
+        .insert(reports)
+        .values({
+          userId: user.id,
+          title: encryptSensitiveText(reportTitle),
+          periodStart,
+          periodEnd,
+          entryCount: screenData.entries.length,
+          filename,
+          status: "completed",
+        })
+        .returning({ id: reports.id });
+      reportId = inserted.id;
+    }
+
+    return new NextResponse(new Uint8Array(xlsxBuffer), {
+      status: 200,
+      headers: {
+        "Content-Type":
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename="${filename}"`,
+        ...(reportId ? { "X-Report-Id": reportId } : {}),
+        "Cache-Control": "no-store",
+      },
+    });
+  } catch (err) {
+    const safeMsg = redactSensitiveTokens(
+      err instanceof Error ? err.message : "Gagal membuat file Excel."
+    ).slice(0, 500);
+
+    await db
+      .insert(reports)
+      .values({
+        userId: user.id,
+        title: encryptSensitiveText(reportTitle),
+        periodStart,
+        periodEnd,
+        entryCount: screenData.entries.length,
+        filename,
+        status: "failed",
+        errorMessage: safeMsg,
+      })
+      .catch(() => undefined);
+
+    return NextResponse.json(
+      { error: "Gagal menghasilkan file Excel (.xlsx).", detail: safeMsg },
+      { status: 500 }
+    );
+  }
 }
