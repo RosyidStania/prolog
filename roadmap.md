@@ -152,8 +152,8 @@ flowchart LR
 - [x] Buat `POST /api/reports/export` (nama file `logbook-magang-<period_start>-sd-<period_end>.xlsx`, catat riwayat di `reports` dengan `title` terenkripsi AES-256-GCM, dukung `'Unduh Ulang .xlsx'`) + unit test payload bersih (tanpa diff/isi file)
 
 ### Tahap 4B — `seed.ts`, Polish UI & Audit Aksesibilitas
-- [ ] Implementasikan `src/db/seed.ts` (skenario data demo realistis 2 minggu dari Amru: GitHub, Calendar, Manual, 1–2 hari sinyal kepadatan, riwayat export) untuk demo 90 detik
-- [ ] Polish UI Light/Dark, jalankan audit **axe DevTools** pada seluruh 5 layar (mobile `< 768px` & desktop `≥ 768px`) → pastikan **0 critical/serious violations** dan kontras `≥ 4.5:1`
+- [x] Implementasikan `src/db/seed.ts` (skenario data demo realistis 2 minggu dari Amru: GitHub, Calendar, Manual, 1–2 hari sinyal kepadatan, riwayat export) untuk demo 90 detik
+- [x] Polish UI Light/Dark, jalankan audit **axe DevTools** (`@axe-core/playwright` WCAG 2.0/2.1/2.2 AA via `npm run audit:a11y` pada Chromium) pada seluruh 5 layar (mobile `< 768px` & desktop `≥ 768px`) → pastikan **0 critical/serious violations**, **0 horizontal overflow**, dan kontras `≥ 4.5:1` (`src/lib/__tests__/a11y-contrast.test.ts`)
 
 ### Tahap 4C — Deploy Produksi Vercel (Hobby) + Supabase (Free) (`Both`)
 - [ ] Konfigurasi Environment Variables produksi di Vercel (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `DATABASE_URL` Supavisor `:6543`, `DIRECT_DATABASE_URL`, `TOKEN_ENCRYPTION_KEY`, `GITHUB_CLIENT_*`, `GOOGLE_CLIENT_*`, `CRON_SECRET`, `NEXT_PUBLIC_APP_URL`)

@@ -44,12 +44,13 @@ export function WeeklyTimelineChart({
   const isClient = useIsClient();
 
   return (
-    <div className="w-full">
-      {/* Recharts 7-day stacked bar chart */}
-      <div className="h-72 w-full" aria-hidden="true">
+    <div className="w-full min-w-0 relative">
+      {/* Recharts 7-day stacked bar chart (non-focusable decorative layer; screen readers read sr-only table below) */}
+      <div className="h-72 w-full min-w-0 overflow-hidden" aria-hidden="true">
         {isClient ? (
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
+              accessibilityLayer={false}
               data={[...days]}
               margin={{ top: 8, right: 12, left: -12, bottom: 4 }}
             >
@@ -108,37 +109,39 @@ export function WeeklyTimelineChart({
       </div>
 
       {/* Accessible identical HTML table for screen readers (WCAG 2.2 AA / AC-5.2) */}
-      <table className="sr-only">
-        <caption>
-          Distribusi jam aktivitas magang 7 hari ({weekStart} sampai {weekEnd})
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col">Hari dan Tanggal</th>
-            <th scope="col">GitHub (jam)</th>
-            <th scope="col">Calendar (jam)</th>
-            <th scope="col">Drive (jam)</th>
-            <th scope="col">Manual (jam)</th>
-            <th scope="col">Total (jam)</th>
-            <th scope="col">Skor Kepadatan</th>
-          </tr>
-        </thead>
-        <tbody>
-          {days.map((day) => (
-            <tr key={day.date}>
-              <th scope="row">
-                {day.dayLabel} ({day.date})
-              </th>
-              <td>{day.githubHours.toFixed(2)}</td>
-              <td>{day.calendarHours.toFixed(2)}</td>
-              <td>{day.driveHours.toFixed(2)}</td>
-              <td>{day.manualHours.toFixed(2)}</td>
-              <td>{day.totalHours.toFixed(2)}</td>
-              <td>{day.densityScore}/3</td>
+      <div className="sr-only">
+        <table>
+          <caption>
+            Distribusi jam aktivitas magang 7 hari ({weekStart} sampai {weekEnd})
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Hari dan Tanggal</th>
+              <th scope="col">GitHub (jam)</th>
+              <th scope="col">Calendar (jam)</th>
+              <th scope="col">Drive (jam)</th>
+              <th scope="col">Manual (jam)</th>
+              <th scope="col">Total (jam)</th>
+              <th scope="col">Skor Kepadatan</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {days.map((day) => (
+              <tr key={day.date}>
+                <th scope="row">
+                  {day.dayLabel} ({day.date})
+                </th>
+                <td>{day.githubHours.toFixed(2)}</td>
+                <td>{day.calendarHours.toFixed(2)}</td>
+                <td>{day.driveHours.toFixed(2)}</td>
+                <td>{day.manualHours.toFixed(2)}</td>
+                <td>{day.totalHours.toFixed(2)}</td>
+                <td>{day.densityScore}/3</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

@@ -552,7 +552,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
         className="mt-6 rounded-[var(--radius-card)] border border-border bg-card p-4 space-y-3"
       >
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <div className="grid gap-1">
+          <div className="grid gap-1 min-w-0">
             <label
               htmlFor="f-start"
               className="text-[11px] font-medium text-muted-foreground"
@@ -567,11 +567,11 @@ export function ReportsClient({ data }: ReportsClientProps) {
                 setPeriodStart(e.target.value);
                 applySqlFilters({ start: e.target.value });
               }}
-              className="min-h-[40px] rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground tabular-nums"
+              className="min-h-[40px] w-full min-w-0 rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground tabular-nums"
             />
           </div>
 
-          <div className="grid gap-1">
+          <div className="grid gap-1 min-w-0">
             <label
               htmlFor="f-end"
               className="text-[11px] font-medium text-muted-foreground"
@@ -586,11 +586,11 @@ export function ReportsClient({ data }: ReportsClientProps) {
                 setPeriodEnd(e.target.value);
                 applySqlFilters({ end: e.target.value });
               }}
-              className="min-h-[40px] rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground tabular-nums"
+              className="min-h-[40px] w-full min-w-0 rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground tabular-nums"
             />
           </div>
 
-          <div className="grid gap-1">
+          <div className="grid gap-1 min-w-0">
             <label
               htmlFor="f-category"
               className="text-[11px] font-medium text-muted-foreground"
@@ -605,7 +605,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
                 setCategory(next);
                 applySqlFilters({ category: next });
               }}
-              className="min-h-[40px] rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground"
+              className="min-h-[40px] w-full min-w-0 rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground"
             >
               <option value="all">Semua kategori</option>
               <option value="coding">Coding</option>
@@ -615,7 +615,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
             </select>
           </div>
 
-          <div className="grid gap-1">
+          <div className="grid gap-1 min-w-0">
             <label
               htmlFor="f-source"
               className="text-[11px] font-medium text-muted-foreground"
@@ -630,7 +630,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
                 setSource(next);
                 applySqlFilters({ source: next });
               }}
-              className="min-h-[40px] rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground"
+              className="min-h-[40px] w-full min-w-0 rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground"
             >
               <option value="all">Semua sumber</option>
               <option value="github">GitHub</option>
@@ -640,7 +640,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
             </select>
           </div>
 
-          <div className="grid gap-1">
+          <div className="grid gap-1 min-w-0">
             <label
               htmlFor="f-account"
               className="text-[11px] font-medium text-muted-foreground"
@@ -655,7 +655,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
                 setAccountId(next);
                 applySqlFilters({ accountId: next });
               }}
-              className="min-h-[40px] rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground"
+              className="min-h-[40px] w-full min-w-0 rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground"
             >
               <option value="all">Semua akun</option>
               {data.accounts.map((acc) => (
@@ -714,7 +714,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
       </section>
 
       {/* Accepted Logbook DataTable */}
-      <section aria-label="Tabel logbook diterima" className="mt-6">
+      <section aria-label="Tabel logbook diterima" className="mt-6 min-w-0">
         {displayedEntries.length === 0 ? (
           <div className="rounded-[var(--radius-card)] border border-border bg-card p-10 text-center">
             <p className="text-base font-medium text-foreground">

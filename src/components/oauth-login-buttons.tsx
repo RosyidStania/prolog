@@ -249,7 +249,6 @@ export function OAuthLoginButtons({
           <div
             ref={googleButtonRef}
             className="w-full flex justify-center"
-            aria-label="Lanjutkan dengan Google"
           />
           {loadingProvider === "google" && (
             <p className="mt-1.5 text-xs text-muted-foreground">

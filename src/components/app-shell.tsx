@@ -135,8 +135,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      {/* Main Content — bottom padding prevents sticky bottom nav from obscuring focus */}
-      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-8 py-6 sm:py-10 pb-24 md:pb-12">
+      {/* Main Content — min-w-0 prevents wide tables/charts from overflowing flex-row; bottom padding prevents sticky bottom nav from obscuring focus */}
+      <main className="flex-1 min-w-0 w-full max-w-5xl mx-auto px-4 sm:px-8 py-6 sm:py-10 pb-24 md:pb-12">
         {children}
       </main>
 

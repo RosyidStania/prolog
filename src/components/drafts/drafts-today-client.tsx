@@ -655,7 +655,7 @@ export function DraftsTodayClient({
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </button>
 
-            <label className="relative inline-flex items-center gap-2 rounded-[var(--radius-button)] border border-border bg-card px-3 min-h-[36px] text-xs font-medium text-foreground">
+            <label className="relative inline-flex items-center gap-2 rounded-[var(--radius-button)] border border-border bg-card px-3 min-h-[36px] text-xs font-medium text-foreground cursor-pointer hover:bg-muted focus-within:ring-2 focus-within:ring-ring transition-colors duration-150">
               <CalendarDays
                 className="h-3.5 w-3.5 text-muted-foreground"
                 aria-hidden="true"
@@ -668,7 +668,7 @@ export function DraftsTodayClient({
                 aria-label="Pilih tanggal draf"
                 value={initialData.workDate}
                 onChange={(e) => navigateToDate(e.target.value)}
-                className="sr-only"
+                className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
               />
             </label>
 
