@@ -132,7 +132,7 @@ flowchart LR
 - [x] Hitung `score = min(3, triggered_rules.length)`, upsert `wellbeing_signals`, dan perbarui `draft_entries.has_density_flag` + `density_flag_reasons` (**Opsi 5a**) + unit test boundary case (`21:59` vs `22:00`, `14` vs `15` mnt, akhir pekan)
 
 ### Tahap 3B — Layar `/summary/weekly` & Nudge Tanpa Penalti
-- [ ] Bangun `/summary/weekly` + `dismissNudgeAction`: header `'Ringkasan Minggu Ini'` (`tabular-nums`), grafik timeline 7 hari (**Recharts** + tabel HTML `sr-only`), panel **Sinyal Kepadatan** *amber* hangat (1 kalimat netral per pemicu, tanpa diagnosis medis), banner *nudge* istirahat (*calm motion* Arc UI, dapat ditutup tanpa penalti), dan CTA `'Buka Logbook & Export'` ke `/reports?start=...&end=...`
+- [x] Bangun `/summary/weekly` + `dismissNudgeAction`: header `'Ringkasan Minggu Ini'` (`tabular-nums`), grafik timeline 7 hari (**Recharts** + tabel HTML `sr-only`), panel **Sinyal Kepadatan** *amber* hangat (1 kalimat netral per pemicu, tanpa diagnosis medis), banner *nudge* istirahat (*calm motion* Arc UI, dapat ditutup tanpa penalti), dan CTA `'Buka Logbook & Export'` ke `/reports?start=...&end=...`
 
 ### Tahap 3C — Layar `/reports` (Logbook DataTable & Panel `Sesuaikan Format Prodi`)
 - [ ] Tambahkan manajemen **Variabel Header Custom Prodi** (`internships.custom_fields`, maks. 10 item: `nim`, `prodi`, `fakultas`, `divisi`, dll.) di `/settings/internship`
