@@ -1,0 +1,541 @@
+import { and, asc, desc, eq, gte, inArray, lte } from "drizzle-orm";
+import {
+  activities,
+  draftEntries,
+  getDb,
+  internships,
+  linkedAccounts,
+  reports,
+  users,
+  type ActivityCategory,
+  type ActivitySource,
+  type CustomFieldItem,
+  type ExportTemplateConfig,
+} from "@/db";
+import { decryptNullableText, decryptSensitiveText } from "@/lib/crypto";
+import { formatLocalWorkDate } from "@/lib/sync/duration-estimator";
+import type { InternshipDTO, LinkedAccountDTO, ReportDTO } from "@/types/contracts";
+import {
+  customFieldsArraySchema,
+  DEFAULT_EXPORT_TEMPLATE,
+  exportTemplateSchema,
+  normalizeExportTemplate,
+  type LogbookEntryRow,
+} from "./template";
+
+type DbInstance = ReturnType<typeof getDb>;
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export type LogbookSortField = "date" | "duration" | "category" | "title";
+export type LogbookSortDir = "asc" | "desc";
+
+export interface AcceptedLogbookQuery {
+  userId: string;
+  periodStart?: string;
+  periodEnd?: string;
+  category?: ActivityCategory | "all";
+  source?: ActivitySource | "all";
+  accountId?: string | "all";
+  query?: string;
+  sortBy?: LogbookSortField;
+  sortDir?: LogbookSortDir;
+  db?: DbInstance;
+  now?: Date;
+}
+
+export interface ReportsScreenData {
+  periodStart: string;
+  periodEnd: string;
+  timezone: string;
+  entries: LogbookEntryRow[];
+  totalMinutes: number;
+  internship: InternshipDTO | null;
+  customFields: CustomFieldItem[];
+  exportTemplate: ExportTemplateConfig;
+  accounts: Pick<LinkedAccountDTO, "id" | "provider" | "accountLabel" | "status">[];
+  reportHistory: ReportDTO[];
+  filters: {
+    category: ActivityCategory | "all";
+    source: ActivitySource | "all";
+    accountId: string | "all";
+    query: string;
+    sortBy: LogbookSortField;
+    sortDir: LogbookSortDir;
+  };
+}
+
+function decryptSafe(value: string): string {
+  try {
+    return decryptSensitiveText(value);
+  } catch {
+    return value;
+  }
+}
+
+function decryptNullableSafe(value: string | null): string | null {
+  if (value === null) return null;
+  try {
+    return decryptNullableText(value);
+  } catch {
+    return value;
+  }
+}
+
+function shiftIsoDate(isoDate: string, deltaDays: number): string {
+  const dt = new Date(`${isoDate}T12:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  return dt.toISOString().slice(0, 10);
+}
+
+function formatTimeHm(date: Date, timezone: string): string {
+  try {
+    return new Intl.DateTimeFormat("id-ID", {
+      timeZone: timezone || "Asia/Jakarta",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    })
+      .format(date)
+      .replace(".", ":");
+  } catch {
+    return new Intl.DateTimeFormat("id-ID", {
+      timeZone: "Asia/Jakarta",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    })
+      .format(date)
+      .replace(".", ":");
+  }
+}
+
+function extractEvidenceUrl(rawMetadata: Record<string, unknown> | null): string | null {
+  if (!rawMetadata) return null;
+  const candidate =
+    rawMetadata.html_url ??
+    rawMetadata.html_link ??
+    rawMetadata.web_view_link ??
+    rawMetadata.external_url;
+  return typeof candidate === "string" && candidate.startsWith("http")
+    ? candidate
+    : null;
+}
+
+export async function getReportsScreenDataForUser(
+  opts: AcceptedLogbookQuery
+): Promise<ReportsScreenData> {
+  const db = opts.db ?? getDb();
+  const now = opts.now ?? new Date();
+
+  const [userRow] = await db
+    .select({ timezone: users.timezone })
+    .from(users)
+    .where(eq(users.id, opts.userId))
+    .limit(1);
+
+  const timezone = userRow?.timezone ?? "Asia/Jakarta";
+  const todayLocal = formatLocalWorkDate(now, timezone);
+  const defaultStart = shiftIsoDate(todayLocal, -29);
+
+  let periodStart =
+    opts.periodStart && ISO_DATE_RE.test(opts.periodStart)
+      ? opts.periodStart
+      : defaultStart;
+  let periodEnd =
+    opts.periodEnd && ISO_DATE_RE.test(opts.periodEnd)
+      ? opts.periodEnd
+      : todayLocal;
+
+  if (periodStart > periodEnd) {
+    const tmp = periodStart;
+    periodStart = periodEnd;
+    periodEnd = tmp;
+  }
+
+  const categoryFilter = opts.category ?? "all";
+  const sourceFilter = opts.source ?? "all";
+  const accountIdFilter = opts.accountId ?? "all";
+  const keywordQuery = (opts.query ?? "").trim();
+  const sortBy: LogbookSortField = opts.sortBy ?? "date";
+  const sortDir: LogbookSortDir = opts.sortDir ?? "desc";
+
+  // SQL-filtered query strictly for status = 'accepted' (TC-S3-08)
+  const conditions = [
+    eq(draftEntries.userId, opts.userId),
+    eq(draftEntries.status, "accepted"),
+    gte(draftEntries.workDate, periodStart),
+    lte(draftEntries.workDate, periodEnd),
+  ];
+
+  if (categoryFilter !== "all") {
+    conditions.push(eq(draftEntries.category, categoryFilter));
+  }
+  if (sourceFilter !== "all") {
+    conditions.push(eq(draftEntries.source, sourceFilter));
+  }
+
+  // Optional SQL-side account filter via linked activities
+  if (accountIdFilter !== "all") {
+    const matchingActDrafts = await db
+      .select({ draftEntryId: activities.draftEntryId })
+      .from(activities)
+      .where(
+        and(
+          eq(activities.userId, opts.userId),
+          eq(activities.linkedAccountId, accountIdFilter)
+        )
+      );
+    const allowedDraftIds = Array.from(
+      new Set(
+        matchingActDrafts
+          .map((row) => row.draftEntryId)
+          .filter((id): id is string => Boolean(id))
+      )
+    );
+    if (allowedDraftIds.length === 0) {
+      // No rows can match -> short-circuit empty entries while still returning metadata
+      return await buildReportsResponseWithEntries(
+        db,
+        opts.userId,
+        timezone,
+        periodStart,
+        periodEnd,
+        [],
+        { category: categoryFilter, source: sourceFilter, accountId: accountIdFilter, query: keywordQuery, sortBy, sortDir }
+      );
+    }
+    conditions.push(inArray(draftEntries.id, allowedDraftIds));
+  }
+
+  const rawRows = await db
+    .select()
+    .from(draftEntries)
+    .where(and(...conditions))
+    .orderBy(desc(draftEntries.workDate), asc(draftEntries.createdAt));
+
+  const draftIds = rawRows.map((r) => r.id);
+  const actMap = new Map<
+    string,
+    Array<{
+      startedAt: Date;
+      endedAt: Date | null;
+      linkedAccountId: string | null;
+      rawMetadata: Record<string, unknown> | null;
+      accountLabel: string | null;
+    }>
+  >();
+
+  if (draftIds.length > 0) {
+    const actRows = await db
+      .select({
+        draftEntryId: activities.draftEntryId,
+        startedAt: activities.startedAt,
+        endedAt: activities.endedAt,
+        linkedAccountId: activities.linkedAccountId,
+        rawMetadata: activities.rawMetadata,
+        accountLabel: linkedAccounts.accountLabel,
+      })
+      .from(activities)
+      .leftJoin(
+        linkedAccounts,
+        eq(activities.linkedAccountId, linkedAccounts.id)
+      )
+      .where(
+        and(
+          eq(activities.userId, opts.userId),
+          inArray(activities.draftEntryId, draftIds)
+        )
+      )
+      .orderBy(asc(activities.startedAt));
+
+    for (const act of actRows) {
+      if (!act.draftEntryId) continue;
+      const list = actMap.get(act.draftEntryId) ?? [];
+      list.push(act);
+      actMap.set(act.draftEntryId, list);
+    }
+  }
+
+  let entries: LogbookEntryRow[] = rawRows.map((row) => {
+    const linked = actMap.get(row.id) ?? [];
+    const first = linked[0] ?? null;
+    const last = linked[linked.length - 1] ?? null;
+
+    const isAllDay = linked.some((l) => l.rawMetadata?.is_all_day === true);
+    const startTime = first
+      ? isAllDay
+        ? "Sepanjang hari"
+        : formatTimeHm(first.startedAt, timezone)
+      : "";
+    const endTime = last
+      ? isAllDay
+        ? "Sepanjang hari"
+        : formatTimeHm(last.endedAt ?? last.startedAt, timezone)
+      : "";
+
+    let evidenceUrl: string | null = null;
+    const labelSet = new Set<string>();
+    const accountIdSet = new Set<string>();
+
+    for (const item of linked) {
+      if (!evidenceUrl) {
+        evidenceUrl = extractEvidenceUrl(item.rawMetadata);
+      }
+      if (item.linkedAccountId) accountIdSet.add(item.linkedAccountId);
+      const label =
+        item.accountLabel?.trim() ||
+        (typeof item.rawMetadata?.account_label === "string"
+          ? item.rawMetadata.account_label.trim()
+          : "");
+      if (label) labelSet.add(label);
+    }
+
+    return {
+      id: row.id,
+      workDate: row.workDate,
+      startTime,
+      endTime,
+      durationMinutes: row.durationMinutes,
+      category: row.category,
+      source: row.source,
+      title: decryptSafe(row.title),
+      summary: decryptSafe(row.summary),
+      impactNote: decryptNullableSafe(row.impactNote),
+      evidenceUrl,
+      accountLabels: Array.from(labelSet),
+      linkedAccountIds: Array.from(accountIdSet),
+    };
+  });
+
+  // Post-decryption keyword search across title, summary, impactNote, and account labels (AC-6.1)
+  if (keywordQuery) {
+    const needle = keywordQuery.toLowerCase();
+    entries = entries.filter(
+      (entry) =>
+        entry.title.toLowerCase().includes(needle) ||
+        entry.summary.toLowerCase().includes(needle) ||
+        (entry.impactNote ?? "").toLowerCase().includes(needle) ||
+        entry.accountLabels.some((lbl) => lbl.toLowerCase().includes(needle))
+    );
+  }
+
+  // Post-decryption sorting
+  const dirMultiplier = sortDir === "asc" ? 1 : -1;
+  entries.sort((a, b) => {
+    if (sortBy === "duration") {
+      return (a.durationMinutes - b.durationMinutes) * dirMultiplier;
+    }
+    if (sortBy === "category") {
+      return a.category.localeCompare(b.category) * dirMultiplier;
+    }
+    if (sortBy === "title") {
+      return a.title.localeCompare(b.title, "id") * dirMultiplier;
+    }
+    const dateCmp = a.workDate.localeCompare(b.workDate);
+    if (dateCmp !== 0) return dateCmp * dirMultiplier;
+    return a.startTime.localeCompare(b.startTime) * dirMultiplier;
+  });
+
+  return buildReportsResponseWithEntries(
+    db,
+    opts.userId,
+    timezone,
+    periodStart,
+    periodEnd,
+    entries,
+    {
+      category: categoryFilter,
+      source: sourceFilter,
+      accountId: accountIdFilter,
+      query: keywordQuery,
+      sortBy,
+      sortDir,
+    }
+  );
+}
+
+async function buildReportsResponseWithEntries(
+  db: DbInstance,
+  userId: string,
+  timezone: string,
+  periodStart: string,
+  periodEnd: string,
+  entries: LogbookEntryRow[],
+  filters: ReportsScreenData["filters"]
+): Promise<ReportsScreenData> {
+  const [internshipRow] = await db
+    .select()
+    .from(internships)
+    .where(eq(internships.userId, userId))
+    .limit(1);
+
+  const customFields = internshipRow?.customFields ?? [];
+  const exportTemplate = normalizeExportTemplate(
+    internshipRow?.exportTemplate,
+    customFields
+  );
+
+  const accounts = await db
+    .select({
+      id: linkedAccounts.id,
+      provider: linkedAccounts.provider,
+      accountLabel: linkedAccounts.accountLabel,
+      status: linkedAccounts.status,
+    })
+    .from(linkedAccounts)
+    .where(eq(linkedAccounts.userId, userId))
+    .orderBy(asc(linkedAccounts.provider), asc(linkedAccounts.createdAt));
+
+  const reportRows = await db
+    .select()
+    .from(reports)
+    .where(eq(reports.userId, userId))
+    .orderBy(desc(reports.createdAt))
+    .limit(20);
+
+  const reportHistory: ReportDTO[] = reportRows.map((row) => ({
+    id: row.id,
+    title: decryptSafe(row.title),
+    periodStart: row.periodStart,
+    periodEnd: row.periodEnd,
+    status: row.status,
+    filename: row.filename,
+    errorMessage: row.errorMessage ?? null,
+    entryCount: row.entryCount,
+    createdAt: row.createdAt.toISOString(),
+  }));
+
+  const totalMinutes = entries.reduce((sum, e) => sum + e.durationMinutes, 0);
+
+  return {
+    periodStart,
+    periodEnd,
+    timezone,
+    entries,
+    totalMinutes,
+    internship: internshipRow
+      ? {
+          id: internshipRow.id,
+          companyName: internshipRow.companyName,
+          position: internshipRow.position,
+          supervisorName: internshipRow.supervisorName ?? null,
+          startDate: internshipRow.startDate,
+          endDate: internshipRow.endDate,
+          targetHoursPerWeek: internshipRow.targetHoursPerWeek,
+          customFields: internshipRow.customFields ?? [],
+          exportTemplate: internshipRow.exportTemplate ?? null,
+        }
+      : null,
+    customFields,
+    exportTemplate,
+    accounts,
+    reportHistory,
+    filters,
+  };
+}
+
+export async function saveExportTemplateForUser(
+  userId: string,
+  templateInput: unknown,
+  dbOverride?: DbInstance
+): Promise<ExportTemplateConfig> {
+  const parsed = exportTemplateSchema.safeParse(templateInput);
+  if (!parsed.success) {
+    throw new Error(
+      parsed.error.issues[0]?.message ?? "Konfigurasi template export tidak valid."
+    );
+  }
+
+  const db = dbOverride ?? getDb();
+  const [existing] = await db
+    .select({ id: internships.id, customFields: internships.customFields })
+    .from(internships)
+    .where(eq(internships.userId, userId))
+    .limit(1);
+
+  if (!existing) {
+    throw new Error(
+      "Lengkapi profil magang terlebih dahulu sebelum menyesuaikan format laporan prodi."
+    );
+  }
+
+  const normalized = normalizeExportTemplate(
+    parsed.data,
+    existing.customFields ?? []
+  );
+
+  await db
+    .update(internships)
+    .set({
+      exportTemplate: normalized,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(internships.id, existing.id), eq(internships.userId, userId)));
+
+  return normalized;
+}
+
+export async function resetExportTemplateForUser(
+  userId: string,
+  dbOverride?: DbInstance
+): Promise<ExportTemplateConfig> {
+  const db = dbOverride ?? getDb();
+  const [existing] = await db
+    .select({ id: internships.id, customFields: internships.customFields })
+    .from(internships)
+    .where(eq(internships.userId, userId))
+    .limit(1);
+
+  if (existing) {
+    await db
+      .update(internships)
+      .set({
+        exportTemplate: null,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(internships.id, existing.id), eq(internships.userId, userId)));
+  }
+
+  return normalizeExportTemplate(
+    DEFAULT_EXPORT_TEMPLATE,
+    existing?.customFields ?? []
+  );
+}
+
+export async function saveCustomFieldsForUser(
+  userId: string,
+  customFieldsInput: unknown,
+  dbOverride?: DbInstance
+): Promise<CustomFieldItem[]> {
+  const parsed = customFieldsArraySchema.safeParse(customFieldsInput);
+  if (!parsed.success) {
+    throw new Error(
+      parsed.error.issues[0]?.message ??
+        "Variabel header custom prodi tidak valid."
+    );
+  }
+
+  const db = dbOverride ?? getDb();
+  const [existing] = await db
+    .select({ id: internships.id })
+    .from(internships)
+    .where(eq(internships.userId, userId))
+    .limit(1);
+
+  if (!existing) {
+    throw new Error(
+      "Lengkapi dan simpan profil magang terlebih dahulu sebelum menambahkan variabel prodi."
+    );
+  }
+
+  await db
+    .update(internships)
+    .set({
+      customFields: parsed.data,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(internships.id, existing.id), eq(internships.userId, userId)));
+
+  return parsed.data;
+}

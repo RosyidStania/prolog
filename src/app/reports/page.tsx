@@ -1,59 +1,103 @@
-import Link from "next/link";
+import { redirect } from "next/navigation";
+import { Suspense } from "react";
 import { AppShell } from "@/components/app-shell";
+import { ReportsClient } from "@/components/reports/reports-client";
+import { ReportsSkeleton } from "@/components/reports/reports-skeleton";
+import type { ActivityCategory, ActivitySource } from "@/db/schema";
+import { getAuthenticatedUser } from "@/lib/auth/guard";
+import {
+  getReportsScreenDataForUser,
+  type LogbookSortDir,
+  type LogbookSortField,
+} from "@/lib/reports/service";
 
-export default function ReportsPage() {
+const VALID_CATEGORIES = new Set<ActivityCategory>([
+  "coding",
+  "meeting",
+  "document",
+  "manual",
+]);
+const VALID_SOURCES = new Set<ActivitySource>([
+  "github",
+  "calendar",
+  "drive",
+  "manual",
+]);
+const VALID_SORT_FIELDS = new Set<LogbookSortField>([
+  "date",
+  "duration",
+  "category",
+  "title",
+]);
+
+async function ReportsLoader({
+  searchParams,
+}: {
+  searchParams: Promise<{
+    start?: string;
+    end?: string;
+    category?: string;
+    source?: string;
+    accountId?: string;
+    q?: string;
+    sortBy?: string;
+    sortDir?: string;
+  }>;
+}) {
+  const user = await getAuthenticatedUser();
+  if (!user) {
+    redirect("/login?next=/reports");
+  }
+
+  const sp = await searchParams;
+  const category =
+    sp.category && VALID_CATEGORIES.has(sp.category as ActivityCategory)
+      ? (sp.category as ActivityCategory)
+      : "all";
+  const source =
+    sp.source && VALID_SOURCES.has(sp.source as ActivitySource)
+      ? (sp.source as ActivitySource)
+      : "all";
+  const sortBy =
+    sp.sortBy && VALID_SORT_FIELDS.has(sp.sortBy as LogbookSortField)
+      ? (sp.sortBy as LogbookSortField)
+      : "date";
+  const sortDir: LogbookSortDir = sp.sortDir === "asc" ? "asc" : "desc";
+
+  const data = await getReportsScreenDataForUser({
+    userId: user.id,
+    periodStart: typeof sp.start === "string" ? sp.start : undefined,
+    periodEnd: typeof sp.end === "string" ? sp.end : undefined,
+    category,
+    source,
+    accountId: typeof sp.accountId === "string" && sp.accountId ? sp.accountId : "all",
+    query: typeof sp.q === "string" ? sp.q : "",
+    sortBy,
+    sortDir,
+  });
+
+  return <ReportsClient data={data} />;
+}
+
+export default function ReportsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{
+    start?: string;
+    end?: string;
+    category?: string;
+    source?: string;
+    accountId?: string;
+    q?: string;
+    sortBy?: string;
+    sortDir?: string;
+  }>;
+}) {
   return (
     <AppShell>
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-border pb-6">
-        <div>
-          <p className="text-xs font-medium text-muted-foreground">
-            Logbook &amp; Ekspor Prodi
-          </p>
-          <h1 className="type-expressive-title text-2xl sm:text-3xl text-foreground mt-1">
-            Logbook DataTable &amp; Export Excel
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1.5">
-            Telusuri seluruh draf yang diterima, sesuaikan kolom format prodi,
-            lalu unduh file Excel (.xlsx) dalam 1 klik untuk dosen atau mentor.
-          </p>
-        </div>
-        <Link
-          href="/drafts/today"
-          className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-card px-4 min-h-[44px] text-sm font-medium text-foreground hover:bg-muted transition-colors duration-150"
-        >
-          Ke Draf Hari Ini
-        </Link>
-      </header>
-
-      <section className="mt-8 grid gap-4">
-        <div className="rounded-[var(--radius-card)] border border-border bg-card p-6">
-          <h2 className="text-base font-semibold text-foreground">
-            Logbook Diterima
-          </h2>
-          <p className="text-sm text-muted-foreground mt-1.5">
-            Belum ada draf yang diterima pada rentang tanggal ini. Terima draf
-            di layar Draf Hari Ini agar muncul di DataTable dan siap diekspor ke
-            Excel (.xlsx).
-          </p>
-        </div>
-
-        <div className="rounded-[var(--radius-card)] border border-border bg-card p-6">
-          <h2 className="text-base font-semibold text-foreground">
-            Riwayat Export (.xlsx)
-          </h2>
-          <p className="text-sm text-muted-foreground mt-1.5">
-            Belum ada laporan yang diekspor. Endpoint{" "}
-            <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
-              POST /api/reports/export
-            </code>{" "}
-            akan menghasilkan file Excel (.xlsx) via ExcelJS sesuai konfigurasi{" "}
-            <span className="font-medium text-foreground">
-              Sesuaikan Format Prodi
-            </span>
-            .
-          </p>
-        </div>
-      </section>
+      <Suspense fallback={<ReportsSkeleton />}>
+        <ReportsLoader searchParams={searchParams} />
+      </Suspense>
     </AppShell>
   );
 }

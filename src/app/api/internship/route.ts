@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getDb, internships, users } from "@/db";
 import { getRequestAuthUser } from "@/lib/auth/guard";
+import { customFieldsArraySchema } from "@/lib/reports/template";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -70,6 +71,7 @@ const putInternshipSchema = z
         message: "Zona waktu IANA tidak valid.",
       }),
     draftGroupingMode: z.enum(["aggregated", "individual"]).optional(),
+    customFields: customFieldsArraySchema.optional(),
   })
   .refine((data) => data.endDate >= data.startDate, {
     message: "Tanggal selesai tidak boleh lebih awal dari tanggal mulai.",
@@ -155,6 +157,9 @@ export async function PUT(request: NextRequest) {
       startDate: data.startDate,
       endDate: data.endDate,
       targetHoursPerWeek: data.targetHoursPerWeek,
+      ...(data.customFields !== undefined
+        ? { customFields: data.customFields }
+        : {}),
       updatedAt: now,
     })
     .onConflictDoUpdate({
@@ -166,6 +171,9 @@ export async function PUT(request: NextRequest) {
         startDate: data.startDate,
         endDate: data.endDate,
         targetHoursPerWeek: data.targetHoursPerWeek,
+        ...(data.customFields !== undefined
+          ? { customFields: data.customFields }
+          : {}),
         updatedAt: now,
       },
     })

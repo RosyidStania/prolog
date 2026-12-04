@@ -1,0 +1,265 @@
+import { z } from "zod";
+import type {
+  ActivityCategory,
+  ActivitySource,
+  CustomFieldItem,
+  ExportSheetColumn,
+  ExportTemplateConfig,
+} from "@/db/schema";
+
+export const SYSTEM_TEMPLATE_VARIABLES = [
+  "{{tanggal}}",
+  "{{jam_mulai}}",
+  "{{jam_selesai}}",
+  "{{durasi_menit}}",
+  "{{kategori}}",
+  "{{sumber}}",
+  "{{judul}}",
+  "{{ringkasan}}",
+  "{{dampak}}",
+  "{{tautan_bukti}}",
+] as const;
+
+export type SystemTemplateVariable = (typeof SYSTEM_TEMPLATE_VARIABLES)[number];
+
+export const CUSTOM_VARIABLE_RE = /^\{\{custom\.([a-z0-9_]{2,32})\}\}$/;
+export const CUSTOM_FIELD_KEY_RE = /^[a-z0-9_]{2,32}$/;
+
+export const CUSTOM_FIELD_PRESETS: ReadonlyArray<{
+  key: string;
+  label: string;
+  placeholder: string;
+}> = [
+  { key: "nim", label: "NIM", placeholder: "L0123045" },
+  { key: "prodi", label: "Program Studi", placeholder: "Informatika" },
+  { key: "fakultas", label: "Fakultas", placeholder: "Teknologi Informasi" },
+  { key: "divisi", label: "Divisi / Unit", placeholder: "Product Engineering" },
+  {
+    key: "dosen_pembimbing",
+    label: "Dosen Pembimbing",
+    placeholder: "Dr. Ahmad Fauzi",
+  },
+];
+
+export const customFieldItemSchema = z.object({
+  key: z
+    .string()
+    .trim()
+    .regex(
+      CUSTOM_FIELD_KEY_RE,
+      "Key variabel hanya boleh huruf kecil, angka, dan underscore (2–32 karakter)."
+    ),
+  label: z
+    .string()
+    .trim()
+    .min(1, "Label header tidak boleh kosong.")
+    .max(64, "Label header maksimal 64 karakter."),
+  value: z
+    .string()
+    .trim()
+    .max(200, "Nilai variabel maksimal 200 karakter."),
+});
+
+export const customFieldsArraySchema = z
+  .array(customFieldItemSchema)
+  .max(10, "Maksimal 10 variabel header custom prodi.")
+  .refine(
+    (items) => new Set(items.map((item) => item.key)).size === items.length,
+    "Setiap key variabel header harus unik."
+  );
+
+export function isWhitelistedTemplateVariable(variable: string): boolean {
+  if (
+    (SYSTEM_TEMPLATE_VARIABLES as readonly string[]).includes(variable)
+  ) {
+    return true;
+  }
+  return CUSTOM_VARIABLE_RE.test(variable);
+}
+
+export const exportSheetColumnSchema = z.object({
+  variable: z
+    .string()
+    .trim()
+    .refine(
+      isWhitelistedTemplateVariable,
+      "Variabel kolom tidak termasuk dalam daftar resmi (whitelist)."
+    ),
+  label: z
+    .string()
+    .trim()
+    .min(1, "Label kolom tidak boleh kosong.")
+    .max(64, "Label kolom maksimal 64 karakter."),
+  visible: z.boolean(),
+  order: z.number().int().min(0).max(50),
+});
+
+export const exportTemplateSchema = z
+  .object({
+    header_fields: z
+      .array(
+        z
+          .string()
+          .trim()
+          .regex(CUSTOM_FIELD_KEY_RE, "Key header field tidak valid.")
+      )
+      .max(10, "Maksimal 10 header fields aktif."),
+    sheet_columns: z
+      .array(exportSheetColumnSchema)
+      .min(1, "Minimal satu kolom logbook harus tersedia.")
+      .max(30, "Maksimal 30 kolom dalam template.")
+      .refine(
+        (cols) => cols.some((col) => col.visible),
+        "Minimal satu kolom harus berstatus tampil (visible)."
+      ),
+  });
+
+export const DEFAULT_EXPORT_TEMPLATE: ExportTemplateConfig = {
+  header_fields: [],
+  sheet_columns: [
+    { variable: "{{tanggal}}", label: "Tanggal", visible: true, order: 0 },
+    { variable: "{{kategori}}", label: "Kategori", visible: true, order: 1 },
+    { variable: "{{sumber}}", label: "Sumber", visible: true, order: 2 },
+    {
+      variable: "{{judul}}",
+      label: "Judul Aktivitas",
+      visible: true,
+      order: 3,
+    },
+    { variable: "{{ringkasan}}", label: "Ringkasan", visible: true, order: 4 },
+    {
+      variable: "{{dampak}}",
+      label: "Dampak / Hasil",
+      visible: true,
+      order: 5,
+    },
+    {
+      variable: "{{durasi_menit}}",
+      label: "Durasi (Menit)",
+      visible: true,
+      order: 6,
+    },
+    {
+      variable: "{{tautan_bukti}}",
+      label: "Tautan Bukti",
+      visible: true,
+      order: 7,
+    },
+    { variable: "{{jam_mulai}}", label: "Jam Mulai", visible: false, order: 8 },
+    {
+      variable: "{{jam_selesai}}",
+      label: "Jam Selesai",
+      visible: false,
+      order: 9,
+    },
+  ],
+};
+
+export function normalizeExportTemplate(
+  raw: ExportTemplateConfig | null | undefined,
+  customFields: readonly CustomFieldItem[] = []
+): ExportTemplateConfig {
+  const baseCols =
+    raw?.sheet_columns && raw.sheet_columns.length > 0
+      ? raw.sheet_columns
+      : DEFAULT_EXPORT_TEMPLATE.sheet_columns;
+
+  const existingVarSet = new Set(baseCols.map((c) => c.variable));
+  const mergedCols: ExportSheetColumn[] = baseCols.map((col, idx) => ({
+    ...col,
+    order: typeof col.order === "number" ? col.order : idx,
+  }));
+
+  // Ensure all active custom fields are available as selectable template columns
+  for (const field of customFields) {
+    const varName = `{{custom.${field.key}}}`;
+    if (!existingVarSet.has(varName)) {
+      mergedCols.push({
+        variable: varName,
+        label: field.label,
+        visible: false,
+        order: mergedCols.length,
+      });
+      existingVarSet.add(varName);
+    }
+  }
+
+  mergedCols.sort((a, b) => a.order - b.order);
+
+  const validFieldKeys = new Set(customFields.map((f) => f.key));
+  const headerFields = raw
+    ? raw.header_fields.filter((key) => validFieldKeys.has(key))
+    : customFields.map((f) => f.key);
+
+  return {
+    header_fields: headerFields,
+    sheet_columns: mergedCols.map((col, idx) => ({ ...col, order: idx })),
+  };
+}
+
+export interface LogbookEntryRow {
+  id: string;
+  workDate: string;
+  startTime: string;
+  endTime: string;
+  durationMinutes: number;
+  category: ActivityCategory;
+  source: ActivitySource;
+  title: string;
+  summary: string;
+  impactNote: string | null;
+  evidenceUrl: string | null;
+  accountLabels: string[];
+  linkedAccountIds: string[];
+}
+
+const CATEGORY_DISPLAY: Record<ActivityCategory, string> = {
+  coding: "Coding",
+  meeting: "Rapat",
+  document: "Dokumen",
+  manual: "Manual",
+};
+
+const SOURCE_DISPLAY: Record<ActivitySource, string> = {
+  github: "GitHub",
+  calendar: "Calendar",
+  drive: "Drive",
+  manual: "Manual",
+};
+
+const SYSTEM_RESOLVER_MAP = new Map<
+  SystemTemplateVariable,
+  (entry: LogbookEntryRow) => string
+>([
+  ["{{tanggal}}", (e) => e.workDate],
+  ["{{jam_mulai}}", (e) => e.startTime || "—"],
+  ["{{jam_selesai}}", (e) => e.endTime || "—"],
+  ["{{durasi_menit}}", (e) => String(e.durationMinutes)],
+  ["{{kategori}}", (e) => CATEGORY_DISPLAY[e.category] ?? e.category],
+  ["{{sumber}}", (e) => SOURCE_DISPLAY[e.source] ?? e.source],
+  ["{{judul}}", (e) => e.title],
+  ["{{ringkasan}}", (e) => e.summary],
+  ["{{dampak}}", (e) => e.impactNote ?? "—"],
+  ["{{tautan_bukti}}", (e) => e.evidenceUrl ?? ""],
+]);
+
+/**
+ * Deterministic whitelist resolver (zero eval) for both DataTable and ExcelJS.
+ */
+export function resolveTemplateCellValue(
+  variable: string,
+  entry: LogbookEntryRow,
+  customFieldsMap: ReadonlyMap<string, string>
+): string {
+  const sysResolver = SYSTEM_RESOLVER_MAP.get(variable as SystemTemplateVariable);
+  if (sysResolver) {
+    return sysResolver(entry);
+  }
+
+  const customMatch = variable.match(CUSTOM_VARIABLE_RE);
+  if (customMatch) {
+    return customFieldsMap.get(customMatch[1]) ?? "";
+  }
+
+  return "";
+}

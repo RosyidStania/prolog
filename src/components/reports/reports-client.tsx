@@ -1,0 +1,875 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Download,
+  ExternalLink,
+  RotateCcw,
+  Save,
+  Search,
+  SlidersHorizontal,
+} from "lucide-react";
+import {
+  resetExportTemplateAction,
+  saveExportTemplateAction,
+} from "@/actions/reports";
+import type {
+  ActivityCategory,
+  ActivitySource,
+  ExportTemplateConfig,
+} from "@/db/schema";
+import type {
+  LogbookSortDir,
+  LogbookSortField,
+  ReportsScreenData,
+} from "@/lib/reports/service";
+import { resolveTemplateCellValue } from "@/lib/reports/template";
+import { cn } from "@/lib/utils";
+
+interface ReportsClientProps {
+  data: ReportsScreenData;
+}
+
+function formatMinutesReadable(minutes: number): string {
+  if (minutes === 0) return "0 mnt";
+  if (minutes < 60) return `${minutes} mnt`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m === 0 ? `${h} jam` : `${h}j ${m}m`;
+}
+
+export function ReportsClient({ data }: ReportsClientProps) {
+  const router = useRouter();
+
+  const [prevData, setPrevData] = useState(data);
+  const [template, setTemplate] = useState<ExportTemplateConfig>(
+    data.exportTemplate
+  );
+  const [keyword, setKeyword] = useState(data.filters.query);
+  const [sortBy, setSortBy] = useState<LogbookSortField>(data.filters.sortBy);
+  const [sortDir, setSortDir] = useState<LogbookSortDir>(data.filters.sortDir);
+
+  if (prevData !== data) {
+    setPrevData(data);
+    setTemplate(data.exportTemplate);
+    setKeyword(data.filters.query);
+    setSortBy(data.filters.sortBy);
+    setSortDir(data.filters.sortDir);
+  }
+
+  const [periodStart, setPeriodStart] = useState(data.periodStart);
+  const [periodEnd, setPeriodEnd] = useState(data.periodEnd);
+  const [category, setCategory] = useState<ActivityCategory | "all">(
+    data.filters.category
+  );
+  const [source, setSource] = useState<ActivitySource | "all">(
+    data.filters.source
+  );
+  const [accountId, setAccountId] = useState<string | "all">(
+    data.filters.accountId
+  );
+
+  const [formatPanelOpen, setFormatPanelOpen] = useState(false);
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const [resettingTemplate, setResettingTemplate] = useState(false);
+  const [exporting, setExporting] = useState(false);
+
+  const customFieldsMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const field of data.customFields) {
+      map.set(field.key, field.value);
+    }
+    return map;
+  }, [data.customFields]);
+
+  // Visible columns ordered dynamically for instant DataTable live preview (AC-6.1)
+  const visibleColumns = useMemo(() => {
+    return [...template.sheet_columns]
+      .sort((a, b) => a.order - b.order)
+      .filter((col) => col.visible);
+  }, [template.sheet_columns]);
+
+  // Post-decryption in-memory keyword search & sort (instant feedback without reload)
+  const displayedEntries = useMemo(() => {
+    const needle = keyword.trim().toLowerCase();
+    const filtered = needle
+      ? data.entries.filter(
+          (entry) =>
+            entry.title.toLowerCase().includes(needle) ||
+            entry.summary.toLowerCase().includes(needle) ||
+            (entry.impactNote ?? "").toLowerCase().includes(needle) ||
+            entry.accountLabels.some((lbl) =>
+              lbl.toLowerCase().includes(needle)
+            )
+        )
+      : [...data.entries];
+
+    const dirMult = sortDir === "asc" ? 1 : -1;
+    filtered.sort((a, b) => {
+      if (sortBy === "duration") {
+        return (a.durationMinutes - b.durationMinutes) * dirMult;
+      }
+      if (sortBy === "category") {
+        return a.category.localeCompare(b.category) * dirMult;
+      }
+      if (sortBy === "title") {
+        return a.title.localeCompare(b.title, "id") * dirMult;
+      }
+      const dateCmp = a.workDate.localeCompare(b.workDate);
+      if (dateCmp !== 0) return dateCmp * dirMult;
+      return a.startTime.localeCompare(b.startTime) * dirMult;
+    });
+
+    return filtered;
+  }, [data.entries, keyword, sortBy, sortDir]);
+
+  const displayedTotalMinutes = useMemo(
+    () => displayedEntries.reduce((sum, e) => sum + e.durationMinutes, 0),
+    [displayedEntries]
+  );
+
+  function applySqlFilters(overrides?: {
+    start?: string;
+    end?: string;
+    category?: ActivityCategory | "all";
+    source?: ActivitySource | "all";
+    accountId?: string | "all";
+  }) {
+    const nextStart = overrides?.start ?? periodStart;
+    const nextEnd = overrides?.end ?? periodEnd;
+    const nextCat = overrides?.category ?? category;
+    const nextSrc = overrides?.source ?? source;
+    const nextAcc = overrides?.accountId ?? accountId;
+
+    const params = new URLSearchParams();
+    params.set("start", nextStart);
+    params.set("end", nextEnd);
+    if (nextCat !== "all") params.set("category", nextCat);
+    if (nextSrc !== "all") params.set("source", nextSrc);
+    if (nextAcc !== "all") params.set("accountId", nextAcc);
+
+    router.push(`/reports?${params.toString()}`);
+  }
+
+  function handleSort(field: LogbookSortField) {
+    if (sortBy === field) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortBy(field);
+      setSortDir(field === "date" ? "desc" : "asc");
+    }
+  }
+
+  function handleToggleHeaderField(key: string) {
+    setTemplate((prev) => {
+      const exists = prev.header_fields.includes(key);
+      return {
+        ...prev,
+        header_fields: exists
+          ? prev.header_fields.filter((k) => k !== key)
+          : [...prev.header_fields, key],
+      };
+    });
+  }
+
+  function handleToggleColumnVisible(variable: string) {
+    setTemplate((prev) => {
+      const visibleCount = prev.sheet_columns.filter((c) => c.visible).length;
+      const target = prev.sheet_columns.find((c) => c.variable === variable);
+      if (target?.visible && visibleCount <= 1) {
+        toast.message("Minimal satu kolom harus tetap ditampilkan.");
+        return prev;
+      }
+      return {
+        ...prev,
+        sheet_columns: prev.sheet_columns.map((c) =>
+          c.variable === variable ? { ...c, visible: !c.visible } : c
+        ),
+      };
+    });
+  }
+
+  function handleRenameColumn(variable: string, label: string) {
+    setTemplate((prev) => ({
+      ...prev,
+      sheet_columns: prev.sheet_columns.map((c) =>
+        c.variable === variable ? { ...c, label } : c
+      ),
+    }));
+  }
+
+  function handleMoveColumn(index: number, delta: -1 | 1) {
+    setTemplate((prev) => {
+      const sorted = [...prev.sheet_columns].sort((a, b) => a.order - b.order);
+      const targetIdx = index + delta;
+      if (targetIdx < 0 || targetIdx >= sorted.length) return prev;
+      const [moved] = sorted.splice(index, 1);
+      sorted.splice(targetIdx, 0, moved);
+      return {
+        ...prev,
+        sheet_columns: sorted.map((col, idx) => ({ ...col, order: idx })),
+      };
+    });
+  }
+
+  async function handleSaveTemplate() {
+    setSavingTemplate(true);
+    try {
+      const res = await saveExportTemplateAction({ template });
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      setTemplate(res.data);
+      toast.success("Format laporan prodi berhasil disimpan.");
+      router.refresh();
+    } finally {
+      setSavingTemplate(false);
+    }
+  }
+
+  async function handleResetTemplate() {
+    setResettingTemplate(true);
+    try {
+      const res = await resetExportTemplateAction();
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      setTemplate(res.data);
+      toast.success("Format laporan dikembalikan ke pengaturan default.");
+      router.refresh();
+    } finally {
+      setResettingTemplate(false);
+    }
+  }
+
+  async function handleExportExcel(
+    targetStart = data.periodStart,
+    targetEnd = data.periodEnd
+  ) {
+    setExporting(true);
+    try {
+      const res = await fetch("/api/reports/export", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          periodStart: targetStart,
+          periodEnd: targetEnd,
+        }),
+      });
+
+      const contentType = res.headers.get("content-type") ?? "";
+      if (
+        res.ok &&
+        contentType.includes(
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+      ) {
+        const blob = await res.blob();
+        const url = window.URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = `logbook-magang-${targetStart}-sd-${targetEnd}.xlsx`;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        window.URL.revokeObjectURL(url);
+        toast.success("File Excel (.xlsx) berhasil diunduh.");
+        router.refresh();
+        return;
+      }
+
+      const payload = (await res.json().catch(() => ({}))) as {
+        error?: string;
+      };
+      toast.message(
+        payload.error ?? "Gagal mengekspor Excel. Coba beberapa saat lagi."
+      );
+    } catch {
+      toast.error("Tidak dapat terhubung ke server.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  const orderedColumnsForEditor = useMemo(
+    () => [...template.sheet_columns].sort((a, b) => a.order - b.order),
+    [template.sheet_columns]
+  );
+
+  return (
+    <>
+      <header className="flex flex-col gap-5 border-b border-border pb-6">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <div>
+            <p className="text-xs font-medium text-muted-foreground">
+              Logbook &amp; Ekspor Prodi
+            </p>
+            <h1 className="type-expressive-title text-2xl sm:text-3xl text-foreground mt-1">
+              Logbook DataTable &amp; Export Excel
+            </h1>
+            <p className="text-sm text-muted-foreground mt-1.5">
+              Hanya draf berstatus diterima yang muncul di tabel ini. Cari kata
+              kunci terdekripsi, atur kolom prodi, dan unduh Excel (.xlsx).
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              aria-expanded={formatPanelOpen}
+              onClick={() => setFormatPanelOpen((v) => !v)}
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-button)] border border-border bg-card px-4 text-xs sm:text-sm font-medium text-foreground hover:bg-muted transition-colors duration-150 cursor-pointer"
+            >
+              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+              Sesuaikan Format Prodi
+            </button>
+
+            <button
+              type="button"
+              disabled={exporting || displayedEntries.length === 0}
+              onClick={() => handleExportExcel()}
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-button)] bg-primary px-4 text-xs sm:text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity duration-150 cursor-pointer"
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              {exporting ? "Memproses..." : "Export Excel (.xlsx)"}
+            </button>
+          </div>
+        </div>
+
+        {/* Summary Counters */}
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground tabular-nums">
+          <div className="flex flex-wrap items-center gap-3">
+            <span>
+              <strong className="font-semibold text-foreground">
+                {displayedEntries.length}
+              </strong>{" "}
+              entri diterima
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              Total{" "}
+              <strong className="font-semibold text-foreground">
+                {formatMinutesReadable(displayedTotalMinutes)}
+              </strong>
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono">
+              {data.periodStart} s/d {data.periodEnd}
+            </span>
+          </div>
+
+          {data.internship ? (
+            <span>
+              {data.internship.companyName} · {data.internship.position}
+            </span>
+          ) : (
+            <Link
+              href="/settings/internship"
+              className="underline text-foreground"
+            >
+              Lengkapi profil magang di Pengaturan
+            </Link>
+          )}
+        </div>
+      </header>
+
+      {/* Panel Sesuaikan Format Prodi (Level 1 Custom Columns & Header Variables) */}
+      {formatPanelOpen ? (
+        <section
+          aria-label="Panel Sesuaikan Format Prodi"
+          className="mt-6 rounded-[var(--radius-card)] border border-border bg-card p-5 sm:p-6 space-y-5"
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between border-b border-border pb-4">
+            <div>
+              <h2 className="text-base font-semibold text-foreground">
+                Sesuaikan Format Prodi
+              </h2>
+              <p className="text-xs text-muted-foreground mt-1">
+                Perubahan urutan, visibilitas, dan label kolom langsung
+                memperbarui pratinjau DataTable di bawah dan ikut diterapkan ke
+                file Excel (.xlsx).
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={resettingTemplate || savingTemplate}
+                onClick={handleResetTemplate}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 transition-colors cursor-pointer"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                Reset ke Default
+              </button>
+              <button
+                type="button"
+                disabled={savingTemplate || resettingTemplate}
+                onClick={handleSaveTemplate}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[var(--radius-button)] bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer"
+              >
+                <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                {savingTemplate ? "Menyimpan..." : "Simpan Format Prodi"}
+              </button>
+            </div>
+          </div>
+
+          {/* Custom Header Fields Selection */}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Variabel Header Prodi Aktif
+              </h3>
+              <Link
+                href="/settings/internship"
+                className="text-xs underline text-muted-foreground hover:text-foreground"
+              >
+                Kelola variabel custom prodi
+              </Link>
+            </div>
+
+            {data.customFields.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                Belum ada variabel header prodi (NIM, Prodi, Fakultas, Divisi).{" "}
+                <Link
+                  href="/settings/internship"
+                  className="underline text-foreground"
+                >
+                  Tambahkan di Pengaturan
+                </Link>
+                .
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {data.customFields.map((field) => {
+                  const checked = template.header_fields.includes(field.key);
+                  return (
+                    <label
+                      key={field.key}
+                      className={cn(
+                        "inline-flex min-h-[36px] items-center gap-2 rounded-[var(--radius-button)] border px-3 text-xs cursor-pointer transition-colors",
+                        checked
+                          ? "border-primary bg-primary/5 text-foreground"
+                          : "border-border bg-background text-muted-foreground"
+                      )}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => handleToggleHeaderField(field.key)}
+                        className="h-3.5 w-3.5 accent-primary"
+                      />
+                      <span className="font-medium">{field.label}</span>
+                      {field.value ? (
+                        <span className="text-muted-foreground">
+                          ({field.value})
+                        </span>
+                      ) : null}
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Sheet Columns Order & Label Customization */}
+          <div className="space-y-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Kolom Tabel &amp; Urutan Export
+            </h3>
+            <ul className="divide-y divide-border rounded-[var(--radius-button)] border border-border bg-background">
+              {orderedColumnsForEditor.map((col, idx) => (
+                <li
+                  key={col.variable}
+                  className="flex flex-wrap items-center gap-3 px-3.5 py-2.5"
+                >
+                  <label className="inline-flex min-h-[32px] items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={col.visible}
+                      onChange={() => handleToggleColumnVisible(col.variable)}
+                      aria-label={`Tampilkan kolom ${col.label}`}
+                      className="h-4 w-4 accent-primary"
+                    />
+                  </label>
+
+                  <input
+                    type="text"
+                    maxLength={64}
+                    aria-label={`Label kolom untuk ${col.variable}`}
+                    value={col.label}
+                    onChange={(e) =>
+                      handleRenameColumn(col.variable, e.target.value)
+                    }
+                    className="min-h-[36px] flex-1 min-w-[160px] rounded-[var(--radius-button)] border border-input bg-card px-3 text-sm text-foreground"
+                  />
+
+                  <code className="rounded bg-muted px-2 py-1 text-[11px] font-mono text-muted-foreground">
+                    {col.variable}
+                  </code>
+
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => handleMoveColumn(idx, -1)}
+                      aria-label={`Naikkan kolom ${col.label}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-button)] border border-border bg-card text-foreground hover:bg-muted disabled:opacity-40 cursor-pointer"
+                    >
+                      <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === orderedColumnsForEditor.length - 1}
+                      onClick={() => handleMoveColumn(idx, 1)}
+                      aria-label={`Turunkan kolom ${col.label}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-button)] border border-border bg-card text-foreground hover:bg-muted disabled:opacity-40 cursor-pointer"
+                    >
+                      <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      ) : null}
+
+      {/* SQL Filter + Post-Decryption Keyword Search Bar */}
+      <section
+        aria-label="Filter dan pencarian logbook"
+        className="mt-6 rounded-[var(--radius-card)] border border-border bg-card p-4 space-y-3"
+      >
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid gap-1">
+            <label
+              htmlFor="f-start"
+              className="text-[11px] font-medium text-muted-foreground"
+            >
+              Dari tanggal
+            </label>
+            <input
+              id="f-start"
+              type="date"
+              value={periodStart}
+              onChange={(e) => {
+                setPeriodStart(e.target.value);
+                applySqlFilters({ start: e.target.value });
+              }}
+              className="min-h-[40px] rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground tabular-nums"
+            />
+          </div>
+
+          <div className="grid gap-1">
+            <label
+              htmlFor="f-end"
+              className="text-[11px] font-medium text-muted-foreground"
+            >
+              Sampai tanggal
+            </label>
+            <input
+              id="f-end"
+              type="date"
+              value={periodEnd}
+              onChange={(e) => {
+                setPeriodEnd(e.target.value);
+                applySqlFilters({ end: e.target.value });
+              }}
+              className="min-h-[40px] rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground tabular-nums"
+            />
+          </div>
+
+          <div className="grid gap-1">
+            <label
+              htmlFor="f-category"
+              className="text-[11px] font-medium text-muted-foreground"
+            >
+              Kategori
+            </label>
+            <select
+              id="f-category"
+              value={category}
+              onChange={(e) => {
+                const next = e.target.value as ActivityCategory | "all";
+                setCategory(next);
+                applySqlFilters({ category: next });
+              }}
+              className="min-h-[40px] rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground"
+            >
+              <option value="all">Semua kategori</option>
+              <option value="coding">Coding</option>
+              <option value="meeting">Rapat</option>
+              <option value="document">Dokumen</option>
+              <option value="manual">Manual</option>
+            </select>
+          </div>
+
+          <div className="grid gap-1">
+            <label
+              htmlFor="f-source"
+              className="text-[11px] font-medium text-muted-foreground"
+            >
+              Sumber
+            </label>
+            <select
+              id="f-source"
+              value={source}
+              onChange={(e) => {
+                const next = e.target.value as ActivitySource | "all";
+                setSource(next);
+                applySqlFilters({ source: next });
+              }}
+              className="min-h-[40px] rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground"
+            >
+              <option value="all">Semua sumber</option>
+              <option value="github">GitHub</option>
+              <option value="calendar">Calendar</option>
+              <option value="drive">Drive</option>
+              <option value="manual">Manual</option>
+            </select>
+          </div>
+
+          <div className="grid gap-1">
+            <label
+              htmlFor="f-account"
+              className="text-[11px] font-medium text-muted-foreground"
+            >
+              Akun tertaut
+            </label>
+            <select
+              id="f-account"
+              value={accountId}
+              onChange={(e) => {
+                const next = e.target.value;
+                setAccountId(next);
+                applySqlFilters({ accountId: next });
+              }}
+              className="min-h-[40px] rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground"
+            >
+              <option value="all">Semua akun</option>
+              {data.accounts.map((acc) => (
+                <option key={acc.id} value={acc.id}>
+                  {acc.provider === "github" ? "GitHub" : "Google"} ·{" "}
+                  {acc.accountLabel}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between pt-1">
+          <div className="relative flex-1 max-w-md">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              aria-label="Cari kata kunci logbook"
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              placeholder="Cari judul, ringkasan, atau catatan dampak..."
+              className="min-h-[40px] w-full rounded-[var(--radius-button)] border border-input bg-background pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-muted-foreground mr-1">Urutkan:</span>
+            {(
+              [
+                { id: "date", label: "Tanggal" },
+                { id: "duration", label: "Durasi" },
+                { id: "category", label: "Kategori" },
+                { id: "title", label: "Judul" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => handleSort(opt.id)}
+                className={cn(
+                  "inline-flex min-h-[34px] items-center gap-1 rounded-[var(--radius-button)] border px-2.5 text-xs font-medium transition-colors cursor-pointer",
+                  sortBy === opt.id
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-background text-foreground hover:bg-muted"
+                )}
+              >
+                <span>{opt.label}</span>
+                <ArrowUpDown className="h-3 w-3" aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Accepted Logbook DataTable */}
+      <section aria-label="Tabel logbook diterima" className="mt-6">
+        {displayedEntries.length === 0 ? (
+          <div className="rounded-[var(--radius-card)] border border-border bg-card p-10 text-center">
+            <p className="text-base font-medium text-foreground">
+              Belum ada draf yang diterima pada rentang tanggal ini.
+            </p>
+            <p className="text-xs text-muted-foreground mt-1.5 max-w-md mx-auto">
+              Tinjau dan terima draf aktivitas harian agar masuk ke tabel ini
+              dan siap diekspor ke Excel (.xlsx).
+            </p>
+            <Link
+              href="/drafts/today"
+              className="mt-5 inline-flex min-h-[42px] items-center justify-center rounded-[var(--radius-button)] bg-primary px-4 text-xs sm:text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity"
+            >
+              Ke Draf Hari Ini
+            </Link>
+          </div>
+        ) : (
+          <div className="overflow-x-auto rounded-[var(--radius-card)] border border-border bg-card">
+            <table className="w-full border-collapse text-left text-sm">
+              <thead className="border-b border-border bg-muted/60 text-xs font-semibold text-foreground">
+                <tr>
+                  {visibleColumns.map((col) => (
+                    <th
+                      key={col.variable}
+                      scope="col"
+                      className="whitespace-nowrap px-4 py-3"
+                    >
+                      {col.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {displayedEntries.map((entry) => (
+                  <tr
+                    key={entry.id}
+                    className="hover:bg-muted/35 transition-colors"
+                  >
+                    {visibleColumns.map((col) => {
+                      const val = resolveTemplateCellValue(
+                        col.variable,
+                        entry,
+                        customFieldsMap
+                      );
+                      const isNumericCol =
+                        col.variable === "{{tanggal}}" ||
+                        col.variable === "{{jam_mulai}}" ||
+                        col.variable === "{{jam_selesai}}" ||
+                        col.variable === "{{durasi_menit}}";
+
+                      return (
+                        <td
+                          key={`${entry.id}-${col.variable}`}
+                          className={cn(
+                            "px-4 py-3 align-top text-xs sm:text-sm",
+                            isNumericCol && "tabular-nums font-mono whitespace-nowrap",
+                            col.variable === "{{judul}}" &&
+                              "font-medium text-foreground min-w-[180px]",
+                            col.variable === "{{ringkasan}}" ||
+                              col.variable === "{{dampak}}"
+                              ? "text-muted-foreground min-w-[200px]"
+                              : "text-foreground"
+                          )}
+                        >
+                          {col.variable === "{{tautan_bukti}}" ? (
+                            val ? (
+                              <a
+                                href={val}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-xs underline text-foreground hover:opacity-80"
+                              >
+                                <span>Buka bukti</span>
+                                <ExternalLink
+                                  className="h-3 w-3"
+                                  aria-hidden="true"
+                                />
+                              </a>
+                            ) : (
+                              <span className="text-muted-foreground">—</span>
+                            )
+                          ) : (
+                            val || "—"
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Export History (.xlsx) */}
+      <section
+        aria-label="Riwayat Export Excel"
+        className="mt-8 rounded-[var(--radius-card)] border border-border bg-card p-5 sm:p-6"
+      >
+        <h2 className="text-base font-semibold text-foreground">
+          Riwayat Export (.xlsx)
+        </h2>
+
+        {data.reportHistory.length === 0 ? (
+          <p className="text-xs text-muted-foreground mt-1.5">
+            Belum ada file Excel (.xlsx) yang diekspor. Gunakan tombol Export
+            Excel (.xlsx) di atas setelah memilih rentang logbook.
+          </p>
+        ) : (
+          <ul className="mt-4 divide-y divide-border">
+            {data.reportHistory.map((rep) => (
+              <li
+                key={rep.id}
+                className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div>
+                  <p className="text-sm font-medium text-foreground">
+                    {rep.title}
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-0.5 tabular-nums">
+                    {rep.periodStart} s/d {rep.periodEnd} · {rep.entryCount}{" "}
+                    entri · <span className="font-mono">{rep.filename}</span>
+                  </p>
+                  {rep.errorMessage ? (
+                    <p className="text-xs text-destructive mt-1">
+                      {rep.errorMessage}
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <span
+                    className={cn(
+                      "rounded-[var(--radius-pill)] border px-2.5 py-0.5 text-[11px] font-medium",
+                      rep.status === "completed"
+                        ? "border-border bg-muted text-foreground"
+                        : "border-[var(--error-fg)]/30 bg-[var(--error-bg)] text-[var(--error-fg)]"
+                    )}
+                  >
+                    {rep.status === "completed" ? "Selesai" : "Gagal"}
+                  </span>
+
+                  <button
+                    type="button"
+                    disabled={exporting}
+                    onClick={() =>
+                      handleExportExcel(rep.periodStart, rep.periodEnd)
+                    }
+                    className="inline-flex min-h-[34px] items-center gap-1 rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    Unduh Ulang .xlsx
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  );
+}

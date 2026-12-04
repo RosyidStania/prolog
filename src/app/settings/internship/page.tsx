@@ -3,10 +3,14 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { saveCustomFieldsAction } from "@/actions/reports";
 import { AppShell } from "@/components/app-shell";
 import { GitHubIcon, GoogleIcon } from "@/components/provider-icons";
+import type { CustomFieldItem } from "@/db/schema";
 import { useUnlinkAccount } from "@/hooks/use-unlink-account";
+import { CUSTOM_FIELD_PRESETS } from "@/lib/reports/template";
 
 type LinkedAccountSummary = {
   id: string;
@@ -34,6 +38,7 @@ type InternshipProfile = {
   startDate: string;
   endDate: string;
   targetHoursPerWeek: number;
+  customFields?: CustomFieldItem[];
 };
 
 const TIMEZONE_OPTIONS = [
@@ -69,6 +74,9 @@ function SettingsContent() {
   const [targetHoursPerWeek, setTargetHoursPerWeek] = useState("40");
   const [timezone, setTimezone] = useState("Asia/Jakarta");
   const [savingProfile, setSavingProfile] = useState(false);
+
+  const [customFields, setCustomFields] = useState<CustomFieldItem[]>([]);
+  const [savingCustomFields, setSavingCustomFields] = useState(false);
 
   const [repos, setRepos] = useState<RepoItem[]>([]);
   const [hasPrivateScope, setHasPrivateScope] = useState(false);
@@ -116,6 +124,7 @@ function SettingsContent() {
               setTargetHoursPerWeek(
                 String(internData.internship.targetHoursPerWeek)
               );
+              setCustomFields(internData.internship.customFields ?? []);
             }
           }
         }
@@ -251,6 +260,54 @@ function SettingsContent() {
       toast.error("Tidak dapat terhubung ke server.");
     } finally {
       setSavingProfile(false);
+    }
+  }
+
+  function handleAddCustomField(preset?: { key: string; label: string }) {
+    if (customFields.length >= 10) {
+      toast.error("Maksimal 10 variabel header custom prodi.");
+      return;
+    }
+    if (preset && customFields.some((item) => item.key === preset.key)) {
+      toast.message(`Variabel "${preset.key}" sudah ada.`);
+      return;
+    }
+    const nextKey = preset?.key ?? `field_${customFields.length + 1}`;
+    const nextLabel = preset?.label ?? `Variabel ${customFields.length + 1}`;
+    setCustomFields((prev) => [
+      ...prev,
+      { key: nextKey, label: nextLabel, value: "" },
+    ]);
+  }
+
+  function handleUpdateCustomField(
+    index: number,
+    patch: Partial<CustomFieldItem>
+  ) {
+    setCustomFields((prev) =>
+      prev.map((item, idx) => (idx === index ? { ...item, ...patch } : item))
+    );
+  }
+
+  function handleRemoveCustomField(index: number) {
+    setCustomFields((prev) => prev.filter((_, idx) => idx !== index));
+  }
+
+  async function handleSaveCustomFields(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setSavingCustomFields(true);
+    try {
+      const res = await saveCustomFieldsAction({ customFields });
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      setCustomFields(res.data);
+      toast.success(
+        `Variabel header prodi tersimpan (${res.data.length} variabel).`
+      );
+    } finally {
+      setSavingCustomFields(false);
     }
   }
 
@@ -661,6 +718,154 @@ function SettingsContent() {
             className="inline-flex items-center justify-center rounded-[var(--radius-button)] bg-primary px-5 min-h-[44px] text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity disabled:opacity-50"
           >
             {savingProfile ? "Menyimpan..." : "Simpan Profil"}
+          </button>
+        </div>
+      </form>
+
+      {/* Variabel Header Custom Prodi (maks. 10) */}
+      <form
+        onSubmit={handleSaveCustomFields}
+        className="rounded-[var(--radius-card)] border border-border bg-card p-6 grid gap-4"
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h2 className="text-lg font-semibold text-foreground">
+              Variabel Header Custom Prodi
+            </h2>
+            <p className="text-sm text-muted-foreground mt-1 max-w-2xl leading-relaxed">
+              Tambahkan hingga 10 variabel identitas kampus (seperti NIM, Prodi,
+              Fakultas, Divisi) untuk ditampilkan pada blok header Excel dan
+              kolom kustom di{" "}
+              <Link href="/reports" className="underline text-foreground">
+                Logbook &amp; Export
+              </Link>
+              .
+            </p>
+          </div>
+          <span className="inline-flex shrink-0 items-center rounded-[var(--radius-pill)] border border-border bg-muted px-3 py-1 text-xs font-medium text-foreground tabular-nums">
+            {customFields.length}/10 variabel
+          </span>
+        </div>
+
+        {/* Preset Quick-Add Chips */}
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground">Tambah cepat:</span>
+          {CUSTOM_FIELD_PRESETS.map((preset) => (
+            <button
+              key={preset.key}
+              type="button"
+              disabled={customFields.length >= 10}
+              onClick={() => handleAddCustomField(preset)}
+              className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-pill)] border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 transition-colors cursor-pointer"
+            >
+              <Plus className="h-3 w-3" aria-hidden="true" />
+              {preset.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            disabled={customFields.length >= 10}
+            onClick={() => handleAddCustomField()}
+            className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-pill)] border border-border bg-secondary px-3 text-xs font-medium text-secondary-foreground hover:bg-muted disabled:opacity-50 transition-colors cursor-pointer"
+          >
+            <Plus className="h-3 w-3" aria-hidden="true" />
+            Variabel Kustom
+          </button>
+        </div>
+
+        {customFields.length === 0 ? (
+          <p className="rounded-[var(--radius-button)] border border-dashed border-border bg-background px-4 py-4 text-xs text-muted-foreground">
+            Belum ada variabel header prodi. Klik salah satu tombol Tambah cepat
+            di atas atau Variabel Kustom.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {customFields.map((field, index) => (
+              <div
+                key={`${index}-${field.key}`}
+                className="grid gap-3 rounded-[var(--radius-button)] border border-border bg-background p-3.5 sm:grid-cols-[1fr_1fr_1.4fr_auto] sm:items-end"
+              >
+                <div className="grid gap-1">
+                  <label
+                    htmlFor={`cf-key-${index}`}
+                    className="text-[11px] font-medium text-muted-foreground"
+                  >
+                    Key (a-z, 0-9, _)
+                  </label>
+                  <input
+                    id={`cf-key-${index}`}
+                    type="text"
+                    required
+                    pattern="[a-z0-9_]{2,32}"
+                    value={field.key}
+                    onChange={(e) =>
+                      handleUpdateCustomField(index, {
+                        key: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ""),
+                      })
+                    }
+                    className="min-h-[40px] rounded-[var(--radius-button)] border border-border bg-card px-3 font-mono text-xs text-foreground"
+                  />
+                </div>
+                <div className="grid gap-1">
+                  <label
+                    htmlFor={`cf-label-${index}`}
+                    className="text-[11px] font-medium text-muted-foreground"
+                  >
+                    Label Header
+                  </label>
+                  <input
+                    id={`cf-label-${index}`}
+                    type="text"
+                    required
+                    maxLength={64}
+                    value={field.label}
+                    onChange={(e) =>
+                      handleUpdateCustomField(index, { label: e.target.value })
+                    }
+                    className="min-h-[40px] rounded-[var(--radius-button)] border border-border bg-card px-3 text-sm text-foreground"
+                  />
+                </div>
+                <div className="grid gap-1">
+                  <label
+                    htmlFor={`cf-val-${index}`}
+                    className="text-[11px] font-medium text-muted-foreground"
+                  >
+                    Nilai
+                  </label>
+                  <input
+                    id={`cf-val-${index}`}
+                    type="text"
+                    maxLength={200}
+                    placeholder="Isi nilai header prodi"
+                    value={field.value}
+                    onChange={(e) =>
+                      handleUpdateCustomField(index, { value: e.target.value })
+                    }
+                    className="min-h-[40px] rounded-[var(--radius-button)] border border-border bg-card px-3 text-sm text-foreground"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleRemoveCustomField(index)}
+                  aria-label={`Hapus variabel ${field.label || field.key}`}
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-[var(--radius-button)] border border-border bg-card text-muted-foreground hover:text-destructive hover:bg-muted transition-colors cursor-pointer"
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div>
+          <button
+            type="submit"
+            disabled={savingCustomFields}
+            className="inline-flex items-center justify-center rounded-[var(--radius-button)] bg-primary px-5 min-h-[44px] text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity disabled:opacity-50"
+          >
+            {savingCustomFields
+              ? "Menyimpan..."
+              : "Simpan Variabel Header Prodi"}
           </button>
         </div>
       </form>

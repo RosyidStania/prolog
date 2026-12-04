@@ -135,9 +135,9 @@ flowchart LR
 - [x] Bangun `/summary/weekly` + `dismissNudgeAction`: header `'Ringkasan Minggu Ini'` (`tabular-nums`), grafik timeline 7 hari (**Recharts** + tabel HTML `sr-only`), panel **Sinyal Kepadatan** *amber* hangat (1 kalimat netral per pemicu, tanpa diagnosis medis), banner *nudge* istirahat (*calm motion* Arc UI, dapat ditutup tanpa penalti), dan CTA `'Buka Logbook & Export'` ke `/reports?start=...&end=...`
 
 ### Tahap 3C — Layar `/reports` (Logbook DataTable & Panel `Sesuaikan Format Prodi`)
-- [ ] Tambahkan manajemen **Variabel Header Custom Prodi** (`internships.custom_fields`, maks. 10 item: `nim`, `prodi`, `fakultas`, `divisi`, dll.) di `/settings/internship`
-- [ ] Bangun `/reports`: **Logbook DataTable** hanya untuk draf `accepted`, filter SQL (rentang tanggal, kategori, sumber, akun) + **keyword search & sorting pasca-dekripsi AES-256-GCM**
-- [ ] Bangun panel **`Sesuaikan Format Prodi`** (`saveExportTemplateAction` + validasi Zod whitelist 10 variabel sistem `{{tanggal}}`..`{{tautan_bukti}}` & `{{custom.<key>}}`, tanpa `eval`, pratinjau langsung pada DataTable, tombol `'Reset ke Default'`)
+- [x] Tambahkan manajemen **Variabel Header Custom Prodi** (`internships.custom_fields`, maks. 10 item: `nim`, `prodi`, `fakultas`, `divisi`, dll.) di `/settings/internship`
+- [x] Bangun `/reports`: **Logbook DataTable** hanya untuk draf `accepted`, filter SQL (rentang tanggal, kategori, sumber, akun) + **keyword search & sorting pasca-dekripsi AES-256-GCM**
+- [x] Bangun panel **`Sesuaikan Format Prodi`** (`saveExportTemplateAction` + validasi Zod whitelist 10 variabel sistem `{{tanggal}}`..`{{tautan_bukti}}` & `{{custom.<key>}}`, tanpa `eval`, pratinjau langsung pada DataTable, tombol `'Reset ke Default'`)
 
 **Gate selesai S3:** Unit test `DensitySignal` & whitelist template lulus, 0 gamifikasi/diagnosis medis, DataTable search pasca-dekripsi berjalan mulus, CI hijau, tag `s3-done`.
 
