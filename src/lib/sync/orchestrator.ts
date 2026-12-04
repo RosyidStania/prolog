@@ -27,6 +27,7 @@ import {
   getValidGoogleAccessToken,
   GoogleRelinkRequiredError,
 } from "@/lib/oauth/google";
+import { recomputeDensitySignalsForUser } from "@/lib/wellbeing/service";
 import {
   materializeDraftsForUser,
   removeCancelledActivities,
@@ -546,6 +547,14 @@ export async function processLockedSyncTarget(
       db,
       userId: target.userId,
     });
+
+    if (materialization.affectedWorkDates.length > 0) {
+      await recomputeDensitySignalsForUser({
+        db,
+        userId: target.userId,
+        workDates: materialization.affectedWorkDates,
+      });
+    }
 
     await db
       .update(syncStates)

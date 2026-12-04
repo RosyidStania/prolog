@@ -20,6 +20,7 @@ import {
 import { rematerializePendingDraftsForUser } from "@/lib/sync/draft-materializer";
 import { formatLocalWorkDate } from "@/lib/sync/duration-estimator";
 import { getUserSyncStatusPayload, type SyncStatusPayload } from "@/lib/sync/status";
+import { recomputeDensitySignalsForUser } from "@/lib/wellbeing/service";
 import type { DraftEntryDTO, LinkedAccountStatus } from "@/types/contracts";
 
 type DbInstance = ReturnType<typeof getDb>;
@@ -363,7 +364,23 @@ export async function updateDraftForUser(
     )
     .returning();
 
-  return updated ? mapDraftRowToDTO(updated) : null;
+  if (!updated) return null;
+
+  if (input.durationMinutes !== undefined) {
+    await recomputeDensitySignalsForUser({
+      db,
+      userId,
+      workDates: [updated.workDate],
+    });
+    const [refreshed] = await db
+      .select()
+      .from(draftEntries)
+      .where(and(eq(draftEntries.id, updated.id), eq(draftEntries.userId, userId)))
+      .limit(1);
+    return refreshed ? mapDraftRowToDTO(refreshed) : mapDraftRowToDTO(updated);
+  }
+
+  return mapDraftRowToDTO(updated);
 }
 
 export async function setDraftStatusForUser(
@@ -385,7 +402,21 @@ export async function setDraftStatusForUser(
     .where(and(eq(draftEntries.id, draftId), eq(draftEntries.userId, userId)))
     .returning();
 
-  return updated ? mapDraftRowToDTO(updated) : null;
+  if (!updated) return null;
+
+  await recomputeDensitySignalsForUser({
+    db,
+    userId,
+    workDates: [updated.workDate],
+  });
+
+  const [refreshed] = await db
+    .select()
+    .from(draftEntries)
+    .where(and(eq(draftEntries.id, updated.id), eq(draftEntries.userId, userId)))
+    .limit(1);
+
+  return refreshed ? mapDraftRowToDTO(refreshed) : mapDraftRowToDTO(updated);
 }
 
 export async function createManualActivityForUser(
@@ -452,11 +483,23 @@ export async function createManualActivityForUser(
     return insertedDraft;
   });
 
+  await recomputeDensitySignalsForUser({
+    db,
+    userId,
+    workDates: [workDate],
+  });
+
+  const [refreshedDraft] = await db
+    .select()
+    .from(draftEntries)
+    .where(and(eq(draftEntries.id, createdDraft.id), eq(draftEntries.userId, userId)))
+    .limit(1);
+
   const startHm = formatTimeHm(startedAt, timezone);
   const endHm = formatTimeHm(endedAt, timezone);
 
   return {
-    ...mapDraftRowToDTO(createdDraft),
+    ...mapDraftRowToDTO(refreshedDraft ?? createdDraft),
     startedAtIso: startedAt.toISOString(),
     endedAtIso: endedAt.toISOString(),
     timeRangeLabel: startHm === endHm ? startHm : `${startHm}–${endHm}`,
@@ -480,11 +523,19 @@ export async function toggleDraftGroupingModeForUser(
     })
     .where(eq(users.id, userId));
 
-  await rematerializePendingDraftsForUser({
+  const res = await rematerializePendingDraftsForUser({
     db,
     userId,
     groupingMode: mode,
   });
+
+  if (res.affectedWorkDates.length > 0) {
+    await recomputeDensitySignalsForUser({
+      db,
+      userId,
+      workDates: res.affectedWorkDates,
+    });
+  }
 
   return { mode };
 }

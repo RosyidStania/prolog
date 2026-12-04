@@ -123,13 +123,13 @@ flowchart LR
 **Tujuan:** Evaluasi kepadatan kerja *rule-based* murni TypeScript (SDG 3), Ringkasan Mingguan aksesibel, serta Logbook DataTable & kustomisasi format prodi (Level 1).
 
 ### Tahap 3A — Engine `DensitySignal` & Pemetaan Flag Kartu (Opsi 5a)
-- [ ] Buat fungsi murni `src/lib/wellbeing/density-signal.ts` (tanpa ML/LLM) untuk **5 aturan deterministik** sesuai `users.timezone`:
+- [x] Buat fungsi murni `src/lib/wellbeing/density-signal.ts` (tanpa ML/LLM) untuk **5 aturan deterministik** sesuai `users.timezone`:
   1. `daily_duration_exceeded` (`> min(480, round((target_hours_per_week / 5) * 60))` menit)
   2. `back_to_back_meetings` (`≥ 2` rapat berjeda `< 5` mnt berakumulasi `≥ 120` mnt, atau `≥ 3` rapat beruntun)
   3. `short_break_gaps` (`0 < gap < 15` menit antar-aktivitas berjadwal)
   4. `after_hours_activity` (`22:00`–`04:59` waktu lokal)
   5. `weekend_activity` (Sabtu/Minggu waktu lokal)
-- [ ] Hitung `score = min(3, triggered_rules.length)`, upsert `wellbeing_signals`, dan perbarui `draft_entries.has_density_flag` + `density_flag_reasons` (**Opsi 5a**) + unit test boundary case (`21:59` vs `22:00`, `14` vs `15` mnt, akhir pekan)
+- [x] Hitung `score = min(3, triggered_rules.length)`, upsert `wellbeing_signals`, dan perbarui `draft_entries.has_density_flag` + `density_flag_reasons` (**Opsi 5a**) + unit test boundary case (`21:59` vs `22:00`, `14` vs `15` mnt, akhir pekan)
 
 ### Tahap 3B — Layar `/summary/weekly` & Nudge Tanpa Penalti
 - [ ] Bangun `/summary/weekly` + `dismissNudgeAction`: header `'Ringkasan Minggu Ini'` (`tabular-nums`), grafik timeline 7 hari (**Recharts** + tabel HTML `sr-only`), panel **Sinyal Kepadatan** *amber* hangat (1 kalimat netral per pemicu, tanpa diagnosis medis), banner *nudge* istirahat (*calm motion* Arc UI, dapat ditutup tanpa penalti), dan CTA `'Buka Logbook & Export'` ke `/reports?start=...&end=...`
