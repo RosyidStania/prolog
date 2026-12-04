@@ -14,7 +14,8 @@
     "db:push": "drizzle-kit push",
     "db:seed": "tsx src/db/seed.ts",
     "db:studio": "drizzle-kit studio",
-    "audit:a11y": "tsx scripts/a11y-audit.ts"
+    "audit:a11y": "tsx scripts/a11y-audit.ts",
+    "deploy:check": "tsx scripts/verify-deploy.ts"
   },
   "dependencies": {
     "@material/material-color-utilities": "^0.4.0",

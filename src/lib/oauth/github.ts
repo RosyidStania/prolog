@@ -73,11 +73,16 @@ function resolveClientConfig(opts?: {
     process.env.GITHUB_CLIENT_SECRET ??
     ""
   ).trim();
-  const redirectUri = (
-    opts?.redirectUri ??
-    process.env.GITHUB_REDIRECT_URI ??
-    `${process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"}/api/oauth/github/callback`
-  ).trim();
+  const appUrl =
+    process.env.NEXT_PUBLIC_APP_URL?.trim() || "http://localhost:3000";
+  const defaultRedirect = new URL(
+    "/api/oauth/github/callback",
+    appUrl
+  ).toString();
+  const redirectUri =
+    opts?.redirectUri?.trim() ||
+    process.env.GITHUB_REDIRECT_URI?.trim() ||
+    defaultRedirect;
 
   if (!clientId) {
     throw new GitHubOAuthConfigError("GITHUB_CLIENT_ID belum dikonfigurasi.");

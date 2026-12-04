@@ -20,7 +20,14 @@ function buildPool(connectionString: string): Pool {
   warnIfSupabaseDirectIpv6Host(parsed);
 
   const { isSupabaseDirectIpv6Host, ...credentials } = parsed;
-  const pool = new Pool(credentials);
+  const isServerlessPooled =
+    process.env.VERCEL === "1" || credentials.port === 6543;
+  const pool = new Pool({
+    ...credentials,
+    max: isServerlessPooled ? 5 : 10,
+    idleTimeoutMillis: 20_000,
+    connectionTimeoutMillis: 10_000,
+  });
 
   if (isSupabaseDirectIpv6Host) {
     pool.on("error", (err: NodeJS.ErrnoException) => {

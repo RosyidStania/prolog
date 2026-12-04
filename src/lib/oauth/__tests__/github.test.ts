@@ -344,4 +344,25 @@ describe("GitHub OAuth helpers, encryption & refresh (TC-S1-04..TC-S1-06)", () =
       expect(stillConnected.status).toBe("connected");
     });
   });
+
+  it("falls back cleanly to NEXT_PUBLIC_APP_URL when GITHUB_REDIRECT_URI is empty", async () => {
+    const prevAppUrl = process.env.NEXT_PUBLIC_APP_URL;
+    const prevRedirect = process.env.GITHUB_REDIRECT_URI;
+    try {
+      process.env.NEXT_PUBLIC_APP_URL = "https://prolog.example.com/";
+      process.env.GITHUB_REDIRECT_URI = "   ";
+      const { buildGitHubAuthorizeUrl } = await import("../github");
+      const authUrl = new URL(
+        buildGitHubAuthorizeUrl({ state: "st_123", clientId: "gh-cid" })
+      );
+      expect(authUrl.searchParams.get("redirect_uri")).toBe(
+        "https://prolog.example.com/api/oauth/github/callback"
+      );
+    } finally {
+      if (prevAppUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
+      else process.env.NEXT_PUBLIC_APP_URL = prevAppUrl;
+      if (prevRedirect === undefined) delete process.env.GITHUB_REDIRECT_URI;
+      else process.env.GITHUB_REDIRECT_URI = prevRedirect;
+    }
+  });
 });

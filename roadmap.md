@@ -156,10 +156,10 @@ flowchart LR
 - [x] Polish UI Light/Dark, jalankan audit **axe DevTools** (`@axe-core/playwright` WCAG 2.0/2.1/2.2 AA via `npm run audit:a11y` pada Chromium) pada seluruh 5 layar (mobile `< 768px` & desktop `≥ 768px`) → pastikan **0 critical/serious violations**, **0 horizontal overflow**, dan kontras `≥ 4.5:1` (`src/lib/__tests__/a11y-contrast.test.ts`)
 
 ### Tahap 4C — Deploy Produksi Vercel (Hobby) + Supabase (Free) (`Both`)
-- [ ] Konfigurasi Environment Variables produksi di Vercel (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `DATABASE_URL` Supavisor `:6543`, `DIRECT_DATABASE_URL`, `TOKEN_ENCRYPTION_KEY`, `GITHUB_CLIENT_*`, `GOOGLE_CLIENT_*`, `CRON_SECRET`, `NEXT_PUBLIC_APP_URL`)
+- [ ] Konfigurasi Environment Variables produksi di Vercel (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `DATABASE_URL` Supavisor `:6543`, `DIRECT_DATABASE_URL`, `TOKEN_ENCRYPTION_KEY`, `GITHUB_CLIENT_*`, `GOOGLE_CLIENT_*`, `CRON_SECRET`, `NEXT_PUBLIC_APP_URL`) — *panduan & preflight siap di `docs/DEPLOY.md` & `npm run deploy:check`*
 - [ ] Daftarkan production OAuth `redirect_uri` di GitHub OAuth App & Google Cloud Console (pastikan akun demo juri masuk *Test Users* Google)
-- [ ] Aktifkan jadwal `pg_cron` + `pg_net` untuk `POST /api/cron/sync` dan buat `.github/workflows/keep-alive.yml` (ping `GET /api/health` setiap 3 hari untuk mitigasi *7-day inactivity pause*)
-- [ ] Uji end-to-end alur demo 90 detik di domain produksi HTTPS Vercel tanpa error di Function Logs
+- [ ] Aktifkan jadwal `pg_cron` + `pg_net` untuk `POST /api/cron/sync` (`supabase/setup_pg_cron.sql` sudah dibuat; tinggal jalankan di Supabase SQL Editor) & verifikasi `.github/workflows/keep-alive.yml` (sudah dibuat untuk ping `GET /api/health` setiap 3 hari)
+- [ ] Uji end-to-end alur demo 90 detik di domain produksi HTTPS Vercel tanpa error di Function Logs (`npm run deploy:check -- --url https://<domain>`)
 
 **Gate selesai S4:** Demo 90 detik lulus di HTTPS produksi, export `.xlsx` rapi di Excel/LibreOffice, 0 pelanggaran a11y kritis/serius, tag `s4-done` & `v1.0.0`.
 

@@ -1,0 +1,44 @@
+name: Keep-Alive Health Ping
+
+on:
+  schedule:
+    # Runs every 3 days at 03:00 UTC to prevent Supabase Free Tier 7-day inactivity pause.
+    - cron: "0 3 */3 * *"
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: "Optional override for production base URL (e.g. https://prolog.vercel.app)"
+        required: false
+        type: string
+
+jobs:
+  ping-health:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check production health endpoint
+        env:
+          INPUT_URL: ${{ inputs.target_url }}
+          VAR_URL: ${{ vars.PRODUCTION_URL }}
+          VAR_APP_URL: ${{ vars.NEXT_PUBLIC_APP_URL }}
+          SECRET_URL: ${{ secrets.PRODUCTION_URL }}
+        run: |
+          TARGET_URL="${INPUT_URL:-${VAR_URL:-${VAR_APP_URL:-${SECRET_URL:-}}}}"
+          TARGET_URL="${TARGET_URL%/}"
+
+          if [ -z "$TARGET_URL" ]; then
+            echo "::notice::PRODUCTION_URL is not configured yet. Add repository variable PRODUCTION_URL (e.g. https://your-app.vercel.app) under Settings -> Secrets and variables -> Actions -> Variables."
+            exit 0
+          fi
+
+          HEALTH_URL="${TARGET_URL}/api/health"
+          echo "Pinging ${HEALTH_URL}..."
+          RESPONSE="$(curl -fsS --max-time 20 "$HEALTH_URL")"
+          echo "$RESPONSE" | node -e '
+            const fs = require("node:fs");
+            const payload = JSON.parse(fs.readFileSync(0, "utf8"));
+            if (payload.ok !== true || payload.database !== "connected") {
+              console.error("Unexpected health response:", payload);
+              process.exit(1);
+            }
+            console.log("Health check passed:", payload.service, payload.database, payload.timestamp);
+          '
