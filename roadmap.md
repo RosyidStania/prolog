@@ -104,15 +104,15 @@ flowchart LR
   *(Catatan: `src/lib/connectors/drive.ts` sudah tersedia sebagai fondasi; integrasi penuh diaktifkan di item Stretch #30.)*
 
 ### Tahap 2B — Scheduler `pg_cron` Batching, Estimasi Durasi (Opsi 3b) & Upsert
-- [ ] Buat `src/lib/sync/duration-estimator.ts` (**Opsi 3b**): klaster sesi GitHub (repo & `work_date` sama, jeda `≤ 30` mnt → `min(120, span + 15)` mnt; item tunggal `15` mnt; `is_duration_estimated = true`), Calendar memakai durasi aktual (`is_duration_estimated = false`)
-- [ ] Buat `src/lib/sync/draft-materializer.ts`: mode **Agregasi (default)** per repo & `work_date` pada draf `pending` (tidak pernah memutasi draf `accepted`/`dismissed`) vs mode **Detail 1:1** (`users.draft_grouping_mode`)
-- [ ] Buat `src/lib/sync/orchestrator.ts` & `POST /api/cron/sync` (`Authorization: Bearer <CRON_SECRET>`, batch maks. **5 akun** `ORDER BY last_synced_at ASC NULLS FIRST LIMIT 5`, atomic lock `sync_states.locked_until` 60 mnt, retry eksponensial maks. 3×, overlap 5 mnt, idempotent upsert `unique(user_id, source, external_id)`)
-- [ ] Buat `POST /api/sync` (cek atomik `users.last_manual_sync_at` → `429` jika `< 60` detik, eksekusi non-blocking via Next.js `after()`) & `GET /api/sync/status` (lightweight polling)
+- [x] Buat `src/lib/sync/duration-estimator.ts` (**Opsi 3b**): klaster sesi GitHub (repo & `work_date` sama, jeda `≤ 30` mnt → `min(120, span + 15)` mnt; item tunggal `15` mnt; `is_duration_estimated = true`), Calendar memakai durasi aktual (`is_duration_estimated = false`)
+- [x] Buat `src/lib/sync/draft-materializer.ts`: mode **Agregasi (default)** per repo & `work_date` pada draf `pending` (tidak pernah memutasi draf `accepted`/`dismissed`) vs mode **Detail 1:1** (`users.draft_grouping_mode`)
+- [x] Buat `src/lib/sync/orchestrator.ts` & `POST /api/cron/sync` (`Authorization: Bearer <CRON_SECRET>`, batch maks. **5 akun** `ORDER BY last_synced_at ASC NULLS FIRST LIMIT 5`, atomic lock `sync_states.locked_until` 60 mnt, retry eksponensial maks. 3×, overlap 5 mnt, idempotent upsert `unique(user_id, source, external_id)`)
+- [x] Buat `POST /api/sync` (cek atomik `users.last_manual_sync_at` → `429` jika `< 60` detik, eksekusi non-blocking via Next.js `after()`) & `GET /api/sync/status` (lightweight polling)
 
 ### Tahap 2C — Layar `/drafts/today`, Input Manual Cepat & Pintasan Keyboard
-- [ ] Buat Server Actions (`src/actions/drafts.ts`): `acceptDraftAction`, `updateDraftAction` (`impact_note` + opsional koreksi durasi → re-run `DensitySignal`), `dismissDraftAction`, `restoreDraftAction`, `createManualActivityAction`, `toggleDraftGroupingModeAction`
-- [ ] Bangun `/drafts/today`: 4 grup (`Coding`, `Rapat`, `Dokumen`, `Manual`), toggle `Ringkas / Agregasi` vs `Detail 1:1`, cooldown client 60 detik pada `'Sync sekarang'`, kartu status `auto`/`manual`/`flag` amber (**Opsi 5a**)/`error`, 1 momen *tactile spring* (`motion`) saat Terima (`prefers-reduced-motion` aware), *optimistic UI* + *toast undo* 5 dtk (`sonner`) + rollback saat Buang, dan empty state persis **`'Tidak ada aktivitas tercatat. Tidak apa-apa.'`**
-- [ ] Bangun dialog/sheet `+ Aktivitas` (Base UI, radius `14–16px`, maks. 3 field: `judul`, `durasi`, `dampak/hasil`, `source=manual`) + pintasan keyboard `↑`/`↓`, `A`, `E`, `X`, `Esc` (otomatis nonaktif saat fokus di `<input>`/`<textarea>`/`<select>`)
+- [x] Buat Server Actions (`src/actions/drafts.ts`): `acceptDraftAction`, `updateDraftAction` (`impact_note` + opsional koreksi durasi → re-run `DensitySignal`), `dismissDraftAction`, `restoreDraftAction`, `createManualActivityAction`, `toggleDraftGroupingModeAction`
+- [x] Bangun `/drafts/today`: 4 grup (`Coding`, `Rapat`, `Dokumen`, `Manual`), toggle `Ringkas / Agregasi` vs `Detail 1:1`, cooldown client 60 detik pada `'Sync sekarang'`, kartu status `auto`/`manual`/`flag` amber (**Opsi 5a**)/`error`, 1 momen *tactile spring* (`motion`) saat Terima (`prefers-reduced-motion` aware), *optimistic UI* + *toast undo* 5 dtk (`sonner`) + rollback saat Buang, dan empty state persis **`'Tidak ada aktivitas tercatat. Tidak apa-apa.'`**
+- [x] Bangun dialog/sheet `+ Aktivitas` (Base UI, radius `14–16px`, maks. 3 field: `judul`, `durasi`, `dampak/hasil`, `source=manual`) + pintasan keyboard `↑`/`↓`, `A`, `E`, `X`, `Esc` (otomatis nonaktif saat fokus di `<input>`/`<textarea>`/`<select>`)
 
 **Gate selesai S2:** Sync terjadwal & manual idempoten, estimasi durasi & agregasi teruji Vitest, review `/drafts/today` lancar ≤ 5 menit, CI hijau, tag `s2-done`.
 

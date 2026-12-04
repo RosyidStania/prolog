@@ -1,0 +1,287 @@
+import { randomUUID } from "node:crypto";
+import path from "node:path";
+import { eq } from "drizzle-orm";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest";
+import {
+  activities,
+  createDb,
+  draftEntries,
+  linkedAccounts,
+  users,
+} from "@/db";
+import { resolveDbUrl } from "@/db/connection";
+import {
+  decryptNullableText,
+  decryptSensitiveText,
+  encryptSensitiveText,
+  encryptToken,
+  isEncryptedPayload,
+} from "@/lib/crypto";
+import { materializeDraftsForUser } from "@/lib/sync/draft-materializer";
+import {
+  acceptDraftForUser,
+  createManualActivityForUser,
+  createManualActivitySchema,
+  getDraftsDayDataForUser,
+  setDraftStatusForUser,
+  toggleDraftGroupingModeForUser,
+  updateDraftForUser,
+  updateDraftSchema,
+} from "../service";
+
+const testDbUrl = resolveDbUrl(
+  process.env.TEST_DATABASE_URL,
+  process.env.DATABASE_URL
+);
+
+describe("Sprint 2C: Drafts Service, Manual Activity, Undo & Mode Toggle (TC-S2-10..TC-S2-14)", () => {
+  if (!testDbUrl) {
+    if (process.env.CI === "true") {
+      throw new Error("TEST_DATABASE_URL or DATABASE_URL must be set in CI");
+    }
+    it.skip("requires TEST_DATABASE_URL or DATABASE_URL", () => {});
+    return;
+  }
+
+  const { db, pool } = createDb(testDbUrl);
+  const createdUserIds: string[] = [];
+  const prevKey = process.env.TOKEN_ENCRYPTION_KEY;
+
+  beforeAll(async () => {
+    process.env.TOKEN_ENCRYPTION_KEY = "a".repeat(64);
+    await migrate(db, { migrationsFolder: path.resolve(process.cwd(), "drizzle") });
+  });
+
+  beforeEach(() => {
+    process.env.TOKEN_ENCRYPTION_KEY = "a".repeat(64);
+  });
+
+  afterEach(async () => {
+    for (const id of createdUserIds.splice(0)) {
+      await db.delete(users).where(eq(users.id, id));
+    }
+  });
+
+  afterAll(async () => {
+    if (prevKey === undefined) delete process.env.TOKEN_ENCRYPTION_KEY;
+    else process.env.TOKEN_ENCRYPTION_KEY = prevKey;
+    await pool.end();
+  });
+
+  async function createStudent() {
+    const [user] = await db
+      .insert(users)
+      .values({
+        name: "Mahasiswa 2C",
+        email: `s2c-${randomUUID().slice(0, 8)}@campus.ac.id`,
+        timezone: "Asia/Jakarta",
+      })
+      .returning();
+    createdUserIds.push(user.id);
+    return user;
+  }
+
+  it("TC-S2-14: validates manual activity (max 3 fields), encrypts columns, and isolates across users", async () => {
+    expect(
+      createManualActivitySchema.safeParse({
+        title: "ab",
+        durationMinutes: 30,
+      }).success
+    ).toBe(false);
+    expect(
+      createManualActivitySchema.safeParse({
+        title: "Valid title",
+        durationMinutes: 0,
+      }).success
+    ).toBe(false);
+    expect(
+      createManualActivitySchema.safeParse({
+        title: "Valid title",
+        durationMinutes: 721,
+      }).success
+    ).toBe(false);
+
+    const userA = await createStudent();
+    const userB = await createStudent();
+
+    const created = await createManualActivityForUser(
+      userA.id,
+      {
+        title: "Diskusi arsitektur API dengan mentor industri",
+        durationMinutes: 45,
+        impactNote: "Menentukan kontrak endpoint /api/sync",
+        workDate: "2026-12-04",
+      },
+      db
+    );
+
+    expect(created.source).toBe("manual");
+    expect(created.category).toBe("manual");
+    expect(created.status).toBe("pending");
+    expect(created.durationMinutes).toBe(45);
+    expect(created.isDurationEstimated).toBe(false);
+
+    const [rawDraft] = await db
+      .select()
+      .from(draftEntries)
+      .where(eq(draftEntries.id, created.id));
+    expect(isEncryptedPayload(rawDraft.title)).toBe(true);
+    expect(isEncryptedPayload(rawDraft.summary)).toBe(true);
+    expect(isEncryptedPayload(rawDraft.impactNote)).toBe(true);
+    expect(decryptSensitiveText(rawDraft.title)).toBe(
+      "Diskusi arsitektur API dengan mentor industri"
+    );
+    expect(decryptNullableText(rawDraft.impactNote)).toBe(
+      "Menentukan kontrak endpoint /api/sync"
+    );
+
+    const [rawAct] = await db
+      .select()
+      .from(activities)
+      .where(eq(activities.draftEntryId, created.id));
+    expect(rawAct.source).toBe("manual");
+    expect(rawAct.rawMetadata).toEqual({ created_via: "quick_modal" });
+
+    // Cross-account isolation check
+    const crossAccept = await acceptDraftForUser(userB.id, created.id, db);
+    expect(crossAccept).toBeNull();
+    const crossUpdate = await updateDraftForUser(
+      userB.id,
+      { draftId: created.id, impactNote: "Hacked" },
+      db
+    );
+    expect(crossUpdate).toBeNull();
+  });
+
+  it("TC-S2-11 & TC-S2-12: updates impact_note/duration, dismisses & restores draft, and surfaces needs_relink", async () => {
+    expect(
+      updateDraftSchema.safeParse({
+        draftId: randomUUID(),
+        impactNote: "x".repeat(501),
+      }).success
+    ).toBe(false);
+
+    const user = await createStudent();
+
+    await db.insert(linkedAccounts).values({
+      userId: user.id,
+      provider: "github",
+      providerUserId: "gh-relink-2c",
+      accountLabel: "@relinkme",
+      accessToken: encryptToken("gho_revoked"),
+      status: "needs_relink",
+    });
+
+    const created = await createManualActivityForUser(
+      user.id,
+      {
+        title: "Perbaikan query index",
+        durationMinutes: 30,
+        workDate: "2026-12-04",
+      },
+      db
+    );
+
+    // Inline edit impactNote + optional duration correction
+    const updated = await updateDraftForUser(
+      user.id,
+      {
+        draftId: created.id,
+        impactNote: "Query sync 3x lebih cepat setelah indeks komposit",
+        durationMinutes: 50,
+      },
+      db
+    );
+    expect(updated?.impactNote).toBe(
+      "Query sync 3x lebih cepat setelah indeks komposit"
+    );
+    expect(updated?.durationMinutes).toBe(50);
+
+    // Dismiss & restore (5s Undo flow)
+    const dismissed = await setDraftStatusForUser(
+      user.id,
+      created.id,
+      "dismissed",
+      db
+    );
+    expect(dismissed?.status).toBe("dismissed");
+
+    const restored = await setDraftStatusForUser(
+      user.id,
+      created.id,
+      "pending",
+      db
+    );
+    expect(restored?.status).toBe("pending");
+
+    // Accept final
+    const accepted = await acceptDraftForUser(user.id, created.id, db);
+    expect(accepted?.status).toBe("accepted");
+
+    const dayData = await getDraftsDayDataForUser({
+      userId: user.id,
+      workDate: "2026-12-04",
+      db,
+    });
+    expect(dayData.relinkAccounts).toHaveLength(1);
+    expect(dayData.relinkAccounts[0].status).toBe("needs_relink");
+    expect(dayData.drafts).toHaveLength(1);
+    expect(dayData.drafts[0].status).toBe("accepted");
+  });
+
+  it("TC-S2-10: toggles between aggregated and individual modes for pending drafts", async () => {
+    const user = await createStudent();
+
+    await db.insert(activities).values([
+      {
+        userId: user.id,
+        source: "github",
+        externalId: "commit:acme/web:a",
+        category: "coding",
+        title: encryptSensitiveText("feat: card ui"),
+        startedAt: new Date("2026-12-04T09:00:00+07:00"),
+        rawMetadata: { kind: "commit", repo: "acme/web", unit_key: "acme/web" },
+      },
+      {
+        userId: user.id,
+        source: "github",
+        externalId: "commit:acme/web:b",
+        category: "coding",
+        title: encryptSensitiveText("test: keyboard guard"),
+        startedAt: new Date("2026-12-04T09:15:00+07:00"),
+        rawMetadata: { kind: "commit", repo: "acme/web", unit_key: "acme/web" },
+      },
+    ]);
+
+    await materializeDraftsForUser({ db, userId: user.id });
+
+    const aggregatedView = await getDraftsDayDataForUser({
+      userId: user.id,
+      workDate: "2026-12-04",
+      db,
+    });
+    expect(aggregatedView.groupingMode).toBe("aggregated");
+    expect(aggregatedView.drafts).toHaveLength(1);
+    expect(aggregatedView.drafts[0].sourceItemCount).toBe(2);
+
+    await toggleDraftGroupingModeForUser(user.id, "individual", db);
+
+    const individualView = await getDraftsDayDataForUser({
+      userId: user.id,
+      workDate: "2026-12-04",
+      db,
+    });
+    expect(individualView.groupingMode).toBe("individual");
+    expect(individualView.drafts).toHaveLength(2);
+    expect(individualView.drafts[0].sourceItemCount).toBe(1);
+  });
+});
