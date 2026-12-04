@@ -4,10 +4,7 @@
 -- Idempotent: safe to run via Supabase SQL Editor or `supabase db push`.
 -- ============================================================================
 
--- 1. Ensure password_hash is nullable for Supabase Auth (Opsi A) users
-ALTER TABLE public.users ALTER COLUMN password_hash DROP NOT NULL;
-
--- 2. Enable RLS on all 8 domain tables (defense in depth)
+-- 1. Enable RLS on all 8 domain tables (defense in depth)
 ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.internships ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.linked_accounts ENABLE ROW LEVEL SECURITY;

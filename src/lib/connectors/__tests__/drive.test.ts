@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { getDb, syncStates, users } from "@/db";
-import { hashPassword } from "@/lib/auth";
+import { getDb, linkedAccounts, syncStates, users } from "@/db";
+import { encryptToken } from "@/lib/crypto";
 import {
   fetchDriveActivities,
   saveDriveSyncCursor,
@@ -114,26 +114,54 @@ describe("Google Drive Metadata Connector (TC-S2-05)", () => {
     });
 
     // Persist newStartPageToken to PostgreSQL sync_states.cursor_token
-    const db = getDb();
-    const [user] = await db
-      .insert(users)
-      .values({
-        name: "Mahasiswa Drive",
-        email: `drive-${randomUUID().slice(0, 8)}@campus.ac.id`,
-        passwordHash: await hashPassword("password123"),
-      })
-      .returning();
-    createdUserIds.push(user.id);
+    const prevKey = process.env.TOKEN_ENCRYPTION_KEY;
+    if (
+      !process.env.TOKEN_ENCRYPTION_KEY ||
+      !/^[0-9a-fA-F]{64}$/.test(process.env.TOKEN_ENCRYPTION_KEY)
+    ) {
+      process.env.TOKEN_ENCRYPTION_KEY = "a".repeat(64);
+    }
 
-    await saveDriveSyncCursor(user.id, result.nextCursor!, db);
+    try {
+      const db = getDb();
+      const [user] = await db
+        .insert(users)
+        .values({
+          name: "Mahasiswa Drive",
+          email: `drive-${randomUUID().slice(0, 8)}@campus.ac.id`,
+        })
+        .returning();
+      createdUserIds.push(user.id);
 
-    const [stateRow] = await db
-      .select()
-      .from(syncStates)
-      .where(
-        and(eq(syncStates.userId, user.id), eq(syncStates.source, "drive"))
-      );
-    expect(stateRow.cursorToken).toBe("drive-cursor-999");
+      const [account] = await db
+        .insert(linkedAccounts)
+        .values({
+          userId: user.id,
+          provider: "google",
+          providerUserId: `g-${randomUUID().slice(0, 8)}`,
+          accountLabel: "drive@campus.ac.id",
+          accessToken: encryptToken("ya29.drive-fixture-token"),
+          scopes: ["openid", "email"],
+          status: "connected",
+        })
+        .returning();
+
+      await saveDriveSyncCursor(user.id, result.nextCursor!, db, account.id);
+
+      const [stateRow] = await db
+        .select()
+        .from(syncStates)
+        .where(
+          and(
+            eq(syncStates.linkedAccountId, account.id),
+            eq(syncStates.source, "drive")
+          )
+        );
+      expect(stateRow.cursorToken).toBe("drive-cursor-999");
+    } finally {
+      if (prevKey === undefined) delete process.env.TOKEN_ENCRYPTION_KEY;
+      else process.env.TOKEN_ENCRYPTION_KEY = prevKey;
+    }
   });
 
   it("initializes startPageToken when no prior cursorToken is provided", async () => {

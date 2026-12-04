@@ -18,9 +18,12 @@ export async function GET(request: NextRequest) {
     .select({
       id: linkedAccounts.id,
       provider: linkedAccounts.provider,
-      providerUsername: linkedAccounts.providerUsername,
+      providerUserId: linkedAccounts.providerUserId,
+      accountLabel: linkedAccounts.accountLabel,
       status: linkedAccounts.status,
       scopes: linkedAccounts.scopes,
+      allowlistedRepos: linkedAccounts.allowlistedRepos,
+      sourceConfig: linkedAccounts.sourceConfig,
       updatedAt: linkedAccounts.updatedAt,
     })
     .from(linkedAccounts)

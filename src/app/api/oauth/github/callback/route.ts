@@ -107,8 +107,8 @@ export async function GET(request: NextRequest) {
 
     await upsertGitHubLinkedAccount({
       userId: user.id,
-      providerAccountId: ghUser.id,
-      providerUsername: ghUser.login,
+      providerUserId: ghUser.id,
+      accountLabel: `@${ghUser.login}`,
       accessToken: tokenData.accessToken,
       refreshToken: tokenData.refreshToken,
       expiresAt: tokenData.expiresAt,

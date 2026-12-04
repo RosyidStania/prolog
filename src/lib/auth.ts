@@ -32,7 +32,7 @@ export type SafeUser = {
   name: string;
   email: string;
   timezone: string;
-  onboardingCompletedAt: Date | null;
+  draftGroupingMode: "aggregated" | "individual";
 };
 
 export class UnauthorizedError extends Error {
@@ -114,7 +114,7 @@ export async function getSessionUser(
       name: users.name,
       email: users.email,
       timezone: users.timezone,
-      onboardingCompletedAt: users.onboardingCompletedAt,
+      draftGroupingMode: users.draftGroupingMode,
     })
     .from(users)
     .where(eq(users.id, session.userId))

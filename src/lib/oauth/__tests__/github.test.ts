@@ -85,11 +85,16 @@ describe("GitHub OAuth helpers, encryption & refresh (TC-S1-04..TC-S1-06)", () =
     const createdUserIds: string[] = [];
 
     beforeAll(async () => {
-      if (!process.env.TOKEN_ENCRYPTION_KEY || !/^[0-9a-fA-F]{64}$/.test(process.env.TOKEN_ENCRYPTION_KEY)) {
+      if (
+        !process.env.TOKEN_ENCRYPTION_KEY ||
+        !/^[0-9a-fA-F]{64}$/.test(process.env.TOKEN_ENCRYPTION_KEY)
+      ) {
         process.env.TOKEN_ENCRYPTION_KEY =
           "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
       }
-      await migrate(db, { migrationsFolder: path.resolve(process.cwd(), "drizzle") });
+      await migrate(db, {
+        migrationsFolder: path.resolve(process.cwd(), "drizzle"),
+      });
     });
 
     afterEach(async () => {
@@ -109,7 +114,6 @@ describe("GitHub OAuth helpers, encryption & refresh (TC-S1-04..TC-S1-06)", () =
         .values({
           name: "Mahasiswa GitHub",
           email: `s1b-gh-${randomUUID()}@prolog.test`,
-          passwordHash: "hash",
         })
         .returning({ id: users.id });
       createdUserIds.push(user.id);
@@ -124,8 +128,8 @@ describe("GitHub OAuth helpers, encryption & refresh (TC-S1-04..TC-S1-06)", () =
       await upsertGitHubLinkedAccount(
         {
           userId: user.id,
-          providerAccountId: "9001",
-          providerUsername: "intern-gh",
+          providerUserId: "9001",
+          accountLabel: "@intern-gh",
           accessToken: rawAccess,
           refreshToken: rawRefresh,
           expiresAt: new Date("2026-12-10T00:00:00Z"),
@@ -145,10 +149,10 @@ describe("GitHub OAuth helpers, encryption & refresh (TC-S1-04..TC-S1-06)", () =
         );
 
       expect(row).toBeDefined();
-      expect(row.accessTokenEncrypted).not.toContain(rawAccess);
-      expect(row.refreshTokenEncrypted).not.toContain(rawRefresh);
-      expect(decryptToken(row.accessTokenEncrypted)).toBe(rawAccess);
-      expect(decryptToken(row.refreshTokenEncrypted!)).toBe(rawRefresh);
+      expect(row.accessToken).not.toContain(rawAccess);
+      expect(row.refreshToken).not.toContain(rawRefresh);
+      expect(decryptToken(row.accessToken)).toBe(rawAccess);
+      expect(decryptToken(row.refreshToken!)).toBe(rawRefresh);
     });
 
     it("TC-S1-06: refreshes expired GitHub token automatically and updates encrypted values in DB", async () => {
@@ -158,8 +162,8 @@ describe("GitHub OAuth helpers, encryption & refresh (TC-S1-04..TC-S1-06)", () =
       await upsertGitHubLinkedAccount(
         {
           userId: user.id,
-          providerAccountId: "9002",
-          providerUsername: "intern-refresh",
+          providerUserId: "9002",
+          accountLabel: "@intern-refresh",
           accessToken: "ghu_oldExpiredToken111",
           refreshToken: "ghr_validRefreshToken222",
           expiresAt: new Date(nowMs - 10_000),
@@ -200,10 +204,10 @@ describe("GitHub OAuth helpers, encryption & refresh (TC-S1-04..TC-S1-06)", () =
           )
         );
       expect(updated.status).toBe("connected");
-      expect(decryptToken(updated.accessTokenEncrypted)).toBe(
+      expect(decryptToken(updated.accessToken)).toBe(
         "ghu_newFreshAccessToken333"
       );
-      expect(decryptToken(updated.refreshTokenEncrypted!)).toBe(
+      expect(decryptToken(updated.refreshToken!)).toBe(
         "ghr_newFreshRefreshToken444"
       );
       expect(updated.expiresAt!.getTime()).toBe(nowMs + 28_800_000);
@@ -216,8 +220,8 @@ describe("GitHub OAuth helpers, encryption & refresh (TC-S1-04..TC-S1-06)", () =
       await upsertGitHubLinkedAccount(
         {
           userId: user.id,
-          providerAccountId: "9003",
-          providerUsername: "intern-expired",
+          providerUserId: "9003",
+          accountLabel: "@intern-expired",
           accessToken: "ghu_oldExpiredToken555",
           refreshToken: "ghr_revokedRefreshToken666",
           expiresAt: new Date(nowMs - 5_000),
@@ -263,7 +267,6 @@ describe("GitHub OAuth helpers, encryption & refresh (TC-S1-04..TC-S1-06)", () =
         );
       expect(updated.status).toBe("needs_relink");
 
-      // Already needs_relink: subsequent call short-circuits without calling fetch
       const secondFetch = vi.fn<typeof fetch>();
       await expect(
         getValidGitHubAccessToken(user.id, {
@@ -276,13 +279,12 @@ describe("GitHub OAuth helpers, encryption & refresh (TC-S1-04..TC-S1-06)", () =
       ).rejects.toBeInstanceOf(GitHubRelinkRequiredError);
       expect(secondFetch).not.toHaveBeenCalled();
 
-      // Missing refresh_token on expired account -> needs_relink without calling fetch
       const userNoRefresh = await createTestUser();
       await upsertGitHubLinkedAccount(
         {
           userId: userNoRefresh.id,
-          providerAccountId: "9004",
-          providerUsername: "intern-no-refresh",
+          providerUserId: "9004",
+          accountLabel: "@intern-no-refresh",
           accessToken: "ghu_oldNoRefresh",
           refreshToken: null,
           expiresAt: new Date(nowMs - 5_000),
@@ -302,13 +304,12 @@ describe("GitHub OAuth helpers, encryption & refresh (TC-S1-04..TC-S1-06)", () =
       ).rejects.toBeInstanceOf(GitHubRelinkRequiredError);
       expect(noRefreshFetch).not.toHaveBeenCalled();
 
-      // Transient 503 during refresh must NOT permanently mark account as needs_relink
       const userTransient = await createTestUser();
       await upsertGitHubLinkedAccount(
         {
           userId: userTransient.id,
-          providerAccountId: "9005",
-          providerUsername: "intern-transient",
+          providerUserId: "9005",
+          accountLabel: "@intern-transient",
           accessToken: "ghu_oldTransient",
           refreshToken: "ghr_transientRefresh",
           expiresAt: new Date(nowMs - 5_000),
@@ -318,7 +319,9 @@ describe("GitHub OAuth helpers, encryption & refresh (TC-S1-04..TC-S1-06)", () =
       );
       const transientFetch = vi
         .fn<typeof fetch>()
-        .mockResolvedValueOnce(new Response("Service Unavailable", { status: 503 }));
+        .mockResolvedValueOnce(
+          new Response("Service Unavailable", { status: 503 })
+        );
       await expect(
         getValidGitHubAccessToken(userTransient.id, {
           db,

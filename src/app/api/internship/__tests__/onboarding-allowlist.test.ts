@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb, internships, linkedAccounts, users } from "@/db";
-import { hashPassword, SESSION_COOKIE_NAME } from "@/lib/auth";
+import { SESSION_COOKIE_NAME } from "@/lib/auth";
 import { upsertGitHubLinkedAccount } from "@/lib/oauth/github";
 import { createSessionToken } from "@/lib/session-token";
 import { GET as githubStartGet } from "@/app/api/oauth/github/start/route";
@@ -26,7 +26,6 @@ async function createAuthedUser() {
     .values({
       name: "Mahasiswa 1D",
       email,
-      passwordHash: await hashPassword("password123"),
     })
     .returning();
   createdUserIds.push(user.id);
@@ -78,10 +77,10 @@ describe("Sprint 1D: Onboarding, Unlink, GitHub Repos & Allowlist (TC-S1-09..TC-
     const initialBody = (await initialRes.json()) as {
       internship: null;
       timezone: string;
-      onboardingCompletedAt: string | null;
+      onboardingCompleted: boolean;
     };
     expect(initialBody.internship).toBeNull();
-    expect(initialBody.onboardingCompletedAt).toBeNull();
+    expect(initialBody.onboardingCompleted).toBe(false);
 
     // Save Step 1 profile
     const saveRes = await internshipPut(
@@ -93,13 +92,12 @@ describe("Sprint 1D: Onboarding, Unlink, GitHub Repos & Allowlist (TC-S1-09..TC-
         },
         body: JSON.stringify({
           companyName: "PT Prolog Nusantara",
-          roleTitle: "Frontend Intern",
+          position: "Frontend Intern",
           supervisorName: "Budi Santoso",
           startDate: "2026-09-01",
           endDate: "2026-12-31",
-          weeklyTargetHours: 35,
+          targetHoursPerWeek: 35,
           timezone: "Asia/Makassar",
-          completeOnboarding: true,
         }),
       })
     );
@@ -107,17 +105,17 @@ describe("Sprint 1D: Onboarding, Unlink, GitHub Repos & Allowlist (TC-S1-09..TC-
     const savedBody = (await saveRes.json()) as {
       internship: {
         companyName: string;
-        roleTitle: string;
-        weeklyTargetHours: number;
-        allowedRepos: string[];
+        position: string;
+        targetHoursPerWeek: number;
       };
       timezone: string;
-      onboardingCompletedAt: string | null;
+      onboardingCompleted: boolean;
     };
     expect(savedBody.internship.companyName).toBe("PT Prolog Nusantara");
-    expect(savedBody.internship.weeklyTargetHours).toBe(35);
+    expect(savedBody.internship.position).toBe("Frontend Intern");
+    expect(savedBody.internship.targetHoursPerWeek).toBe(35);
     expect(savedBody.timezone).toBe("Asia/Makassar");
-    expect(savedBody.onboardingCompletedAt).not.toBeNull();
+    expect(savedBody.onboardingCompleted).toBe(true);
 
     // Verify in DB that no linked accounts were required
     const db = getDb();
@@ -136,8 +134,8 @@ describe("Sprint 1D: Onboarding, Unlink, GitHub Repos & Allowlist (TC-S1-09..TC-
     await upsertGitHubLinkedAccount(
       {
         userId: userA.user.id,
-        providerAccountId: "gh-a-1",
-        providerUsername: "student-a",
+        providerUserId: "gh-a-1",
+        accountLabel: "@student-a",
         accessToken: "gho_userAToken123456",
         refreshToken: "ghr_userARefresh123456",
         scopes: ["read:user", "public_repo"],
@@ -147,8 +145,8 @@ describe("Sprint 1D: Onboarding, Unlink, GitHub Repos & Allowlist (TC-S1-09..TC-
     await upsertGitHubLinkedAccount(
       {
         userId: userB.user.id,
-        providerAccountId: "gh-b-1",
-        providerUsername: "student-b",
+        providerUserId: "gh-b-1",
+        accountLabel: "@student-b",
         accessToken: "gho_userBToken123456",
         refreshToken: "ghr_userBRefresh123456",
         scopes: ["read:user", "public_repo"],
@@ -205,9 +203,10 @@ describe("Sprint 1D: Onboarding, Unlink, GitHub Repos & Allowlist (TC-S1-09..TC-
     await db.insert(internships).values({
       userId: user.id,
       companyName: "PT Allowlist",
-      roleTitle: "Backend Intern",
+      position: "Backend Intern",
       startDate: "2026-09-01",
-      weeklyTargetHours: 40,
+      endDate: "2027-01-01",
+      targetHoursPerWeek: 40,
     });
 
     // Without GitHub linked -> 404
@@ -222,8 +221,8 @@ describe("Sprint 1D: Onboarding, Unlink, GitHub Repos & Allowlist (TC-S1-09..TC-
     await upsertGitHubLinkedAccount(
       {
         userId: user.id,
-        providerAccountId: "gh-allow-1",
-        providerUsername: "octostudent",
+        providerUserId: "gh-allow-1",
+        accountLabel: "@octostudent",
         accessToken: "gho_publicOnlyToken999",
         scopes: ["read:user", "public_repo"],
       },
@@ -314,8 +313,8 @@ describe("Sprint 1D: Onboarding, Unlink, GitHub Repos & Allowlist (TC-S1-09..TC-
     await upsertGitHubLinkedAccount(
       {
         userId: user.id,
-        providerAccountId: "gh-allow-1",
-        providerUsername: "octostudent",
+        providerUserId: "gh-allow-1",
+        accountLabel: "@octostudent",
         accessToken: "gho_privateOptInToken888",
         scopes: ["read:user", "repo"],
       },
@@ -434,9 +433,10 @@ describe("Sprint 1D: Onboarding, Unlink, GitHub Repos & Allowlist (TC-S1-09..TC-
           },
           body: JSON.stringify({
             companyName: "PT Tanggal",
-            roleTitle: "Intern",
+            position: "Intern",
             startDate: "2026-02-31",
-            weeklyTargetHours: 40,
+            endDate: "2027-01-01",
+            targetHoursPerWeek: 40,
           }),
         })
       );
@@ -446,9 +446,10 @@ describe("Sprint 1D: Onboarding, Unlink, GitHub Repos & Allowlist (TC-S1-09..TC-
       await db.insert(internships).values({
         userId: user.id,
         companyName: "PT Valid",
-        roleTitle: "Intern",
+        position: "Intern",
         startDate: "2026-09-01",
-        weeklyTargetHours: 40,
+        endDate: "2027-01-01",
+        targetHoursPerWeek: 40,
       });
 
       // 3. Reject path traversal segments in allowlist
@@ -470,8 +471,8 @@ describe("Sprint 1D: Onboarding, Unlink, GitHub Repos & Allowlist (TC-S1-09..TC-
       await upsertGitHubLinkedAccount(
         {
           userId: user.id,
-          providerAccountId: "gh-revoked-1",
-          providerUsername: "revokeduser",
+          providerUserId: "gh-revoked-1",
+          accountLabel: "@revokeduser",
           accessToken: "gho_revokedToken999",
           scopes: ["read:user", "public_repo"],
         },

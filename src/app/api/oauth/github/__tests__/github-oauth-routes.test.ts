@@ -85,7 +85,6 @@ describe("GitHub OAuth Route Handlers (TC-S1-03..TC-S1-05)", () => {
       .values({
         name: "Mahasiswa OAuth GH",
         email: `s1b-route-${randomUUID()}@prolog.test`,
-        passwordHash: "hash",
       })
       .returning({ id: users.id });
     createdUserIds.push(user.id);
@@ -277,12 +276,12 @@ describe("GitHub OAuth Route Handlers (TC-S1-03..TC-S1-05)", () => {
         )
       );
     expect(saved).toBeDefined();
-    expect(saved.providerAccountId).toBe("55123");
-    expect(saved.providerUsername).toBe("student-dev");
+    expect(saved.providerUserId).toBe("55123");
+    expect(saved.accountLabel).toBe("@student-dev");
     expect(saved.status).toBe("connected");
-    expect(saved.accessTokenEncrypted).not.toContain(rawAccess);
-    expect(saved.refreshTokenEncrypted).not.toContain(rawRefresh);
-    expect(decryptToken(saved.accessTokenEncrypted)).toBe(rawAccess);
-    expect(decryptToken(saved.refreshTokenEncrypted!)).toBe(rawRefresh);
+    expect(saved.accessToken).not.toContain(rawAccess);
+    expect(saved.refreshToken).not.toContain(rawRefresh);
+    expect(decryptToken(saved.accessToken)).toBe(rawAccess);
+    expect(decryptToken(saved.refreshToken!)).toBe(rawRefresh);
   });
 });

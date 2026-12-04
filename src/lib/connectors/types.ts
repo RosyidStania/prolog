@@ -3,6 +3,27 @@ import { redactSensitiveTokens } from "@/lib/crypto";
 export type ConnectorSource = "github" | "calendar" | "drive";
 export type ConnectorCategory = "coding" | "meeting" | "document";
 
+export type GitHubRawMetadata = {
+  kind: "commit" | "pr" | "issue";
+  repo: string;
+  unit_key: string;
+  ref_id: string;
+  html_url: string | null;
+  account_label: string;
+  state?: string;
+  merged?: boolean;
+};
+
+export type CalendarRawMetadata = {
+  calendar_id: string;
+  event_id: string;
+  is_all_day: boolean;
+  html_link?: string;
+  attendee_count?: number;
+  account_label: string;
+  start_date?: string;
+};
+
 export type NormalizedActivity = {
   source: ConnectorSource;
   category: ConnectorCategory;

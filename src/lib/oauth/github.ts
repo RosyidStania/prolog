@@ -1,6 +1,11 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { and, eq } from "drizzle-orm";
-import { getDb, linkedAccounts } from "@/db";
+import { and, eq, sql } from "drizzle-orm";
+import {
+  type AllowlistedReposConfig,
+  getDb,
+  linkedAccounts,
+  syncStates,
+} from "@/db";
 import { decryptToken, encryptToken, redactSensitiveTokens } from "@/lib/crypto";
 
 export const GITHUB_INITIAL_SCOPES = ["read:user", "public_repo"] as const;
@@ -222,8 +227,8 @@ export async function fetchGitHubUser(
 export async function upsertGitHubLinkedAccount(
   params: {
     userId: string;
-    providerAccountId: string;
-    providerUsername: string;
+    providerUserId: string;
+    accountLabel: string;
     accessToken: string;
     refreshToken?: string | null;
     expiresAt?: Date | null;
@@ -237,29 +242,39 @@ export async function upsertGitHubLinkedAccount(
     ? encryptToken(params.refreshToken)
     : null;
   const now = new Date();
+  const hasPrivateScope = params.scopes.some((s) => s.trim() === "repo");
+  const initialAllowlist: AllowlistedReposConfig = {
+    has_private_scope: hasPrivateScope,
+    repos: [],
+  };
 
   const [saved] = await db
     .insert(linkedAccounts)
     .values({
       userId: params.userId,
       provider: "github",
-      providerAccountId: params.providerAccountId,
-      providerUsername: params.providerUsername,
+      providerUserId: params.providerUserId,
+      accountLabel: params.accountLabel,
       scopes: params.scopes,
-      accessTokenEncrypted,
-      refreshTokenEncrypted,
+      allowlistedRepos: initialAllowlist,
+      accessToken: accessTokenEncrypted,
+      refreshToken: refreshTokenEncrypted,
       expiresAt: params.expiresAt ?? null,
       status: "connected",
       updatedAt: now,
     })
     .onConflictDoUpdate({
-      target: [linkedAccounts.userId, linkedAccounts.provider],
+      target: [
+        linkedAccounts.userId,
+        linkedAccounts.provider,
+        linkedAccounts.providerUserId,
+      ],
       set: {
-        providerAccountId: params.providerAccountId,
-        providerUsername: params.providerUsername,
+        accountLabel: params.accountLabel,
         scopes: params.scopes,
-        accessTokenEncrypted,
-        refreshTokenEncrypted,
+        allowlistedRepos: sql`jsonb_set(COALESCE(${linkedAccounts.allowlistedRepos}, '{"has_private_scope":false,"repos":[]}'::jsonb), '{has_private_scope}', ${JSON.stringify(hasPrivateScope)}::jsonb, true)`,
+        accessToken: accessTokenEncrypted,
+        refreshToken: refreshTokenEncrypted,
         expiresAt: params.expiresAt ?? null,
         status: "connected",
         updatedAt: now,
@@ -269,9 +284,24 @@ export async function upsertGitHubLinkedAccount(
       id: linkedAccounts.id,
       userId: linkedAccounts.userId,
       provider: linkedAccounts.provider,
-      providerUsername: linkedAccounts.providerUsername,
+      providerUserId: linkedAccounts.providerUserId,
+      accountLabel: linkedAccounts.accountLabel,
       status: linkedAccounts.status,
       scopes: linkedAccounts.scopes,
+      allowlistedRepos: linkedAccounts.allowlistedRepos,
+    });
+
+  await db
+    .insert(syncStates)
+    .values({
+      userId: params.userId,
+      linkedAccountId: saved.id,
+      source: "github",
+      status: "idle",
+      updatedAt: now,
+    })
+    .onConflictDoNothing({
+      target: [syncStates.linkedAccountId, syncStates.source],
     });
 
   return saved;
@@ -285,7 +315,7 @@ async function markGitHubNeedsRelink(
   const condition = expectedRefreshTokenEncrypted
     ? and(
         eq(linkedAccounts.id, accountId),
-        eq(linkedAccounts.refreshTokenEncrypted, expectedRefreshTokenEncrypted)
+        eq(linkedAccounts.refreshToken, expectedRefreshTokenEncrypted)
       )
     : eq(linkedAccounts.id, accountId);
 
@@ -303,18 +333,25 @@ export async function getValidGitHubAccessToken(
     nowMs?: number;
     clientId?: string;
     clientSecret?: string;
+    linkedAccountId?: string;
   }
 ): Promise<string> {
   const db = opts?.db ?? getDb();
-  const [account] = await db
-    .select()
-    .from(linkedAccounts)
-    .where(
-      and(
+  const whereClause = opts?.linkedAccountId
+    ? and(
+        eq(linkedAccounts.id, opts.linkedAccountId),
         eq(linkedAccounts.userId, userId),
         eq(linkedAccounts.provider, "github")
       )
-    )
+    : and(
+        eq(linkedAccounts.userId, userId),
+        eq(linkedAccounts.provider, "github")
+      );
+
+  const [account] = await db
+    .select()
+    .from(linkedAccounts)
+    .where(whereClause)
     .limit(1);
 
   if (!account || account.status === "disconnected") {
@@ -333,10 +370,10 @@ export async function getValidGitHubAccessToken(
     account.expiresAt.getTime() <= nowMs + REFRESH_BUFFER_MS;
 
   if (!isExpired && account.status === "connected") {
-    return decryptToken(account.accessTokenEncrypted);
+    return decryptToken(account.accessToken);
   }
 
-  if (!account.refreshTokenEncrypted) {
+  if (!account.refreshToken) {
     await markGitHubNeedsRelink(db, account.id, null);
     throw new GitHubRelinkRequiredError();
   }
@@ -347,7 +384,7 @@ export async function getValidGitHubAccessToken(
     requireSecret: true,
   });
 
-  const refreshToken = decryptToken(account.refreshTokenEncrypted);
+  const refreshToken = decryptToken(account.refreshToken);
   const fetchFn = opts?.fetchImpl ?? fetch;
 
   let response: Response;
@@ -387,7 +424,7 @@ export async function getValidGitHubAccessToken(
   };
 
   if (!response.ok || payload.error || !payload.access_token) {
-    await markGitHubNeedsRelink(db, account.id, account.refreshTokenEncrypted);
+    await markGitHubNeedsRelink(db, account.id, account.refreshToken);
     const detail =
       payload.error_description ?? payload.error ?? `HTTP ${response.status}`;
     throw new GitHubRelinkRequiredError(
@@ -404,8 +441,8 @@ export async function getValidGitHubAccessToken(
   await db
     .update(linkedAccounts)
     .set({
-      accessTokenEncrypted: encryptToken(payload.access_token),
-      refreshTokenEncrypted: encryptToken(nextRefreshToken),
+      accessToken: encryptToken(payload.access_token),
+      refreshToken: encryptToken(nextRefreshToken),
       expiresAt: nextExpiresAt,
       status: "connected",
       updatedAt: new Date(),

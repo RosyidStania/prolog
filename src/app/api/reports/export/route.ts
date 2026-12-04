@@ -26,7 +26,7 @@ export async function POST(request: Request) {
   return NextResponse.json(
     {
       error:
-        "Google Docs + Sheets export job akan diaktifkan pada Sprint 4 dengan incremental scope consent.",
+        "Export Excel (.xlsx) via ExcelJS akan diaktifkan pada Sprint 4.",
       requestedRange: {
         periodStart: parsed.data.periodStart,
         periodEnd: parsed.data.periodEnd,

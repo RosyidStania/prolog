@@ -5,13 +5,13 @@ import {
   ConnectorRateLimitError,
   defaultSleep,
   type ConnectorResult,
+  type GitHubRawMetadata,
   type NormalizedActivity,
 } from "./types";
 
 const MAX_COMMIT_TITLE_LENGTH = 140;
-const MAX_PAGES_PER_ENDPOINT = 10;
 const DEFAULT_MAX_RATE_LIMIT_RETRIES = 2;
-const BASE_BACKOFF_MS = 1_000;
+const BASE_BACKOFF_MS = 60_000;
 const MAX_WAIT_MS = 60_000;
 const GITHUB_API_ORIGIN = "https://api.github.com";
 
@@ -31,7 +31,7 @@ export function parseGitHubNextLink(linkHeader: string | null): string | null {
     if (!match) continue;
     try {
       const parsed = new URL(match[1]);
-      if (parsed.origin === GITHUB_API_ORIGIN) {
+      if (parsed.origin === GITHUB_API_ORIGIN && !parsed.username && !parsed.password) {
         return parsed.toString();
       }
     } catch {
@@ -49,13 +49,13 @@ function computeRawRateLimitWaitMs(
   const retryAfter = response.headers.get("retry-after");
   if (retryAfter) {
     const seconds = Number(retryAfter);
-    if (Number.isFinite(seconds) && seconds > 0) {
+    if (Number.isFinite(seconds) && seconds >= 0) {
       return Math.round(seconds * 1_000);
     }
   }
 
   const resetHeader = response.headers.get("x-ratelimit-reset");
-  if (resetHeader) {
+  if (response.headers.get("x-ratelimit-remaining") === "0" && resetHeader) {
     const resetEpochSec = Number(resetHeader);
     if (Number.isFinite(resetEpochSec) && resetEpochSec > 0) {
       const deltaMs = resetEpochSec * 1_000 - nowMs;
@@ -65,7 +65,7 @@ function computeRawRateLimitWaitMs(
     }
   }
 
-  return Math.min(BASE_BACKOFF_MS * 2 ** attempt, MAX_WAIT_MS);
+  return BASE_BACKOFF_MS * 2 ** attempt;
 }
 
 function isRateLimitHeader(response: Response): boolean {
@@ -76,6 +76,21 @@ function isRateLimitHeader(response: Response): boolean {
     return remaining === "0" || retryAfter !== null;
   }
   return false;
+}
+
+function nextGitHubPage(currentUrl: string, linkHeader: string | null): string | null {
+  const next = parseGitHubNextLink(linkHeader);
+  if (!next) return null;
+
+  // GitHub can use /repositories/{id} in Link; keep the original repo and filters.
+  const page = new URL(next).searchParams.get("page");
+  const current = new URL(currentUrl);
+  const nextPage = Number(page);
+  if (!Number.isSafeInteger(nextPage) || nextPage <= Number(current.searchParams.get("page") ?? "1")) {
+    throw new Error("Pagination GitHub tidak valid.");
+  }
+  current.searchParams.set("page", String(nextPage));
+  return current.toString();
 }
 
 async function fetchGitHubJsonPage(opts: {
@@ -91,6 +106,8 @@ async function fetchGitHubJsonPage(opts: {
 
   while (true) {
     const response = await opts.fetchImpl(opts.url, {
+      cache: "no-store",
+      redirect: "error",
       headers: {
         authorization: `Bearer ${opts.accessToken}`,
         accept: "application/vnd.github+json",
@@ -146,10 +163,10 @@ async function fetchGitHubJsonPage(opts: {
       );
     }
 
-    const payload = (await response.json().catch(() => [])) as unknown;
-    const data = Array.isArray(payload) ? payload : [];
-    const nextUrl = parseGitHubNextLink(response.headers.get("link"));
-    return { data, nextUrl };
+    const payload: unknown = await response.json();
+    if (!Array.isArray(payload)) throw new Error("Respons GitHub tidak valid.");
+    const nextUrl = nextGitHubPage(opts.url, response.headers.get("link"));
+    return { data: payload, nextUrl };
   }
 }
 
@@ -171,6 +188,7 @@ type RawGitHubIssueOrPr = {
   html_url?: string;
   created_at?: string;
   updated_at?: string;
+  user?: { login?: string } | null;
   pull_request?: {
     url?: string;
     merged_at?: string | null;
@@ -180,7 +198,10 @@ type RawGitHubIssueOrPr = {
 export async function fetchGitHubActivities(opts: {
   accessToken: string;
   allowedRepos: readonly string[];
+  accountLogin: string;
+  accountLabel?: string | null;
   since?: Date | string | null;
+  until?: Date | string | null;
   fetchImpl?: typeof fetch;
   sleepImpl?: (ms: number) => Promise<void>;
   nowMs?: () => number;
@@ -197,12 +218,15 @@ export async function fetchGitHubActivities(opts: {
   const maxRateLimitRetries =
     opts.maxRateLimitRetries ?? DEFAULT_MAX_RATE_LIMIT_RETRIES;
 
-  const sinceIso =
-    opts.since instanceof Date
-      ? opts.since.toISOString()
-      : typeof opts.since === "string" && opts.since.trim()
-        ? opts.since.trim()
-        : null;
+  const accountLogin = opts.accountLogin.trim();
+  if (!accountLogin) throw new Error("Login akun GitHub belum tersedia.");
+  const accountLabel = opts.accountLabel?.trim() || `@${accountLogin}`;
+  const loginKey = accountLogin.toLowerCase();
+  const cursor = new Date(nowMs()).toISOString();
+  const sinceIso = opts.since ? new Date(opts.since).toISOString() : null;
+  const untilIso = opts.until ? new Date(opts.until).toISOString() : cursor;
+  const boundary = untilIso < cursor ? untilIso : cursor;
+  const upperBound = Date.parse(boundary);
 
   const activities: NormalizedActivity[] = [];
 
@@ -214,12 +238,12 @@ export async function fetchGitHubActivities(opts: {
       `${GITHUB_API_ORIGIN}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/commits`
     );
     commitsUrl.searchParams.set("per_page", "100");
+    commitsUrl.searchParams.set("author", accountLogin);
+    commitsUrl.searchParams.set("until", boundary);
     if (sinceIso) commitsUrl.searchParams.set("since", sinceIso);
 
     let nextCommitsUrl: string | null = commitsUrl.toString();
-    let commitPages = 0;
-    while (nextCommitsUrl && commitPages < MAX_PAGES_PER_ENDPOINT) {
-      commitPages += 1;
+    while (nextCommitsUrl) {
       const page = await fetchGitHubJsonPage({
         url: nextCommitsUrl,
         accessToken: opts.accessToken,
@@ -232,12 +256,22 @@ export async function fetchGitHubActivities(opts: {
 
       for (const raw of page.data as RawGitHubCommit[]) {
         if (!raw || typeof raw.sha !== "string" || !raw.sha) continue;
-        const dateStr =
-          raw.commit?.author?.date ?? raw.commit?.committer?.date ?? null;
-        const occurredAt = dateStr ? new Date(dateStr) : new Date(nowMs());
+        if (raw.author?.login && raw.author.login.toLowerCase() !== loginKey) continue;
+        const dateStr = raw.commit?.author?.date ?? raw.commit?.committer?.date;
+        if (!dateStr) continue;
+        const occurredAt = new Date(dateStr);
         if (Number.isNaN(occurredAt.getTime())) continue;
 
         const title = truncateCommitMessage(raw.commit?.message ?? "");
+        const externalUrl = typeof raw.html_url === "string" ? raw.html_url : null;
+        const metadata: GitHubRawMetadata = {
+          kind: "commit",
+          repo,
+          unit_key: repo.toLowerCase(),
+          ref_id: raw.sha,
+          html_url: externalUrl,
+          account_label: accountLabel,
+        };
         activities.push({
           source: "github",
           category: "coding",
@@ -247,13 +281,8 @@ export async function fetchGitHubActivities(opts: {
           occurredAt,
           endedAt: null,
           durationMinutes: 0,
-          externalUrl: typeof raw.html_url === "string" ? raw.html_url : null,
-          metadata: {
-            kind: "commit",
-            repo,
-            sha: raw.sha,
-            authorLogin: raw.author?.login ?? null,
-          },
+          externalUrl,
+          metadata,
         });
       }
 
@@ -266,12 +295,11 @@ export async function fetchGitHubActivities(opts: {
     );
     issuesUrl.searchParams.set("state", "all");
     issuesUrl.searchParams.set("per_page", "100");
+    issuesUrl.searchParams.set("creator", accountLogin);
     if (sinceIso) issuesUrl.searchParams.set("since", sinceIso);
 
     let nextIssuesUrl: string | null = issuesUrl.toString();
-    let issuePages = 0;
-    while (nextIssuesUrl && issuePages < MAX_PAGES_PER_ENDPOINT) {
-      issuePages += 1;
+    while (nextIssuesUrl) {
       const page = await fetchGitHubJsonPage({
         url: nextIssuesUrl,
         accessToken: opts.accessToken,
@@ -283,15 +311,26 @@ export async function fetchGitHubActivities(opts: {
 
       for (const raw of page.data as RawGitHubIssueOrPr[]) {
         if (!raw || typeof raw.number !== "number") continue;
+        if (raw.user?.login && raw.user.login.toLowerCase() !== loginKey) continue;
         const isPr = Boolean(raw.pull_request);
-        const dateStr = raw.updated_at ?? raw.created_at ?? null;
-        const occurredAt = dateStr ? new Date(dateStr) : new Date(nowMs());
-        if (Number.isNaN(occurredAt.getTime())) continue;
+        const dateStr = raw.updated_at ?? raw.created_at;
+        if (!dateStr) continue;
+        const occurredAt = new Date(dateStr);
+        if (Number.isNaN(occurredAt.getTime()) || occurredAt.getTime() > upperBound) continue;
 
         const fallbackTitle = `${isPr ? "PR" : "Issue"} #${raw.number}`;
-        const title = truncateCommitMessage(
-          raw.title?.trim() ? raw.title : fallbackTitle
-        );
+        const title = truncateCommitMessage(raw.title?.trim() ? raw.title : fallbackTitle);
+        const externalUrl = typeof raw.html_url === "string" ? raw.html_url : null;
+        const metadata: GitHubRawMetadata = {
+          kind: isPr ? "pr" : "issue",
+          repo,
+          unit_key: repo.toLowerCase(),
+          ref_id: String(raw.number),
+          html_url: externalUrl,
+          account_label: accountLabel,
+          state: typeof raw.state === "string" ? raw.state : "open",
+          merged: Boolean(raw.pull_request?.merged_at),
+        };
 
         activities.push({
           source: "github",
@@ -302,14 +341,8 @@ export async function fetchGitHubActivities(opts: {
           occurredAt,
           endedAt: null,
           durationMinutes: 0,
-          externalUrl: typeof raw.html_url === "string" ? raw.html_url : null,
-          metadata: {
-            kind: isPr ? "pr" : "issue",
-            repo,
-            number: raw.number,
-            state: typeof raw.state === "string" ? raw.state : "open",
-            merged: Boolean(raw.pull_request?.merged_at),
-          },
+          externalUrl,
+          metadata,
         });
       }
 
@@ -320,6 +353,6 @@ export async function fetchGitHubActivities(opts: {
   return {
     activities,
     removedExternalIds: [],
-    nextCursor: new Date(nowMs()).toISOString(),
+    nextCursor: boundary,
   };
 }

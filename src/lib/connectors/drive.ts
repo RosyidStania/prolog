@@ -1,4 +1,5 @@
-import { getDb, syncStates } from "@/db";
+import { and, eq } from "drizzle-orm";
+import { getDb, linkedAccounts, syncStates } from "@/db";
 import { redactSensitiveTokens } from "@/lib/crypto";
 import { GoogleRelinkRequiredError } from "@/lib/oauth/google";
 import {
@@ -209,28 +210,51 @@ export async function fetchDriveActivities(opts: {
 export async function saveDriveSyncCursor(
   userId: string,
   cursorToken: string,
-  dbOverride?: ReturnType<typeof getDb>
+  dbOverride?: ReturnType<typeof getDb>,
+  linkedAccountId?: string
 ): Promise<void> {
   const db = dbOverride ?? getDb();
+  let resolvedAccountId = linkedAccountId;
+
+  if (!resolvedAccountId) {
+    const [googleAccount] = await db
+      .select({ id: linkedAccounts.id })
+      .from(linkedAccounts)
+      .where(
+        and(
+          eq(linkedAccounts.userId, userId),
+          eq(linkedAccounts.provider, "google")
+        )
+      )
+      .limit(1);
+    if (!googleAccount) {
+      throw new Error(
+        "Akun Google belum ditautkan untuk menyimpan cursor Drive."
+      );
+    }
+    resolvedAccountId = googleAccount.id;
+  }
+
   const now = new Date();
   await db
     .insert(syncStates)
     .values({
       userId,
+      linkedAccountId: resolvedAccountId,
       source: "drive",
       status: "idle",
       cursorToken,
       lastSyncedAt: now,
-      lastError: null,
+      errorMessage: null,
       updatedAt: now,
     })
     .onConflictDoUpdate({
-      target: [syncStates.userId, syncStates.source],
+      target: [syncStates.linkedAccountId, syncStates.source],
       set: {
         status: "idle",
         cursorToken,
         lastSyncedAt: now,
-        lastError: null,
+        errorMessage: null,
         updatedAt: now,
       },
     });

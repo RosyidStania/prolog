@@ -4,26 +4,24 @@ import { eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { NextRequest } from "next/server";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { createDb, users } from "@/db";
+import { createDb, internships, users } from "@/db";
 import { resolveDbUrl } from "@/db/connection";
-import { getSessionUser, SESSION_COOKIE_NAME } from "@/lib/auth";
-import { POST as registerPost } from "@/app/api/auth/register/route";
+import {
+  createSessionToken,
+  getSessionUser,
+  SESSION_COOKIE_NAME,
+} from "@/lib/auth";
 import { POST as loginPost } from "@/app/api/auth/login/route";
 import { POST as logoutPost } from "@/app/api/auth/logout/route";
 import { GET as meGet } from "@/app/api/auth/me/route";
+import { POST as registerPost } from "@/app/api/auth/register/route";
 
 const testDbUrl = resolveDbUrl(
   process.env.TEST_DATABASE_URL,
   process.env.DATABASE_URL
 );
 
-function extractSessionCookie(res: Response): string | undefined {
-  const setCookie = res.headers.get("set-cookie") ?? "";
-  const match = setCookie.match(new RegExp(`${SESSION_COOKIE_NAME}=([^;]+)`));
-  return match?.[1];
-}
-
-describe("TC-S1-01: student auth route handlers", () => {
+describe("TC-S1-01: student auth route handlers & Supabase Auth guard", () => {
   if (!testDbUrl) {
     if (process.env.CI === "true") {
       throw new Error("TEST_DATABASE_URL or DATABASE_URL must be set in CI");
@@ -32,8 +30,14 @@ describe("TC-S1-01: student auth route handlers", () => {
     return;
   }
 
-  const prevDatabaseUrl = process.env.DATABASE_URL;
-  const prevAuthSecret = process.env.AUTH_SECRET;
+  const prevEnv = {
+    DATABASE_URL: process.env.DATABASE_URL,
+    AUTH_SECRET: process.env.AUTH_SECRET,
+    NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  };
   const { db, pool } = createDb(testDbUrl);
   const createdUserIds: string[] = [];
 
@@ -43,132 +47,134 @@ describe("TC-S1-01: student auth route handlers", () => {
       process.env.AUTH_SECRET =
         "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     }
-    await migrate(db, { migrationsFolder: path.resolve(process.cwd(), "drizzle") });
+    await migrate(db, {
+      migrationsFolder: path.resolve(process.cwd(), "drizzle"),
+    });
   });
 
   afterEach(async () => {
+    delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
     for (const id of createdUserIds.splice(0)) {
       await db.delete(users).where(eq(users.id, id));
     }
   });
 
   afterAll(async () => {
-    process.env.DATABASE_URL = prevDatabaseUrl;
-    process.env.AUTH_SECRET = prevAuthSecret;
+    Object.assign(process.env, prevEnv);
     await pool.end();
   });
 
-  it("registers single-role student, authenticates /me, logs out, rejects invalid credentials with generic 401, and logs back in", async () => {
-    const emailRaw = `  S1-Auth-${randomUUID()}@Campus.AC.ID `;
-    const password = "PasswordMagang2026!";
-
-    // 1. Register
-    const regReq = new NextRequest("http://localhost:3000/api/auth/register", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
+  it("authenticates single-role student on /me, logs out cleanly, and rejects deleted or invalid sessions with 401", async () => {
+    const email = `s1-auth-${randomUUID()}@campus.ac.id`;
+    const [created] = await db
+      .insert(users)
+      .values({
         name: "Budi Santoso",
-        email: emailRaw,
-        password,
-        role: "mentor", // must be ignored (single-role student app)
-      }),
-    });
-    const regRes = await registerPost(regReq);
-    expect(regRes.status).toBe(201);
+        email,
+      })
+      .returning();
+    createdUserIds.push(created.id);
 
-    const regBody = (await regRes.json()) as {
-      user: Record<string, unknown>;
-    };
-    expect(regBody.user.id).toBeTypeOf("string");
-    expect(regBody.user.email).toBe(emailRaw.trim().toLowerCase());
-    expect(regBody.user).not.toHaveProperty("passwordHash");
-    expect(regBody.user).not.toHaveProperty("password_hash");
-    expect(regBody.user).not.toHaveProperty("role");
-    createdUserIds.push(regBody.user.id as string);
+    const token = createSessionToken(created.id);
 
-    const setCookieHeader = regRes.headers.get("set-cookie") ?? "";
-    expect(setCookieHeader).toContain(`${SESSION_COOKIE_NAME}=`);
-    expect(setCookieHeader.toLowerCase()).toContain("httponly");
-    expect(setCookieHeader.toLowerCase()).toContain("samesite=lax");
-    const regToken = extractSessionCookie(regRes);
-    expect(regToken).toBeTruthy();
-
-    // 2. Duplicate register with different casing -> 409
-    const dupReq = new NextRequest("http://localhost:3000/api/auth/register", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        name: "Budi Lain",
-        email: emailRaw.trim().toLowerCase(),
-        password,
-      }),
-    });
-    const dupRes = await registerPost(dupReq);
-    expect(dupRes.status).toBe(409);
-
-    // 3. GET /api/auth/me with valid cookie -> 200
-    const meReq = new NextRequest("http://localhost:3000/api/auth/me", {
-      headers: { cookie: `${SESSION_COOKIE_NAME}=${regToken}` },
-    });
-    const meRes = await meGet(meReq);
+    const meRes = await meGet(
+      new NextRequest("http://localhost:3000/api/auth/me", {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${token}` },
+      })
+    );
     expect(meRes.status).toBe(200);
     const meBody = (await meRes.json()) as { user: Record<string, unknown> };
-    expect(meBody.user.id).toBe(regBody.user.id);
+    expect(meBody.user.id).toBe(created.id);
     expect(meBody.user).not.toHaveProperty("passwordHash");
+    expect(meBody.user).not.toHaveProperty("role");
 
-    // 4. Logout clears cookie
     const logoutRes = await logoutPost();
     expect(logoutRes.status).toBe(200);
     expect((logoutRes.headers.get("set-cookie") ?? "").toLowerCase()).toContain(
       "max-age=0"
     );
 
-    // 5. Wrong password & unknown email both return identical generic 401
-    const wrongPassRes = await loginPost(
+    // Deleted user holding valid cookie returns null / 401
+    await db.delete(users).where(eq(users.id, created.id));
+    createdUserIds.pop();
+    expect(await getSessionUser(token, db)).toBeNull();
+    const deletedMeRes = await meGet(
+      new NextRequest("http://localhost:3000/api/auth/me", {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${token}` },
+      })
+    );
+    expect(deletedMeRes.status).toBe(401);
+    expect(
+      (deletedMeRes.headers.get("set-cookie") ?? "").toLowerCase()
+    ).toContain("max-age=0");
+  });
+
+  it("validates payloads and returns 503 when Supabase Auth env is absent on /api/auth/register and /api/auth/login", async () => {
+    delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+
+    const badRegRes = await registerPost(
+      new NextRequest("http://localhost:3000/api/auth/register", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "A", email: "invalid", password: "123" }),
+      })
+    );
+    expect(badRegRes.status).toBe(400);
+
+    const noSupaReg = await registerPost(
+      new NextRequest("http://localhost:3000/api/auth/register", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "Budi Santoso",
+          email: "budi@campus.ac.id",
+          password: "Password2026!",
+        }),
+      })
+    );
+    expect(noSupaReg.status).toBe(503);
+
+    const badLogin = await loginPost(
       new NextRequest("http://localhost:3000/api/auth/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email: emailRaw, password: "SalahPassword!" }),
+        body: JSON.stringify({ email: "invalid", password: "" }),
       })
     );
-    const unknownEmailRes = await loginPost(
+    expect(badLogin.status).toBe(401);
+
+    const noSupaLogin = await loginPost(
       new NextRequest("http://localhost:3000/api/auth/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          email: `tidak-ada-${randomUUID()}@campus.ac.id`,
-          password,
+          email: "budi@campus.ac.id",
+          password: "Password2026!",
         }),
       })
     );
-    expect(wrongPassRes.status).toBe(401);
-    expect(unknownEmailRes.status).toBe(401);
-    expect(await wrongPassRes.json()).toEqual(await unknownEmailRes.json());
+    expect(noSupaLogin.status).toBe(503);
 
-    // 6. Valid login with uppercase email -> 200 + fresh session cookie
-    const loginRes = await loginPost(
-      new NextRequest("http://localhost:3000/api/auth/login", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email: emailRaw.toUpperCase(), password }),
+    // Ensure internships table reference stays valid
+    const [student] = await db
+      .insert(users)
+      .values({ name: "S", email: `s-${randomUUID()}@campus.ac.id` })
+      .returning();
+    createdUserIds.push(student.id);
+    const [intern] = await db
+      .insert(internships)
+      .values({
+        userId: student.id,
+        companyName: "PT Test",
+        position: "Intern",
+        startDate: "2026-12-01",
+        endDate: "2027-02-01",
       })
-    );
-    expect(loginRes.status).toBe(200);
-    const loginToken = extractSessionCookie(loginRes);
-    expect(loginToken).toBeTruthy();
-
-    // 7. Review Focus #5: Deleted user holding valid cookie returns null / 401
-    await db.delete(users).where(eq(users.id, regBody.user.id as string));
-    createdUserIds.pop();
-    expect(await getSessionUser(loginToken, db)).toBeNull();
-    const deletedMeRes = await meGet(
-      new NextRequest("http://localhost:3000/api/auth/me", {
-        headers: { cookie: `${SESSION_COOKIE_NAME}=${loginToken}` },
-      })
-    );
-    expect(deletedMeRes.status).toBe(401);
-    expect((deletedMeRes.headers.get("set-cookie") ?? "").toLowerCase()).toContain(
-      "max-age=0"
-    );
+      .returning();
+    expect(intern.position).toBe("Intern");
   });
 });

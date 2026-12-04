@@ -11,13 +11,12 @@ import {
   users,
   wellbeingSignals,
 } from "@/db";
-import { hashPassword, normalizeEmail } from "@/lib/auth";
-import { encryptToken } from "@/lib/crypto";
+import { normalizeEmail } from "@/lib/auth";
+import { encryptSensitiveText, encryptToken } from "@/lib/crypto";
 import type { OwnedEntityName } from "@/lib/authorization";
 
 export type SeededStudent = {
   user: { id: string; name: string; email: string };
-  password: string;
   entityIds: Record<OwnedEntityName, string>;
 };
 
@@ -31,7 +30,6 @@ async function seedSingleStudent(
   params: {
     name: string;
     email: string;
-    password: string;
     companyName: string;
     externalSuffix: string;
   }
@@ -41,13 +39,11 @@ async function seedSingleStudent(
   // Idempotent reset for this fixture email
   await db.delete(users).where(eq(users.email, normalizedEmail));
 
-  const passwordHash = await hashPassword(params.password);
   const [user] = await db
     .insert(users)
     .values({
       name: params.name,
       email: normalizedEmail,
-      passwordHash,
       timezone: "Asia/Jakarta",
     })
     .returning({ id: users.id, name: users.name, email: users.email });
@@ -57,10 +53,10 @@ async function seedSingleStudent(
     .values({
       userId: user.id,
       companyName: params.companyName,
-      roleTitle: "Software Engineer Intern",
+      position: "Software Engineer Intern",
       startDate: "2026-11-01",
-      weeklyTargetHours: 40,
-      allowedRepos: [`org/repo-${params.externalSuffix}`],
+      endDate: "2027-02-01",
+      targetHoursPerWeek: 40,
     })
     .returning({ id: internships.id });
 
@@ -69,48 +65,72 @@ async function seedSingleStudent(
     .values({
       userId: user.id,
       provider: "github",
-      providerAccountId: `gh-${params.externalSuffix}`,
-      providerUsername: `intern_${params.externalSuffix}`,
+      providerUserId: `gh-${params.externalSuffix}`,
+      accountLabel: `@intern_${params.externalSuffix}`,
       scopes: ["read:user", "public_repo"],
-      accessTokenEncrypted: encryptToken(`gho_fixture_${params.externalSuffix}`),
+      allowlistedRepos: {
+        has_private_scope: false,
+        repos: [
+          {
+            id: 1001,
+            full_name: `org/repo-${params.externalSuffix}`,
+            is_private: false,
+            owner_type: "Organization",
+          },
+        ],
+      },
+      accessToken: encryptToken(`gho_fixture_${params.externalSuffix}`),
       status: "connected",
     })
     .returning({ id: linkedAccounts.id });
-
-  const [activity] = await db
-    .insert(activities)
-    .values({
-      userId: user.id,
-      source: "github",
-      category: "coding",
-      externalId: `commit:${params.externalSuffix}:1`,
-      title: `feat: implement module ${params.externalSuffix}`,
-      occurredAt: new Date("2026-12-01T08:30:00Z"),
-      durationMinutes: 60,
-    })
-    .returning({ id: activities.id });
 
   const [draft] = await db
     .insert(draftEntries)
     .values({
       userId: user.id,
-      activityId: activity.id,
-      entryDate: "2026-12-01",
+      workDate: "2026-12-01",
       source: "github",
       category: "coding",
-      title: `Implement module ${params.externalSuffix}`,
+      title: encryptSensitiveText(`Implement module ${params.externalSuffix}`),
+      summary: encryptSensitiveText(
+        `1 commit pada org/repo-${params.externalSuffix}`
+      ),
       durationMinutes: 60,
       status: "pending",
     })
     .returning({ id: draftEntries.id });
 
+  const [activity] = await db
+    .insert(activities)
+    .values({
+      userId: user.id,
+      linkedAccountId: linked.id,
+      draftEntryId: draft.id,
+      source: "github",
+      category: "coding",
+      externalId: `commit:${params.externalSuffix}:1`,
+      title: encryptSensitiveText(`feat: implement module ${params.externalSuffix}`),
+      startedAt: new Date("2026-12-01T08:30:00Z"),
+      durationMinutes: 60,
+      rawMetadata: {
+        kind: "commit",
+        repo: `org/repo-${params.externalSuffix}`,
+        unit_key: `org/repo-${params.externalSuffix}`,
+        ref_id: "1",
+        html_url: null,
+        account_label: `@intern_${params.externalSuffix}`,
+      },
+    })
+    .returning({ id: activities.id });
+
   const [report] = await db
     .insert(reports)
     .values({
       userId: user.id,
-      title: `Laporan Mingguan ${params.name}`,
+      title: encryptSensitiveText(`Laporan Mingguan ${params.name}`),
       periodStart: "2026-11-24",
       periodEnd: "2026-11-30",
+      filename: "logbook-magang-2026-11-24-sd-2026-11-30.xlsx",
       status: "completed",
       entryCount: 1,
     })
@@ -121,19 +141,22 @@ async function seedSingleStudent(
     .values({
       userId: user.id,
       signalDate: "2026-12-01",
-      densityScore: 1,
+      score: 1,
       triggeredRules: [
         {
-          code: "high_daily_duration",
-          reason: "Durasi tercatat hari ini melebihi rata-rata harian Anda.",
+          code: "daily_duration_exceeded",
+          reason:
+            "Total durasi tercatat hari ini melampaui batas harian yang Anda tetapkan.",
         },
+      ],
+      reasons: [
+        "Total durasi tercatat hari ini melampaui batas harian yang Anda tetapkan.",
       ],
     })
     .returning({ id: wellbeingSignals.id });
 
   return {
     user,
-    password: params.password,
     entityIds: {
       internships: internship.id,
       linked_accounts: linked.id,
@@ -154,7 +177,6 @@ export async function seedIsolationFixtures(
   const studentA = await seedSingleStudent(db, {
     name: "Mahasiswa A",
     email: opts?.emailA ?? "mahasiswa-a@prolog.test",
-    password: "PasswordMahasiswaA2026!",
     companyName: "PT Nusantara Digital",
     externalSuffix: "a",
   });
@@ -162,7 +184,6 @@ export async function seedIsolationFixtures(
   const studentB = await seedSingleStudent(db, {
     name: "Mahasiswa B",
     email: opts?.emailB ?? "mahasiswa-b@prolog.test",
-    password: "PasswordMahasiswaB2026!",
     companyName: "CV Karya Mandiri",
     externalSuffix: "b",
   });

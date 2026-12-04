@@ -1,12 +1,14 @@
-import { eq } from "drizzle-orm";
-import { getDb, internships } from "@/db";
+import { and, eq, ne } from "drizzle-orm";
+import { getDb, linkedAccounts } from "@/db";
 import { redactSensitiveTokens } from "@/lib/crypto";
 import { GitHubRelinkRequiredError } from "@/lib/oauth/github";
 
 export type GitHubRepoMetadata = {
+  id: number;
   fullName: string;
   name: string;
   owner: string;
+  ownerType: "User" | "Organization";
   isPrivate: boolean;
   description: string | null;
   updatedAt: string | null;
@@ -43,16 +45,38 @@ export function normalizeAllowedRepos(repos: readonly string[]): string[] {
 
 export async function resolveAllowedReposForUser(
   userId: string,
-  dbOverride?: ReturnType<typeof getDb>
+  dbOverride?: ReturnType<typeof getDb>,
+  linkedAccountId?: string
 ): Promise<string[]> {
   const db = dbOverride ?? getDb();
-  const [row] = await db
-    .select({ allowedRepos: internships.allowedRepos })
-    .from(internships)
-    .where(eq(internships.userId, userId))
-    .limit(1);
+  const rows = await db
+    .select({
+      id: linkedAccounts.id,
+      allowlistedRepos: linkedAccounts.allowlistedRepos,
+    })
+    .from(linkedAccounts)
+    .where(
+      linkedAccountId
+        ? and(
+            eq(linkedAccounts.id, linkedAccountId),
+            eq(linkedAccounts.userId, userId),
+            eq(linkedAccounts.provider, "github")
+          )
+        : and(
+            eq(linkedAccounts.userId, userId),
+            eq(linkedAccounts.provider, "github"),
+            ne(linkedAccounts.status, "disconnected")
+          )
+    );
 
-  return normalizeAllowedRepos(row?.allowedRepos ?? []);
+  const collected: string[] = [];
+  for (const row of rows) {
+    for (const repo of row.allowlistedRepos?.repos ?? []) {
+      collected.push(repo.full_name);
+    }
+  }
+
+  return normalizeAllowedRepos(collected);
 }
 
 export function filterReposByAllowlist(
@@ -73,9 +97,10 @@ export function hasGitHubPrivateRepoScope(scopes: readonly string[]): boolean {
 }
 
 type RawGitHubRepo = {
+  id?: number;
   full_name?: string;
   name?: string;
-  owner?: { login?: string };
+  owner?: { login?: string; type?: string };
   private?: boolean;
   description?: string | null;
   updated_at?: string | null;
@@ -126,6 +151,7 @@ export async function fetchGitHubUserRepos(opts: {
     if (isPrivate && !opts.includePrivate) continue;
 
     results.push({
+      id: typeof item.id === "number" ? item.id : 0,
       fullName: item.full_name,
       name:
         typeof item.name === "string"
@@ -135,6 +161,8 @@ export async function fetchGitHubUserRepos(opts: {
         typeof item.owner?.login === "string"
           ? item.owner.login
           : item.full_name.split("/")[0] ?? "",
+      ownerType:
+        item.owner?.type === "Organization" ? "Organization" : "User",
       isPrivate,
       description:
         typeof item.description === "string" ? item.description : null,

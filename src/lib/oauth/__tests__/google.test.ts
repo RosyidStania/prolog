@@ -49,7 +49,6 @@ describe("Google OAuth helpers, encryption & invalid_grant handling (TC-S1-07..T
     expect(scopes.some((s) => s.includes("/documents"))).toBe(false);
     expect(scopes.some((s) => s.includes("/spreadsheets"))).toBe(false);
 
-    // Incremental export scopes (for S4) only when explicitly requested
     const exportUrl = new URL(
       buildGoogleAuthorizeUrl({
         state: "state-exp",
@@ -111,7 +110,6 @@ describe("Google OAuth helpers, encryption & invalid_grant handling (TC-S1-07..T
         .values({
           name: "Mahasiswa Google",
           email: `s1c-google-${randomUUID()}@prolog.test`,
-          passwordHash: "hash",
         })
         .returning({ id: users.id });
       createdUserIds.push(user.id);
@@ -127,8 +125,8 @@ describe("Google OAuth helpers, encryption & invalid_grant handling (TC-S1-07..T
       await upsertGoogleLinkedAccount(
         {
           userId: user.id,
-          providerAccountId: "google-sub-1",
-          providerUsername: "mhs@gmail.com",
+          providerUserId: "google-sub-1",
+          accountLabel: "mhs@gmail.com",
           accessToken: rawAccess,
           refreshToken: rawRefresh,
           expiresAt: new Date(nowMs - 10_000),
@@ -146,12 +144,11 @@ describe("Google OAuth helpers, encryption & invalid_grant handling (TC-S1-07..T
             eq(linkedAccounts.provider, "google")
           )
         );
-      expect(stored.accessTokenEncrypted).not.toContain(rawAccess);
-      expect(stored.refreshTokenEncrypted).not.toContain(rawRefresh);
-      expect(decryptToken(stored.accessTokenEncrypted)).toBe(rawAccess);
-      expect(decryptToken(stored.refreshTokenEncrypted!)).toBe(rawRefresh);
+      expect(stored.accessToken).not.toContain(rawAccess);
+      expect(stored.refreshToken).not.toContain(rawRefresh);
+      expect(decryptToken(stored.accessToken)).toBe(rawAccess);
+      expect(decryptToken(stored.refreshToken!)).toBe(rawRefresh);
 
-      // Google refresh response without new refresh_token (Review Focus #1)
       const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
         new Response(
           JSON.stringify({
@@ -181,10 +178,10 @@ describe("Google OAuth helpers, encryption & invalid_grant handling (TC-S1-07..T
           )
         );
       expect(afterRefresh.status).toBe("connected");
-      expect(decryptToken(afterRefresh.accessTokenEncrypted)).toBe(
+      expect(decryptToken(afterRefresh.accessToken)).toBe(
         "ya29.a0RefreshedAccessToken333"
       );
-      expect(decryptToken(afterRefresh.refreshTokenEncrypted!)).toBe(rawRefresh);
+      expect(decryptToken(afterRefresh.refreshToken!)).toBe(rawRefresh);
       expect(afterRefresh.expiresAt!.getTime()).toBe(nowMs + 3_600_000);
     });
 
@@ -195,8 +192,8 @@ describe("Google OAuth helpers, encryption & invalid_grant handling (TC-S1-07..T
       await upsertGoogleLinkedAccount(
         {
           userId: user.id,
-          providerAccountId: "google-sub-2",
-          providerUsername: "expired@gmail.com",
+          providerUserId: "google-sub-2",
+          accountLabel: "expired@gmail.com",
           accessToken: "ya29.a0OldExpiredToken444",
           refreshToken: "1//0gExpiredSevenDayToken555",
           expiresAt: new Date(nowMs - 5_000),
@@ -243,7 +240,6 @@ describe("Google OAuth helpers, encryption & invalid_grant handling (TC-S1-07..T
         );
       expect(relinkRow.status).toBe("needs_relink");
 
-      // Subsequent call short-circuits without calling fetch
       const secondFetch = vi.fn<typeof fetch>();
       await expect(
         getValidGoogleAccessToken(user.id, {
@@ -256,13 +252,12 @@ describe("Google OAuth helpers, encryption & invalid_grant handling (TC-S1-07..T
       ).rejects.toBeInstanceOf(GoogleRelinkRequiredError);
       expect(secondFetch).not.toHaveBeenCalled();
 
-      // Transient 503 preserves connected status
       const transientUser = await createTestUser();
       await upsertGoogleLinkedAccount(
         {
           userId: transientUser.id,
-          providerAccountId: "google-sub-3",
-          providerUsername: "transient@gmail.com",
+          providerUserId: "google-sub-3",
+          accountLabel: "transient@gmail.com",
           accessToken: "ya29.a0TransientOld666",
           refreshToken: "1//0gTransientRefresh777",
           expiresAt: new Date(nowMs - 5_000),
@@ -323,8 +318,8 @@ describe("Google OAuth helpers, encryption & invalid_grant handling (TC-S1-07..T
       await upsertGoogleLinkedAccount(
         {
           userId: user.id,
-          providerAccountId: "google-sub-rate",
-          providerUsername: "rate@gmail.com",
+          providerUserId: "google-sub-rate",
+          accountLabel: "rate@gmail.com",
           accessToken: "ya29.a0RateOld111",
           refreshToken: "1//0gRateRefresh222",
           expiresAt: new Date(nowMs - 5_000),
@@ -368,13 +363,13 @@ describe("Google OAuth helpers, encryption & invalid_grant handling (TC-S1-07..T
       }
     });
 
-    it("preserves refresh_token_encrypted on re-upsert only when providerAccountId matches", async () => {
+    it("preserves refresh_token on re-upsert for same providerUserId and stores separate row for different providerUserId", async () => {
       const user = await createTestUser();
       await upsertGoogleLinkedAccount(
         {
           userId: user.id,
-          providerAccountId: "google-sub-first",
-          providerUsername: "first@gmail.com",
+          providerUserId: "google-sub-first",
+          accountLabel: "first@gmail.com",
           accessToken: "ya29.a0FirstAccess",
           refreshToken: "1//0gFirstRefreshToken",
           expiresAt: new Date(Date.now() + 3600_000),
@@ -387,8 +382,8 @@ describe("Google OAuth helpers, encryption & invalid_grant handling (TC-S1-07..T
       await upsertGoogleLinkedAccount(
         {
           userId: user.id,
-          providerAccountId: "google-sub-first",
-          providerUsername: "first@gmail.com",
+          providerUserId: "google-sub-first",
+          accountLabel: "first@gmail.com",
           accessToken: "ya29.a0SecondAccess",
           refreshToken: null,
           expiresAt: new Date(Date.now() + 3600_000),
@@ -403,20 +398,21 @@ describe("Google OAuth helpers, encryption & invalid_grant handling (TC-S1-07..T
         .where(
           and(
             eq(linkedAccounts.userId, user.id),
-            eq(linkedAccounts.provider, "google")
+            eq(linkedAccounts.provider, "google"),
+            eq(linkedAccounts.providerUserId, "google-sub-first")
           )
         );
-      expect(sameAccount.refreshTokenEncrypted).not.toBeNull();
-      expect(decryptToken(sameAccount.refreshTokenEncrypted!)).toBe(
+      expect(sameAccount.refreshToken).not.toBeNull();
+      expect(decryptToken(sameAccount.refreshToken!)).toBe(
         "1//0gFirstRefreshToken"
       );
 
-      // Different Google account linked without refresh_token -> clear old refresh token
+      // Different Google account -> stored as separate linked_account row
       await upsertGoogleLinkedAccount(
         {
           userId: user.id,
-          providerAccountId: "google-sub-other",
-          providerUsername: "other@gmail.com",
+          providerUserId: "google-sub-other",
+          accountLabel: "other@gmail.com",
           accessToken: "ya29.a0OtherAccess",
           refreshToken: null,
           expiresAt: new Date(Date.now() + 3600_000),
@@ -431,11 +427,12 @@ describe("Google OAuth helpers, encryption & invalid_grant handling (TC-S1-07..T
         .where(
           and(
             eq(linkedAccounts.userId, user.id),
-            eq(linkedAccounts.provider, "google")
+            eq(linkedAccounts.provider, "google"),
+            eq(linkedAccounts.providerUserId, "google-sub-other")
           )
         );
-      expect(otherAccount.providerAccountId).toBe("google-sub-other");
-      expect(otherAccount.refreshTokenEncrypted).toBeNull();
+      expect(otherAccount.providerUserId).toBe("google-sub-other");
+      expect(otherAccount.refreshToken).toBeNull();
     });
   });
 });

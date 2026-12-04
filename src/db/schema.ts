@@ -1,69 +1,28 @@
 import {
   type AnyPgColumn,
   boolean,
+  check,
   date,
   index,
   integer,
   jsonb,
-  pgEnum,
   pgTable,
   text,
   timestamp,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
-export const oauthProviderEnum = pgEnum("oauth_provider", ["github", "google"]);
-
-export const linkedAccountStatusEnum = pgEnum("linked_account_status", [
-  "connected",
-  "needs_relink",
-  "disconnected",
-]);
-
-export const syncSourceEnum = pgEnum("sync_source", [
-  "github",
-  "calendar",
-  "drive",
-]);
-
-export const syncStatusEnum = pgEnum("sync_status", [
-  "idle",
-  "syncing",
-  "error",
-]);
-
-export const activitySourceEnum = pgEnum("activity_source", [
-  "github",
-  "calendar",
-  "drive",
-  "manual",
-]);
-
-export const activityCategoryEnum = pgEnum("activity_category", [
-  "coding",
-  "meeting",
-  "document",
-  "manual",
-]);
-
-export const draftStatusEnum = pgEnum("draft_status", [
-  "pending",
-  "accepted",
-  "discarded",
-]);
-
-export const draftGroupingModeEnum = pgEnum("draft_grouping_mode", [
-  "aggregated",
-  "individual",
-]);
-
-export const reportStatusEnum = pgEnum("report_status", [
-  "queued",
-  "generating",
-  "completed",
-  "failed",
-]);
+export type OAuthProvider = "github" | "google";
+export type LinkedAccountStatus = "connected" | "needs_relink" | "disconnected";
+export type SyncSource = "github" | "calendar" | "drive";
+export type SyncStatus = "idle" | "running" | "failed";
+export type ActivitySource = "github" | "calendar" | "drive" | "manual";
+export type ActivityCategory = "coding" | "meeting" | "document" | "manual";
+export type DraftStatus = "pending" | "accepted" | "dismissed";
+export type DraftGroupingMode = "aggregated" | "individual";
+export type ReportStatus = "completed" | "failed";
 
 export type CustomFieldItem = {
   key: string;
@@ -118,28 +77,34 @@ export type TriggeredRule = {
 };
 
 /**
- * 1. users — Single-role student accounts (no mentor/supervisor role).
+ * 1. users — Single-role student accounts synced from Supabase Auth (no mentor/supervisor role).
  */
-export const users = pgTable("users", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  name: text("name").notNull(),
-  email: text("email").notNull().unique(),
-  passwordHash: text("password_hash"),
-  timezone: text("timezone").notNull().default("Asia/Jakarta"),
-  draftGroupingMode: draftGroupingModeEnum("draft_grouping_mode")
-    .notNull()
-    .default("aggregated"),
-  lastManualSyncAt: timestamp("last_manual_sync_at", { withTimezone: true }),
-  onboardingCompletedAt: timestamp("onboarding_completed_at", {
-    withTimezone: true,
-  }),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .defaultNow()
-    .notNull(),
-  updatedAt: timestamp("updated_at", { withTimezone: true })
-    .defaultNow()
-    .notNull(),
-}).enableRLS();
+export const users = pgTable(
+  "users",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    name: text("name").notNull(),
+    email: text("email").notNull().unique(),
+    timezone: text("timezone").notNull().default("Asia/Jakarta"),
+    draftGroupingMode: text("draft_grouping_mode")
+      .$type<DraftGroupingMode>()
+      .notNull()
+      .default("aggregated"),
+    lastManualSyncAt: timestamp("last_manual_sync_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    check(
+      "users_draft_grouping_mode_check",
+      sql`${table.draftGroupingMode} IN ('aggregated', 'individual')`
+    ),
+  ]
+).enableRLS();
 
 /**
  * 2. internships — Student internship profile, weekly target hours, custom header fields, and export template.
@@ -152,13 +117,11 @@ export const internships = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     companyName: text("company_name").notNull(),
-    roleTitle: text("role_title").notNull(),
-    supervisorName: text("supervisor_name"),
+    position: text("position").notNull(),
     startDate: date("start_date").notNull(),
-    endDate: date("end_date"),
-    weeklyTargetHours: integer("weekly_target_hours").notNull().default(40),
-    allowedRepos: jsonb("allowed_repos").$type<string[]>().notNull().default([]),
-    privateReposOptIn: boolean("private_repos_opt_in").notNull().default(false),
+    endDate: date("end_date").notNull(),
+    targetHoursPerWeek: integer("target_hours_per_week").notNull().default(40),
+    supervisorName: text("supervisor_name"),
     customFields: jsonb("custom_fields")
       .$type<CustomFieldItem[]>()
       .notNull()
@@ -171,11 +134,17 @@ export const internships = pgTable(
       .defaultNow()
       .notNull(),
   },
-  (table) => [uniqueIndex("internships_user_id_uidx").on(table.userId)]
+  (table) => [
+    uniqueIndex("internships_user_id_uidx").on(table.userId),
+    check(
+      "internships_target_hours_check",
+      sql`${table.targetHoursPerWeek} BETWEEN 1 AND 80`
+    ),
+  ]
 ).enableRLS();
 
 /**
- * 3. linked_accounts — OAuth links for GitHub & Google with AES-256-GCM encrypted tokens.
+ * 3. linked_accounts — OAuth links for GitHub & Google with AES-256-GCM encrypted tokens, allowlisted repos & 9route config.
  */
 export const linkedAccounts = pgTable(
   "linked_accounts",
@@ -184,19 +153,21 @@ export const linkedAccounts = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    provider: oauthProviderEnum("provider").notNull(),
-    providerAccountId: text("provider_account_id").notNull(),
-    providerUsername: text("provider_username"),
-    accountLabel: text("account_label"),
+    provider: text("provider").$type<OAuthProvider>().notNull(),
+    providerUserId: text("provider_user_id").notNull(),
+    accountLabel: text("account_label").notNull(),
+    accessToken: text("access_token").notNull(),
+    refreshToken: text("refresh_token"),
     scopes: jsonb("scopes").$type<string[]>().notNull().default([]),
     allowlistedRepos: jsonb(
       "allowlisted_repos"
     ).$type<AllowlistedReposConfig | null>(),
     sourceConfig: jsonb("source_config").$type<GoogleSourceConfig | null>(),
-    accessTokenEncrypted: text("access_token_encrypted").notNull(),
-    refreshTokenEncrypted: text("refresh_token_encrypted"),
+    status: text("status")
+      .$type<LinkedAccountStatus>()
+      .notNull()
+      .default("connected"),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
-    status: linkedAccountStatusEnum("status").notNull().default("connected"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -205,16 +176,25 @@ export const linkedAccounts = pgTable(
       .notNull(),
   },
   (table) => [
-    uniqueIndex("linked_accounts_user_provider_uidx").on(
+    uniqueIndex("linked_accounts_user_provider_uid_uidx").on(
       table.userId,
-      table.provider
+      table.provider,
+      table.providerUserId
     ),
     index("linked_accounts_user_provider_idx").on(table.userId, table.provider),
+    check(
+      "linked_accounts_provider_check",
+      sql`${table.provider} IN ('github', 'google')`
+    ),
+    check(
+      "linked_accounts_status_check",
+      sql`${table.status} IN ('connected', 'needs_relink', 'disconnected')`
+    ),
   ]
 ).enableRLS();
 
 /**
- * 4. sync_states — Per-source cursor tokens, atomic lock, sync status, and timestamps for polling.
+ * 4. sync_states — Per-account & source cursor tokens, atomic lock, sync status, and timestamps.
  */
 export const syncStates = pgTable(
   "sync_states",
@@ -223,16 +203,15 @@ export const syncStates = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    linkedAccountId: uuid("linked_account_id").references(
-      () => linkedAccounts.id,
-      { onDelete: "cascade" }
-    ),
-    source: syncSourceEnum("source").notNull(),
-    status: syncStatusEnum("status").notNull().default("idle"),
+    linkedAccountId: uuid("linked_account_id")
+      .notNull()
+      .references(() => linkedAccounts.id, { onDelete: "cascade" }),
+    source: text("source").$type<SyncSource>().notNull(),
     cursorToken: text("cursor_token"),
+    status: text("status").$type<SyncStatus>().notNull().default("idle"),
     lockedUntil: timestamp("locked_until", { withTimezone: true }),
     lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
-    lastError: text("last_error"),
+    errorMessage: text("error_message"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -241,8 +220,20 @@ export const syncStates = pgTable(
       .notNull(),
   },
   (table) => [
-    uniqueIndex("sync_states_user_source_uidx").on(table.userId, table.source),
+    uniqueIndex("sync_states_account_source_uidx").on(
+      table.linkedAccountId,
+      table.source
+    ),
     index("sync_states_cron_idx").on(table.status, table.lastSyncedAt),
+    index("sync_states_user_idx").on(table.userId),
+    check(
+      "sync_states_source_check",
+      sql`${table.source} IN ('github', 'calendar', 'drive')`
+    ),
+    check(
+      "sync_states_status_check",
+      sql`${table.status} IN ('idle', 'running', 'failed')`
+    ),
   ]
 ).enableRLS();
 
@@ -266,20 +257,18 @@ export const activities = pgTable(
       (): AnyPgColumn => draftEntries.id,
       { onDelete: "set null" }
     ),
-    source: activitySourceEnum("source").notNull(),
-    category: activityCategoryEnum("category").notNull(),
+    source: text("source").$type<ActivitySource>().notNull(),
     externalId: text("external_id").notNull(),
+    category: text("category").$type<ActivityCategory>().notNull(),
     title: text("title").notNull(),
-    summary: text("summary"),
-    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     durationMinutes: integer("duration_minutes").notNull().default(0),
     isDurationEstimated: boolean("is_duration_estimated")
       .notNull()
       .default(false),
-    externalUrl: text("external_url"),
-    metadata: jsonb("metadata").$type<Record<string, unknown>>(),
-    metadataPrunedAt: timestamp("metadata_pruned_at", { withTimezone: true }),
+    rawMetadata: jsonb("raw_metadata").$type<Record<string, unknown>>(),
+    prunedAt: timestamp("pruned_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -293,13 +282,21 @@ export const activities = pgTable(
       table.source,
       table.externalId
     ),
-    index("activities_user_occurred_idx").on(table.userId, table.occurredAt),
+    index("activities_user_started_idx").on(table.userId, table.startedAt),
     index("activities_draft_entry_id_idx").on(table.draftEntryId),
+    check(
+      "activities_source_check",
+      sql`${table.source} IN ('github', 'calendar', 'drive', 'manual')`
+    ),
+    check(
+      "activities_category_check",
+      sql`${table.category} IN ('coding', 'meeting', 'document', 'manual')`
+    ),
   ]
 ).enableRLS();
 
 /**
- * 6. draft_entries — Daily reviewable log entries (aggregated or 1:1, accept / edit impact / discard).
+ * 6. draft_entries — Daily reviewable log entries (aggregated or 1:1, accept / edit impact / dismiss).
  */
 export const draftEntries = pgTable(
   "draft_entries",
@@ -308,21 +305,18 @@ export const draftEntries = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    activityId: uuid("activity_id").references(() => activities.id, {
-      onDelete: "set null",
-    }),
-    entryDate: date("entry_date").notNull(),
-    source: activitySourceEnum("source").notNull(),
-    category: activityCategoryEnum("category").notNull(),
+    workDate: date("work_date").notNull(),
+    category: text("category").$type<ActivityCategory>().notNull(),
+    source: text("source").$type<ActivitySource>().notNull(),
     title: text("title").notNull(),
-    summary: text("summary"),
+    summary: text("summary").notNull(),
+    impactNote: text("impact_note"),
     durationMinutes: integer("duration_minutes").notNull().default(0),
     isDurationEstimated: boolean("is_duration_estimated")
       .notNull()
       .default(false),
     sourceItemCount: integer("source_item_count").notNull().default(1),
-    impact: text("impact"),
-    status: draftStatusEnum("status").notNull().default("pending"),
+    status: text("status").$type<DraftStatus>().notNull().default("pending"),
     hasDensityFlag: boolean("has_density_flag").notNull().default(false),
     densityFlagReasons: jsonb("density_flag_reasons")
       .$type<string[]>()
@@ -339,10 +333,21 @@ export const draftEntries = pgTable(
   (table) => [
     index("draft_entries_user_date_status_idx").on(
       table.userId,
-      table.entryDate,
+      table.workDate,
       table.status
     ),
-    index("draft_entries_activity_id_idx").on(table.activityId),
+    check(
+      "draft_entries_status_check",
+      sql`${table.status} IN ('pending', 'accepted', 'dismissed')`
+    ),
+    check(
+      "draft_entries_source_check",
+      sql`${table.source} IN ('github', 'calendar', 'drive', 'manual')`
+    ),
+    check(
+      "draft_entries_category_check",
+      sql`${table.category} IN ('coding', 'meeting', 'document', 'manual')`
+    ),
   ]
 ).enableRLS();
 
@@ -359,12 +364,10 @@ export const reports = pgTable(
     title: text("title").notNull(),
     periodStart: date("period_start").notNull(),
     periodEnd: date("period_end").notNull(),
-    status: reportStatusEnum("status").notNull().default("completed"),
-    filename: text("filename"),
-    googleDocUrl: text("google_doc_url"),
-    googleSheetUrl: text("google_sheet_url"),
-    errorMessage: text("error_message"),
     entryCount: integer("entry_count").notNull().default(0),
+    filename: text("filename").notNull(),
+    status: text("status").$type<ReportStatus>().notNull().default("completed"),
+    errorMessage: text("error_message"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -374,6 +377,10 @@ export const reports = pgTable(
   },
   (table) => [
     index("reports_user_created_idx").on(table.userId, table.createdAt),
+    check(
+      "reports_status_check",
+      sql`${table.status} IN ('completed', 'failed')`
+    ),
   ]
 ).enableRLS();
 
@@ -388,7 +395,7 @@ export const wellbeingSignals = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     signalDate: date("signal_date").notNull(),
-    densityScore: integer("density_score").notNull().default(0),
+    score: integer("score").notNull().default(0),
     triggeredRules: jsonb("triggered_rules")
       .$type<TriggeredRule[]>()
       .notNull()
@@ -407,5 +414,6 @@ export const wellbeingSignals = pgTable(
       table.userId,
       table.signalDate
     ),
+    check("wellbeing_signals_score_check", sql`${table.score} BETWEEN 0 AND 3`),
   ]
 ).enableRLS();

@@ -1,14 +1,7 @@
-import { eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { getDb, users } from "@/db";
-import {
-  buildSessionCookieOptions,
-  createSessionToken,
-  normalizeEmail,
-  SESSION_COOKIE_NAME,
-  verifyPassword,
-} from "@/lib/auth";
+import { syncPublicUserFromSupabase } from "@/lib/auth/guard";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 const INVALID_CREDENTIALS_MESSAGE = "Email atau kata sandi tidak valid.";
 
@@ -36,51 +29,37 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const normalizedEmail = normalizeEmail(parsed.data.email);
-  const db = getDb();
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) {
+    return NextResponse.json(
+      { error: "Supabase Auth belum dikonfigurasi di server." },
+      { status: 503 }
+    );
+  }
 
-  const [found] = await db
-    .select({
-      id: users.id,
-      name: users.name,
-      email: users.email,
-      passwordHash: users.passwordHash,
-      timezone: users.timezone,
-      onboardingCompletedAt: users.onboardingCompletedAt,
-    })
-    .from(users)
-    .where(eq(users.email, normalizedEmail))
-    .limit(1);
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: parsed.data.email.trim().toLowerCase(),
+    password: parsed.data.password,
+  });
 
-  if (!found || !found.passwordHash) {
+  if (error || !data.user) {
     return NextResponse.json(
       { error: INVALID_CREDENTIALS_MESSAGE },
       { status: 401 }
     );
   }
 
-  const valid = await verifyPassword(parsed.data.password, found.passwordHash);
-  if (!valid) {
-    return NextResponse.json(
-      { error: INVALID_CREDENTIALS_MESSAGE },
-      { status: 401 }
-    );
-  }
-
-  const safeUser = {
-    id: found.id,
-    name: found.name,
-    email: found.email,
-    timezone: found.timezone,
-    onboardingCompletedAt: found.onboardingCompletedAt,
-  };
-
-  const token = createSessionToken(safeUser.id);
-  const response = NextResponse.json({ user: safeUser }, { status: 200 });
-  response.cookies.set(
-    SESSION_COOKIE_NAME,
-    token,
-    buildSessionCookieOptions()
+  const syncedUser = await syncPublicUserFromSupabase(data.user);
+  return NextResponse.json(
+    {
+      user: syncedUser ?? {
+        id: data.user.id,
+        name: "Mahasiswa",
+        email: data.user.email ?? parsed.data.email.trim().toLowerCase(),
+        timezone: "Asia/Jakarta",
+        draftGroupingMode: "aggregated",
+      },
+    },
+    { status: 200 }
   );
-  return response;
 }

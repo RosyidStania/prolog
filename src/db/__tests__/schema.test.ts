@@ -26,7 +26,6 @@ describe("S0 database schema integration (TC-S0-01..TC-S0-03)", () => {
   beforeAll(async () => {
     const migrationsFolder = path.resolve(process.cwd(), "drizzle");
     await migrate(db, { migrationsFolder });
-    // Review Focus #5: second migrate() call must be a clean idempotent no-op
     await migrate(db, { migrationsFolder });
   });
 
@@ -70,6 +69,9 @@ describe("S0 database schema integration (TC-S0-01..TC-S0-03)", () => {
     const colNames = userCols.rows.map((c) => c.column_name);
     expect(colNames).not.toContain("role");
     expect(colNames).not.toContain("mentor_id");
+    expect(colNames).not.toContain("password_hash");
+    expect(colNames).toContain("draft_grouping_mode");
+    expect(colNames).toContain("last_manual_sync_at");
   });
 
   it("TC-S0-02: enforces unique(user_id, source, external_id), supports idempotent upsert, and allows same external_id across different users", async () => {
@@ -78,7 +80,6 @@ describe("S0 database schema integration (TC-S0-01..TC-S0-03)", () => {
       .values({
         name: "Mahasiswa A",
         email: `s0-a-${randomUUID()}@prolog.test`,
-        passwordHash: "hash-a",
       })
       .returning();
     createdUserIds.push(userA.id);
@@ -88,12 +89,11 @@ describe("S0 database schema integration (TC-S0-01..TC-S0-03)", () => {
       .values({
         name: "Mahasiswa B",
         email: `s0-b-${randomUUID()}@prolog.test`,
-        passwordHash: "hash-b",
       })
       .returning();
     createdUserIds.push(userB.id);
 
-    const occurredAt = new Date("2026-12-01T09:00:00Z");
+    const startedAt = new Date("2026-12-01T09:00:00Z");
 
     await db.insert(activities).values({
       userId: userA.id,
@@ -101,11 +101,10 @@ describe("S0 database schema integration (TC-S0-01..TC-S0-03)", () => {
       category: "coding",
       externalId: "commit:abc123",
       title: "feat: initial commit",
-      occurredAt,
+      startedAt,
       durationMinutes: 30,
     });
 
-    // Duplicate insert for same user + source + external_id must be rejected
     await expect(
       db.insert(activities).values({
         userId: userA.id,
@@ -113,11 +112,10 @@ describe("S0 database schema integration (TC-S0-01..TC-S0-03)", () => {
         category: "coding",
         externalId: "commit:abc123",
         title: "duplicate",
-        occurredAt,
+        startedAt,
       })
     ).rejects.toThrow();
 
-    // Idempotent upsert via onConflictDoUpdate must update in-place without duplicating
     await db
       .insert(activities)
       .values({
@@ -126,7 +124,7 @@ describe("S0 database schema integration (TC-S0-01..TC-S0-03)", () => {
         category: "coding",
         externalId: "commit:abc123",
         title: "feat: updated commit title",
-        occurredAt,
+        startedAt,
         durationMinutes: 45,
       })
       .onConflictDoUpdate({
@@ -141,7 +139,6 @@ describe("S0 database schema integration (TC-S0-01..TC-S0-03)", () => {
     expect(rowsA).toHaveLength(1);
     expect(rowsA[0].title).toBe("feat: updated commit title");
 
-    // Review Focus #4: User B can insert the exact same (source, external_id)
     await expect(
       db.insert(activities).values({
         userId: userB.id,
@@ -149,7 +146,7 @@ describe("S0 database schema integration (TC-S0-01..TC-S0-03)", () => {
         category: "coding",
         externalId: "commit:abc123",
         title: "feat: co-authored commit",
-        occurredAt,
+        startedAt,
       })
     ).resolves.toBeDefined();
   });
@@ -160,7 +157,6 @@ describe("S0 database schema integration (TC-S0-01..TC-S0-03)", () => {
       .values({
         name: "Mahasiswa Enum",
         email: `s0-enum-${randomUUID()}@prolog.test`,
-        passwordHash: "hash",
       })
       .returning();
     createdUserIds.push(user.id);
@@ -173,13 +169,13 @@ describe("S0 database schema integration (TC-S0-01..TC-S0-03)", () => {
         category: source === "manual" ? "manual" : "coding",
         externalId: `ext-${source}`,
         title: `Activity ${source}`,
-        occurredAt: new Date("2026-12-01T10:00:00Z"),
+        startedAt: new Date("2026-12-01T10:00:00Z"),
       });
     }
 
     await expect(
       db.execute(sql`
-        INSERT INTO activities (user_id, source, category, external_id, title, occurred_at)
+        INSERT INTO activities (user_id, source, category, external_id, title, started_at)
         VALUES (${user.id}, 'gmail', 'document', 'msg-1', 'Disallowed Gmail', NOW())
       `)
     ).rejects.toThrow();

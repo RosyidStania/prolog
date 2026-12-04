@@ -46,7 +46,6 @@ describe("Google Calendar Metadata Connector (TC-S2-04)", () => {
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
-            nextSyncToken: "cal-sync-tok-99",
             items: [
               {
                 id: "evt-timed-2",
@@ -63,6 +62,8 @@ describe("Google Calendar Metadata Connector (TC-S2-04)", () => {
 
     const result = await fetchCalendarActivities({
       accessToken: "ya29.a0CalTestToken",
+      sourceConfig: null,
+      accountLabel: "kampus@example.com",
       timeMin: "2026-12-01T00:00:00Z",
       timeMax: "2026-12-03T00:00:00Z",
       fetchImpl: fetchMock,
@@ -71,32 +72,34 @@ describe("Google Calendar Metadata Connector (TC-S2-04)", () => {
     const firstUrl = String(fetchMock.mock.calls[0]?.[0] ?? "");
     expect(firstUrl).toContain("singleEvents=true");
     expect(firstUrl).toContain("showDeleted=true");
+    expect(firstUrl).toContain("orderBy=startTime");
+    expect(firstUrl).toContain("/calendars/primary/events");
 
     expect(result.activities).toHaveLength(3);
-    expect(result.removedExternalIds).toEqual(["event:evt-cancelled-1"]);
-    expect(result.nextCursor).toBe("cal-sync-tok-99");
+    expect(result.removedExternalIds).toEqual(["event:primary:evt-cancelled-1"]);
+    expect(result.nextCursor).toBeNull();
 
     const timed = result.activities.find(
-      (a) => a.externalId === "event:evt-timed-1"
+      (a) => a.externalId === "event:primary:evt-timed-1"
     );
     expect(timed?.category).toBe("meeting");
     expect(timed?.source).toBe("calendar");
     expect(timed?.durationMinutes).toBe(90);
-    expect(timed?.metadata.isAllDay).toBe(false);
-    expect(timed?.metadata.attendeeCount).toBe(2);
+    expect(timed?.metadata.is_all_day).toBe(false);
+    expect(timed?.metadata.attendee_count).toBe(2);
     expect(JSON.stringify(timed)).not.toContain("Confidential agenda");
 
     const allDay = result.activities.find(
-      (a) => a.externalId === "event:evt-allday-1"
+      (a) => a.externalId === "event:primary:evt-allday-1"
     );
     expect(allDay).toBeDefined();
     expect(Number.isNaN(allDay?.durationMinutes)).toBe(false);
     expect(allDay?.durationMinutes).toBe(0);
-    expect(allDay?.metadata.isAllDay).toBe(true);
+    expect(allDay?.metadata.is_all_day).toBe(true);
     expect(Number.isNaN(allDay?.occurredAt.getTime())).toBe(false);
 
     const page2Event = result.activities.find(
-      (a) => a.externalId === "event:evt-timed-2"
+      (a) => a.externalId === "event:primary:evt-timed-2"
     );
     expect(page2Event?.durationMinutes).toBe(45);
   });
@@ -114,8 +117,56 @@ describe("Google Calendar Metadata Connector (TC-S2-04)", () => {
     await expect(
       fetchCalendarActivities({
         accessToken: "ya29.a0ExpiredCalToken",
+        sourceConfig: null,
+        accountLabel: "kampus@example.com",
         fetchImpl: fetchMock,
       })
     ).rejects.toBeInstanceOf(GoogleRelinkRequiredError);
+  });
+
+  const okResponse = (items: unknown[]) =>
+    new Response(JSON.stringify({ items }), { status: 200 });
+
+  it("routes requests to selected_calendar_ids and skips when calendar_enabled=false", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => okResponse([]));
+    await fetchCalendarActivities({
+      accessToken: "t",
+      accountLabel: "a",
+      sourceConfig: { calendar_enabled: true, selected_calendar_ids: ["primary", "team@group.calendar.google.com"] },
+      fetchImpl: fetchMock,
+    });
+    const urls = fetchMock.mock.calls.map(([u]) => String(u));
+    expect(urls).toHaveLength(2);
+    expect(urls[1]).toContain(encodeURIComponent("team@group.calendar.google.com"));
+
+    const disabled = vi.fn<typeof fetch>();
+    const result = await fetchCalendarActivities({
+      accessToken: "t",
+      accountLabel: "a",
+      sourceConfig: { calendar_enabled: false, selected_calendar_ids: ["primary"] },
+      fetchImpl: disabled,
+    });
+    expect(disabled).not.toHaveBeenCalled();
+    expect(result.activities).toHaveLength(0);
+  });
+
+  it("gives timed events a minimum of 1 minute and keeps 0 only for all-day events", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      okResponse([
+        { id: "zero", summary: "Zero", start: { dateTime: "2026-12-01T09:00:00Z" }, end: { dateTime: "2026-12-01T09:00:00Z" } },
+        { id: "short", summary: "Short", start: { dateTime: "2026-12-01T09:00:00Z" }, end: { dateTime: "2026-12-01T09:00:20Z" } },
+        { id: "day", summary: "Day", start: { date: "2026-12-02" }, end: { date: "2026-12-03" } },
+      ])
+    );
+    const result = await fetchCalendarActivities({
+      accessToken: "t",
+      accountLabel: "a",
+      sourceConfig: null,
+      fetchImpl: fetchMock,
+    });
+    const byId = Object.fromEntries(result.activities.map((a) => [a.externalId, a.durationMinutes]));
+    expect(byId["event:primary:zero"]).toBe(1);
+    expect(byId["event:primary:short"]).toBe(1);
+    expect(byId["event:primary:day"]).toBe(0);
   });
 });

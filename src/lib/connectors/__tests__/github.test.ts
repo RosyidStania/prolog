@@ -45,6 +45,7 @@ describe("GitHub Metadata Connector (TC-S1-11, TC-S2-01..TC-S2-03)", () => {
     const result = await fetchGitHubActivities({
       accessToken: "gho_testToken123",
       allowedRepos: ["octo/prolog"],
+      accountLogin: "octo",
       fetchImpl: fetchMock,
     });
 
@@ -66,6 +67,7 @@ describe("GitHub Metadata Connector (TC-S1-11, TC-S2-01..TC-S2-03)", () => {
     const emptyResult = await fetchGitHubActivities({
       accessToken: "gho_testToken123",
       allowedRepos: [],
+      accountLogin: "octo",
       fetchImpl: emptyFetch,
     });
     expect(emptyResult.activities).toHaveLength(0);
@@ -73,16 +75,18 @@ describe("GitHub Metadata Connector (TC-S1-11, TC-S2-01..TC-S2-03)", () => {
 
     const fetchMock = vi
       .fn<typeof fetch>()
-      .mockResolvedValue(
-        new Response(JSON.stringify([]), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        })
+      .mockImplementation(
+        async () =>
+          new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          })
       );
 
     await fetchGitHubActivities({
       accessToken: "gho_testToken123",
       allowedRepos: ["octo/allowed-only"],
+      accountLogin: "octo",
       fetchImpl: fetchMock,
     });
 
@@ -162,6 +166,7 @@ describe("GitHub Metadata Connector (TC-S1-11, TC-S2-01..TC-S2-03)", () => {
     const result = await fetchGitHubActivities({
       accessToken: "gho_testToken123",
       allowedRepos: ["octo/app"],
+      accountLogin: "octo",
       fetchImpl: fetchMock,
     });
 
@@ -217,6 +222,7 @@ describe("GitHub Metadata Connector (TC-S1-11, TC-S2-01..TC-S2-03)", () => {
     const okResult = await fetchGitHubActivities({
       accessToken: "gho_rateLimitSecret999",
       allowedRepos: ["octo/app"],
+      accountLogin: "octo",
       fetchImpl: retryFetch,
       sleepImpl: sleepMock,
       nowMs: () => nowMs,
@@ -238,6 +244,7 @@ describe("GitHub Metadata Connector (TC-S1-11, TC-S2-01..TC-S2-03)", () => {
       await fetchGitHubActivities({
         accessToken: "gho_rateLimitSecret999",
         allowedRepos: ["octo/app"],
+        accountLogin: "octo",
         fetchImpl: exhaustedFetch,
         sleepImpl: vi.fn(async () => {}),
         maxRateLimitRetries: 1,
@@ -267,31 +274,101 @@ describe("GitHub Metadata Connector (TC-S1-11, TC-S2-01..TC-S2-03)", () => {
     const emptyRepoResult = await fetchGitHubActivities({
       accessToken: "gho_testToken123",
       allowedRepos: ["octo/brand-new-empty"],
+      accountLogin: "octo",
       fetchImpl: emptyRepoFetch,
     });
     expect(emptyRepoResult.activities).toHaveLength(0);
 
-    // 403 secondary rate limit with long reset (> 60s) fails fast without sleeping
-    const farResetSec = Math.floor((nowMs + 30 * 60_000) / 1000);
-    const longSleepMock = vi.fn(async () => {});
-    const farLimitFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
-      new Response("You have exceeded a secondary rate limit", {
-        status: 403,
-        headers: {
-          "x-ratelimit-remaining": "4500",
-          "x-ratelimit-reset": String(farResetSec),
-        },
-      })
-    );
-    await expect(
-      fetchGitHubActivities({
-        accessToken: "gho_testToken123",
-        allowedRepos: ["octo/app"],
-        fetchImpl: farLimitFetch,
-        sleepImpl: longSleepMock,
-        nowMs: () => nowMs,
-      })
-    ).rejects.toBeInstanceOf(ConnectorRateLimitError);
-    expect(longSleepMock).not.toHaveBeenCalled();
+    // 403 secondary rate limit without usable wait headers waits >= 60s before retrying
+    const secondarySleeps: number[] = [];
+    const secondaryFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response("You have exceeded a secondary rate limit", {
+          status: 403,
+          headers: { "x-ratelimit-remaining": "4500" },
+        })
+      )
+      .mockImplementation(
+        async () =>
+          new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          })
+      );
+    await fetchGitHubActivities({
+      accessToken: "gho_testToken123",
+      allowedRepos: ["octo/app"],
+      accountLogin: "octo",
+      fetchImpl: secondaryFetch,
+      sleepImpl: async (ms) => {
+        secondarySleeps.push(ms);
+      },
+      nowMs: () => nowMs,
+    });
+    expect(secondarySleeps).toEqual([60_000]);
+  });
+
+  it("filters commits and issues by the linked account (author/creator params and login)", async () => {
+    const seen: string[] = [];
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      seen.push(url);
+      const body = url.includes("/commits")
+        ? [
+            { sha: "mine", commit: { message: "m", author: { date: "2026-12-01T10:00:00Z" } }, author: { login: "Octo" } },
+            { sha: "teammate", commit: { message: "t", author: { date: "2026-12-01T11:00:00Z" } }, author: { login: "teammate" } },
+          ]
+        : [
+            { number: 1, title: "mine", state: "open", updated_at: "2026-12-01T10:00:00Z", user: { login: "octo" } },
+            { number: 2, title: "theirs", state: "open", updated_at: "2026-12-01T10:00:00Z", user: { login: "teammate" } },
+          ];
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+
+    const result = await fetchGitHubActivities({
+      accessToken: "gho_testToken123",
+      allowedRepos: ["octo/shared"],
+      accountLogin: "octo",
+      fetchImpl: fetchMock,
+    });
+
+    expect(new URL(seen[0]).searchParams.get("author")).toBe("octo");
+    expect(new URL(seen[1]).searchParams.get("creator")).toBe("octo");
+    expect(result.activities.map((a) => a.externalId).sort()).toEqual([
+      "commit:octo/shared:mine",
+      "issue:octo/shared#1",
+    ]);
+  });
+
+  it("follows Link pagination past 10 pages without dropping data", async () => {
+    const TOTAL_PAGES = 12;
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input));
+      if (!url.pathname.endsWith("/commits")) {
+        return new Response("[]", { status: 200 });
+      }
+      const page = Number(url.searchParams.get("page") ?? "1");
+      const headers: Record<string, string> = {};
+      if (page < TOTAL_PAGES) {
+        headers.link = `<https://api.github.com/repositories/1/commits?page=${page + 1}>; rel="next"`;
+      }
+      return new Response(
+        JSON.stringify([
+          { sha: `sha${page}`, commit: { message: "c", author: { date: "2026-12-01T10:00:00Z" } }, author: { login: "octo" } },
+        ]),
+        { status: 200, headers }
+      );
+    });
+
+    const result = await fetchGitHubActivities({
+      accessToken: "gho_testToken123",
+      allowedRepos: ["octo/big"],
+      accountLogin: "octo",
+      fetchImpl: fetchMock,
+    });
+
+    expect(result.activities).toHaveLength(TOTAL_PAGES);
+    expect(result.activities.every((a) => a.metadata.unit_key === "octo/big")).toBe(true);
   });
 });

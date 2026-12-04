@@ -120,8 +120,8 @@ export async function GET(request: NextRequest) {
 
     await upsertGoogleLinkedAccount({
       userId: user.id,
-      providerAccountId: googleUser.sub,
-      providerUsername: googleUser.email,
+      providerUserId: googleUser.sub,
+      accountLabel: googleUser.email,
       accessToken: tokenData.accessToken,
       refreshToken: tokenData.refreshToken,
       expiresAt: tokenData.expiresAt,

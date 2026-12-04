@@ -1,20 +1,31 @@
 import type {
+  ActivityCategory,
+  ActivitySource,
   AllowlistedReposConfig,
   CustomFieldItem,
   DensityRuleCode,
+  DraftGroupingMode,
+  DraftStatus,
   ExportTemplateConfig,
   GoogleSourceConfig,
+  LinkedAccountStatus,
+  OAuthProvider,
+  ReportStatus,
+  SyncSource,
+  SyncStatus,
 } from "@/db/schema";
 
-export type OAuthProvider = "github" | "google";
-export type LinkedAccountStatus = "connected" | "needs_relink" | "disconnected";
-export type SyncSource = "github" | "calendar" | "drive";
-export type SyncStatus = "idle" | "syncing" | "error";
-export type ActivitySource = "github" | "calendar" | "drive" | "manual";
-export type ActivityCategory = "coding" | "meeting" | "document" | "manual";
-export type DraftStatus = "pending" | "accepted" | "discarded";
-export type DraftGroupingMode = "aggregated" | "individual";
-export type ReportStatus = "queued" | "generating" | "completed" | "failed";
+export type {
+  ActivityCategory,
+  ActivitySource,
+  DraftGroupingMode,
+  DraftStatus,
+  LinkedAccountStatus,
+  OAuthProvider,
+  ReportStatus,
+  SyncSource,
+  SyncStatus,
+};
 
 export type ActionResult<T> =
   | { ok: true; data: T }
@@ -25,69 +36,66 @@ export interface StudentProfileDTO {
   name: string;
   email: string;
   timezone: string;
-  draftGroupingMode?: DraftGroupingMode;
+  draftGroupingMode: DraftGroupingMode;
   onboardingCompleted: boolean;
 }
 
 export interface InternshipDTO {
   id: string;
   companyName: string;
-  roleTitle: string;
+  position: string;
   supervisorName: string | null;
   startDate: string;
-  endDate: string | null;
-  weeklyTargetHours: number;
-  allowedRepos: string[];
-  privateReposOptIn: boolean;
-  customFields?: CustomFieldItem[];
-  exportTemplate?: ExportTemplateConfig | null;
+  endDate: string;
+  targetHoursPerWeek: number;
+  customFields: CustomFieldItem[];
+  exportTemplate: ExportTemplateConfig | null;
 }
 
 export interface LinkedAccountDTO {
-  id?: string;
+  id: string;
   provider: OAuthProvider;
-  providerUsername: string | null;
-  accountLabel?: string | null;
+  providerUserId: string;
+  accountLabel: string;
   status: LinkedAccountStatus;
   scopes: string[];
-  allowlistedRepos?: AllowlistedReposConfig | null;
-  sourceConfig?: GoogleSourceConfig | null;
-  hasExportScopes?: boolean;
+  allowlistedRepos: AllowlistedReposConfig | null;
+  sourceConfig: GoogleSourceConfig | null;
 }
 
 export interface SyncStateDTO {
+  linkedAccountId?: string;
   source: SyncSource;
   status: SyncStatus;
   lastSyncedAt: string | null;
-  lastError: string | null;
+  errorMessage: string | null;
   lockedUntil?: string | null;
 }
 
 export interface DraftEntryDTO {
   id: string;
-  entryDate: string;
+  workDate: string;
   source: ActivitySource;
   category: ActivityCategory;
   title: string;
-  summary?: string | null;
+  summary: string;
   durationMinutes: number;
-  isDurationEstimated?: boolean;
-  sourceItemCount?: number;
-  impact: string | null;
+  isDurationEstimated: boolean;
+  sourceItemCount: number;
+  impactNote: string | null;
   status: DraftStatus;
-  hasDensityFlag?: boolean;
-  densityFlagReasons?: string[];
-  externalUrl?: string | null;
+  hasDensityFlag: boolean;
+  densityFlagReasons: string[];
 }
 
 export interface WellbeingSignalDTO {
   signalDate: string;
-  densityScore: 0 | 1 | 2 | 3;
+  score: 0 | 1 | 2 | 3;
   triggeredRules: Array<{
     code: DensityRuleCode;
     reason: string;
   }>;
-  reasons?: string[];
+  reasons: string[];
   nudgeDismissedAt: string | null;
 }
 
@@ -97,9 +105,7 @@ export interface ReportDTO {
   periodStart: string;
   periodEnd: string;
   status: ReportStatus;
-  filename?: string | null;
-  googleDocUrl?: string | null;
-  googleSheetUrl?: string | null;
+  filename: string;
   errorMessage: string | null;
   entryCount: number;
   createdAt: string;
@@ -116,5 +122,5 @@ export interface SyncTriggerResponse {
 export interface ExportReportResponse {
   reportId: string;
   status: ReportStatus;
-  filename?: string;
+  filename: string;
 }

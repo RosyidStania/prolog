@@ -6,17 +6,17 @@ const syncRequestSchema = z.object({
   sources: z
     .array(z.enum(["github", "calendar", "drive"]))
     .min(1)
-    .default(["github", "calendar", "drive"]),
+    .default(["github", "calendar"]),
 });
 
 export async function GET() {
-  const sources: SyncSource[] = ["github", "calendar", "drive"];
+  const sources: SyncSource[] = ["github", "calendar"];
   return NextResponse.json({
     syncStates: sources.map((source) => ({
       source,
       status: "idle",
       lastSyncedAt: null,
-      lastError: null,
+      errorMessage: null,
     })),
   });
 }
@@ -39,10 +39,10 @@ export async function POST(request: Request) {
       source,
       status: "idle",
       lastSyncedAt: null,
-      lastError: null,
+      errorMessage: null,
     })),
     message:
-      "Sync connectors (GitHub, Calendar, Drive) akan diaktifkan pada Sprint 2.",
+      "Orchestrator sync (GitHub, Calendar) akan diaktifkan pada Sprint 2B.",
   };
 
   return NextResponse.json(response, { status: 501 });

@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
-import { getDb, internships, linkedAccounts } from "@/db";
+import { getDb, linkedAccounts } from "@/db";
 import { getRequestAuthUser } from "@/lib/auth/guard";
 import { redactSensitiveTokens } from "@/lib/crypto";
 import {
@@ -27,6 +27,7 @@ export async function GET(request: NextRequest) {
       id: linkedAccounts.id,
       status: linkedAccounts.status,
       scopes: linkedAccounts.scopes,
+      allowlistedRepos: linkedAccounts.allowlistedRepos,
     })
     .from(linkedAccounts)
     .where(
@@ -52,18 +53,14 @@ export async function GET(request: NextRequest) {
   }
 
   const hasPrivateScope = hasGitHubPrivateRepoScope(account.scopes);
-
-  const [internship] = await db
-    .select({
-      allowedRepos: internships.allowedRepos,
-      privateReposOptIn: internships.privateReposOptIn,
-    })
-    .from(internships)
-    .where(eq(internships.userId, user.id))
-    .limit(1);
+  const allowedRepos =
+    account.allowlistedRepos?.repos.map((r) => r.full_name) ?? [];
 
   try {
-    const accessToken = await getValidGitHubAccessToken(user.id, { db });
+    const accessToken = await getValidGitHubAccessToken(user.id, {
+      db,
+      linkedAccountId: account.id,
+    });
     const repos = await fetchGitHubUserRepos({
       accessToken,
       includePrivate: hasPrivateScope,
@@ -71,12 +68,13 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(
       {
+        accountId: account.id,
         repos,
         hasPrivateScope,
-        allowedRepos: internship?.allowedRepos ?? [],
-        privateReposOptIn: hasPrivateScope
-          ? Boolean(internship?.privateReposOptIn || hasPrivateScope)
-          : false,
+        allowedRepos,
+        privateReposOptIn:
+          hasPrivateScope ||
+          Boolean(account.allowlistedRepos?.has_private_scope),
       },
       { status: 200, headers: { "Cache-Control": "no-store" } }
     );

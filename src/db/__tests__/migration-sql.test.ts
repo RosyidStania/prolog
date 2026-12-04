@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 describe("generated Drizzle SQL migration artifacts", () => {
   const drizzleDir = path.resolve(process.cwd(), "drizzle");
 
-  it("contains generated SQL enabling RLS on all 8 core tables and indexing draft_entries.activity_id", () => {
+  it("enables RLS on all 8 core tables and aligns columns with Supabase ARCHITECTURE.md", () => {
     expect(existsSync(drizzleDir)).toBe(true);
     const sqlFiles = readdirSync(drizzleDir).filter((f) => f.endsWith(".sql"));
     expect(sqlFiles.length).toBeGreaterThanOrEqual(1);
@@ -31,13 +31,14 @@ describe("generated Drizzle SQL migration artifacts", () => {
       );
     }
     expect(combinedSql).not.toMatch(/CREATE TABLE "reviews"/i);
-    expect(combinedSql).toContain("draft_entries_activity_id_idx");
     expect(combinedSql).toContain("activities_user_source_external_uidx");
     expect(combinedSql).toContain("activities_draft_entry_id_idx");
-    expect(combinedSql).toContain("sync_states_cron_idx");
-    expect(combinedSql).toContain("draft_grouping_mode");
-    expect(combinedSql).toContain("custom_fields");
-    expect(combinedSql).toContain("export_template");
+    expect(combinedSql).toContain("sync_states_account_source_uidx");
+    expect(combinedSql).toContain("linked_accounts_user_provider_uid_uidx");
+    expect(combinedSql).toContain("target_hours_per_week");
+    expect(combinedSql).toContain("raw_metadata");
+    expect(combinedSql).toContain("work_date");
+    expect(combinedSql).toContain("impact_note");
     expect(combinedSql).toContain("has_density_flag");
     expect(combinedSql).toContain("density_flag_reasons");
     expect(combinedSql).toContain('"filename"');

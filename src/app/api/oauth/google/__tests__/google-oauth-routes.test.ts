@@ -87,7 +87,6 @@ describe("Google OAuth Route Handlers (TC-S1-07)", () => {
       .values({
         name: "Mahasiswa OAuth Google",
         email: `s1c-route-${randomUUID()}@prolog.test`,
-        passwordHash: "hash",
       })
       .returning({ id: users.id });
     createdUserIds.push(user.id);
@@ -302,12 +301,12 @@ describe("Google OAuth Route Handlers (TC-S1-07)", () => {
         )
       );
     expect(saved).toBeDefined();
-    expect(saved.providerAccountId).toBe("10987654321");
-    expect(saved.providerUsername).toBe("student@campus.ac.id");
+    expect(saved.providerUserId).toBe("10987654321");
+    expect(saved.accountLabel).toBe("student@campus.ac.id");
     expect(saved.status).toBe("connected");
-    expect(saved.accessTokenEncrypted).not.toContain(rawAccess);
-    expect(saved.refreshTokenEncrypted).not.toContain(rawRefresh);
-    expect(decryptToken(saved.accessTokenEncrypted)).toBe(rawAccess);
-    expect(decryptToken(saved.refreshTokenEncrypted!)).toBe(rawRefresh);
+    expect(saved.accessToken).not.toContain(rawAccess);
+    expect(saved.refreshToken).not.toContain(rawRefresh);
+    expect(decryptToken(saved.accessToken)).toBe(rawAccess);
+    expect(decryptToken(saved.refreshToken!)).toBe(rawRefresh);
   });
 });

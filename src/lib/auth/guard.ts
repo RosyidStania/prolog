@@ -51,7 +51,7 @@ export async function syncPublicUserFromSupabase(
       name: users.name,
       email: users.email,
       timezone: users.timezone,
-      onboardingCompletedAt: users.onboardingCompletedAt,
+      draftGroupingMode: users.draftGroupingMode,
     })
     .from(users)
     .where(eq(users.id, supabaseUser.id))
@@ -67,7 +67,7 @@ export async function syncPublicUserFromSupabase(
       name: users.name,
       email: users.email,
       timezone: users.timezone,
-      onboardingCompletedAt: users.onboardingCompletedAt,
+      draftGroupingMode: users.draftGroupingMode,
     })
     .from(users)
     .where(eq(users.email, normalizedEmail))

@@ -15,6 +15,13 @@
       "when": 1796240669332,
       "tag": "0001_smooth_pet_avengers",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796362777747,
+      "tag": "0002_align_supabase_schema",
+      "breakpoints": true
     }
   ]
 }

@@ -11,15 +11,17 @@ import { useUnlinkAccount } from "@/hooks/use-unlink-account";
 type LinkedAccountSummary = {
   id: string;
   provider: "github" | "google";
-  providerUsername: string | null;
+  accountLabel: string;
   status: "connected" | "needs_relink" | "disconnected";
   scopes: string[];
 };
 
 type RepoItem = {
+  id: number;
   fullName: string;
   name: string;
   owner: string;
+  ownerType: "User" | "Organization";
   isPrivate: boolean;
   description: string | null;
   updatedAt: string | null;
@@ -27,13 +29,11 @@ type RepoItem = {
 
 type InternshipProfile = {
   companyName: string;
-  roleTitle: string;
+  position: string;
   supervisorName: string | null;
   startDate: string;
-  endDate: string | null;
-  weeklyTargetHours: number;
-  allowedRepos: string[];
-  privateReposOptIn: boolean;
+  endDate: string;
+  targetHoursPerWeek: number;
 };
 
 const TIMEZONE_OPTIONS = [
@@ -48,19 +48,25 @@ function todayIsoDate(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+function defaultEndIsoDate(): string {
+  const dt = new Date();
+  dt.setDate(dt.getDate() + 90);
+  return dt.toISOString().slice(0, 10);
+}
+
 function SettingsContent() {
   const searchParams = useSearchParams();
   const githubNotice = searchParams.get("github");
 
   const [accounts, setAccounts] = useState<LinkedAccountSummary[]>([]);
-  const [hasInternship, setHasInternship] = useState(false);
+  const [githubAccountId, setGithubAccountId] = useState<string | null>(null);
 
   const [companyName, setCompanyName] = useState("");
-  const [roleTitle, setRoleTitle] = useState("");
+  const [position, setPosition] = useState("");
   const [supervisorName, setSupervisorName] = useState("");
   const [startDate, setStartDate] = useState(todayIsoDate);
-  const [endDate, setEndDate] = useState("");
-  const [weeklyTargetHours, setWeeklyTargetHours] = useState("40");
+  const [endDate, setEndDate] = useState(defaultEndIsoDate);
+  const [targetHoursPerWeek, setTargetHoursPerWeek] = useState("40");
   const [timezone, setTimezone] = useState("Asia/Jakarta");
   const [savingProfile, setSavingProfile] = useState(false);
 
@@ -102,16 +108,14 @@ function SettingsContent() {
           if (!cancelled) {
             if (internData.timezone) setTimezone(internData.timezone);
             if (internData.internship) {
-              setHasInternship(true);
               setCompanyName(internData.internship.companyName);
-              setRoleTitle(internData.internship.roleTitle);
+              setPosition(internData.internship.position);
               setSupervisorName(internData.internship.supervisorName ?? "");
               setStartDate(internData.internship.startDate);
-              setEndDate(internData.internship.endDate ?? "");
-              setWeeklyTargetHours(
-                String(internData.internship.weeklyTargetHours)
+              setEndDate(internData.internship.endDate);
+              setTargetHoursPerWeek(
+                String(internData.internship.targetHoursPerWeek)
               );
-              setSelectedRepos(new Set(internData.internship.allowedRepos ?? []));
             }
           }
         }
@@ -123,6 +127,7 @@ function SettingsContent() {
           }
         } else {
           const repoData = (await reposRes.json().catch(() => ({}))) as {
+            accountId?: string;
             repos?: RepoItem[];
             hasPrivateScope?: boolean;
             allowedRepos?: string[];
@@ -134,6 +139,7 @@ function SettingsContent() {
                 repoData.error ?? "Gagal memuat daftar repository GitHub."
               );
             } else {
+              setGithubAccountId(repoData.accountId ?? null);
               setRepos(repoData.repos ?? []);
               setHasPrivateScope(Boolean(repoData.hasPrivateScope));
               setSelectedRepos(new Set(repoData.allowedRepos ?? []));
@@ -179,11 +185,23 @@ function SettingsContent() {
   async function handleSaveAllowlist() {
     setSavingAllowlist(true);
     try {
+      const selectedList = Array.from(selectedRepos);
+      const repoDetails = repos
+        .filter((r) => selectedRepos.has(r.fullName))
+        .map((r) => ({
+          id: r.id,
+          full_name: r.fullName,
+          is_private: r.isPrivate,
+          owner_type: r.ownerType,
+        }));
+
       const res = await fetch("/api/internship/allowlist", {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          allowedRepos: Array.from(selectedRepos),
+          ...(githubAccountId ? { accountId: githubAccountId } : {}),
+          allowedRepos: selectedList,
+          repos: repoDetails,
           privateReposOptIn: hasPrivateScope,
         }),
       });
@@ -215,11 +233,11 @@ function SettingsContent() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           companyName,
-          roleTitle,
+          position,
           supervisorName: supervisorName || null,
           startDate,
-          endDate: endDate || null,
-          weeklyTargetHours: Number(weeklyTargetHours),
+          endDate,
+          targetHoursPerWeek: Number(targetHoursPerWeek),
           timezone,
         }),
       });
@@ -228,7 +246,6 @@ function SettingsContent() {
         toast.error(data.error ?? "Gagal menyimpan profil magang.");
         return;
       }
-      setHasInternship(true);
       toast("Profil magang dan zona waktu diperbarui.");
     } catch {
       toast.error("Tidak dapat terhubung ke server.");
@@ -289,7 +306,7 @@ function SettingsContent() {
               allowlist.
             </p>
             <a
-              href="/api/oauth/github/start?next=/settings/internship"
+              href="/api/oauth/github/connect?mode=add&next=/settings/internship"
               className="inline-flex shrink-0 items-center justify-center gap-2 rounded-[var(--radius-button)] bg-primary px-4 min-h-[44px] text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity"
             >
               <GitHubIcon className="h-4 w-4 shrink-0" />
@@ -305,7 +322,7 @@ function SettingsContent() {
           >
             <span>Tautan GitHub perlu taut ulang sebelum memuat repository.</span>
             <a
-              href="/api/oauth/github/start?next=/settings/internship"
+              href="/api/oauth/github/connect?mode=relink&next=/settings/internship"
               className="inline-flex items-center justify-center rounded-[var(--radius-button)] bg-primary px-4 min-h-[44px] text-sm font-medium text-primary-foreground"
             >
               Taut Ulang GitHub
@@ -330,7 +347,7 @@ function SettingsContent() {
               </div>
               {!hasPrivateScope && (
                 <a
-                  href="/api/oauth/github/start?private=true&next=/settings/internship"
+                  href="/api/oauth/github/connect?mode=upgrade&private=true&next=/settings/internship"
                   className="inline-flex shrink-0 items-center justify-center rounded-[var(--radius-button)] border border-border bg-card px-4 min-h-[44px] text-xs font-medium text-foreground hover:bg-muted transition-colors"
                 >
                   Aktifkan repo privat
@@ -358,20 +375,13 @@ function SettingsContent() {
               />
               <button
                 type="button"
-                disabled={savingAllowlist || !hasInternship}
+                disabled={savingAllowlist}
                 onClick={handleSaveAllowlist}
                 className="inline-flex shrink-0 items-center justify-center rounded-[var(--radius-button)] bg-primary px-5 min-h-[44px] text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity disabled:opacity-50"
               >
                 {savingAllowlist ? "Menyimpan..." : "Simpan Allowlist"}
               </button>
             </div>
-
-            {!hasInternship && (
-              <p className="text-xs text-muted-foreground">
-                Simpan profil magang di bawah terlebih dahulu agar allowlist
-                dapat tersimpan.
-              </p>
-            )}
 
             {loadingRepos ? (
               <p className="text-sm text-muted-foreground">
@@ -440,7 +450,7 @@ function SettingsContent() {
                     </span>
                   ) : githubConnected ? (
                     <span className="text-muted-foreground">
-                      Terhubung: @{githubAccount.providerUsername ?? "github"}
+                      Terhubung: {githubAccount.accountLabel}
                     </span>
                   ) : githubNeedsRelink ? (
                     <span className="inline-flex items-center rounded-[var(--radius-pill)] bg-error-container px-2.5 py-0.5 font-medium text-on-error-container">
@@ -454,7 +464,7 @@ function SettingsContent() {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <a
-                href="/api/oauth/github/start?next=/settings/internship"
+                href="/api/oauth/github/connect?mode=add&next=/settings/internship"
                 className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-card px-4 min-h-[44px] text-xs font-medium text-foreground hover:bg-muted transition-colors"
               >
                 {githubConnected ? "Taut Ulang" : "Tautkan"}
@@ -495,7 +505,7 @@ function SettingsContent() {
                     </span>
                   ) : googleConnected ? (
                     <span className="text-muted-foreground">
-                      Terhubung: {googleAccount.providerUsername ?? "google"}
+                      Terhubung: {googleAccount.accountLabel}
                     </span>
                   ) : googleNeedsRelink ? (
                     <span className="inline-flex items-center rounded-[var(--radius-pill)] bg-error-container px-2.5 py-0.5 font-medium text-on-error-container">
@@ -509,7 +519,7 @@ function SettingsContent() {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <a
-                href="/api/oauth/google/start?next=/settings/internship"
+                href="/api/oauth/google/connect?mode=add&next=/settings/internship"
                 className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-card px-4 min-h-[44px] text-xs font-medium text-foreground hover:bg-muted transition-colors"
               >
                 {googleConnected ? "Taut Ulang" : "Tautkan"}
@@ -559,15 +569,15 @@ function SettingsContent() {
             />
           </div>
           <div className="grid gap-1.5">
-            <label htmlFor="s-role" className="text-xs font-medium text-foreground">
+            <label htmlFor="s-position" className="text-xs font-medium text-foreground">
               Posisi magang
             </label>
             <input
-              id="s-role"
+              id="s-position"
               type="text"
               required
-              value={roleTitle}
-              onChange={(e) => setRoleTitle(e.target.value)}
+              value={position}
+              onChange={(e) => setPosition(e.target.value)}
               className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground"
             />
           </div>
@@ -593,8 +603,8 @@ function SettingsContent() {
               min={1}
               max={80}
               required
-              value={weeklyTargetHours}
-              onChange={(e) => setWeeklyTargetHours(e.target.value)}
+              value={targetHoursPerWeek}
+              onChange={(e) => setTargetHoursPerWeek(e.target.value)}
               className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground tabular-nums"
             />
           </div>
@@ -613,11 +623,12 @@ function SettingsContent() {
           </div>
           <div className="grid gap-1.5">
             <label htmlFor="s-end" className="text-xs font-medium text-foreground">
-              Tanggal selesai (opsional)
+              Tanggal selesai
             </label>
             <input
               id="s-end"
               type="date"
+              required
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
               className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground tabular-nums"

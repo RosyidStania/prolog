@@ -1,5 +1,10 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { getDb, linkedAccounts } from "@/db";
+import {
+  getDb,
+  type GoogleSourceConfig,
+  linkedAccounts,
+  syncStates,
+} from "@/db";
 import { decryptToken, encryptToken, redactSensitiveTokens } from "@/lib/crypto";
 
 export const GOOGLE_INITIAL_SCOPES = [
@@ -17,6 +22,13 @@ export const GOOGLE_EXPORT_SCOPES = [
 ] as const;
 
 export const GOOGLE_STATE_COOKIE_NAME = "prolog_oauth_google_state";
+
+const DEFAULT_GOOGLE_SOURCE_CONFIG: GoogleSourceConfig = {
+  calendar_enabled: true,
+  selected_calendar_ids: ["primary"],
+  drive_enabled: false,
+  selected_drive_folder_ids: [],
+};
 
 const GOOGLE_AUTHORIZE_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
@@ -227,8 +239,8 @@ export async function fetchGoogleUserInfo(
 export async function upsertGoogleLinkedAccount(
   params: {
     userId: string;
-    providerAccountId: string;
-    providerUsername: string;
+    providerUserId: string;
+    accountLabel: string;
     accessToken: string;
     refreshToken?: string | null;
     expiresAt?: Date | null;
@@ -248,25 +260,30 @@ export async function upsertGoogleLinkedAccount(
     .values({
       userId: params.userId,
       provider: "google",
-      providerAccountId: params.providerAccountId,
-      providerUsername: params.providerUsername,
+      providerUserId: params.providerUserId,
+      accountLabel: params.accountLabel,
       scopes: params.scopes,
-      accessTokenEncrypted,
-      refreshTokenEncrypted,
+      sourceConfig: DEFAULT_GOOGLE_SOURCE_CONFIG,
+      accessToken: accessTokenEncrypted,
+      refreshToken: refreshTokenEncrypted,
       expiresAt: params.expiresAt ?? null,
       status: "connected",
       updatedAt: now,
     })
     .onConflictDoUpdate({
-      target: [linkedAccounts.userId, linkedAccounts.provider],
+      target: [
+        linkedAccounts.userId,
+        linkedAccounts.provider,
+        linkedAccounts.providerUserId,
+      ],
       set: {
-        providerAccountId: params.providerAccountId,
-        providerUsername: params.providerUsername,
+        accountLabel: params.accountLabel,
         scopes: params.scopes,
-        accessTokenEncrypted,
-        refreshTokenEncrypted: refreshTokenEncrypted
+        accessToken: accessTokenEncrypted,
+        refreshToken: refreshTokenEncrypted
           ? refreshTokenEncrypted
-          : sql`CASE WHEN ${linkedAccounts.providerAccountId} = ${params.providerAccountId} THEN ${linkedAccounts.refreshTokenEncrypted} ELSE NULL END`,
+          : sql`COALESCE(${linkedAccounts.refreshToken}, NULL)`,
+        sourceConfig: sql`COALESCE(${linkedAccounts.sourceConfig}, ${JSON.stringify(DEFAULT_GOOGLE_SOURCE_CONFIG)}::jsonb)`,
         expiresAt: params.expiresAt ?? null,
         status: "connected",
         updatedAt: now,
@@ -276,9 +293,24 @@ export async function upsertGoogleLinkedAccount(
       id: linkedAccounts.id,
       userId: linkedAccounts.userId,
       provider: linkedAccounts.provider,
-      providerUsername: linkedAccounts.providerUsername,
+      providerUserId: linkedAccounts.providerUserId,
+      accountLabel: linkedAccounts.accountLabel,
       status: linkedAccounts.status,
       scopes: linkedAccounts.scopes,
+      sourceConfig: linkedAccounts.sourceConfig,
+    });
+
+  await db
+    .insert(syncStates)
+    .values({
+      userId: params.userId,
+      linkedAccountId: saved.id,
+      source: "calendar",
+      status: "idle",
+      updatedAt: now,
+    })
+    .onConflictDoNothing({
+      target: [syncStates.linkedAccountId, syncStates.source],
     });
 
   return saved;
@@ -292,11 +324,11 @@ async function markGoogleNeedsRelink(
   const condition = expectedRefreshTokenEncrypted
     ? and(
         eq(linkedAccounts.id, accountId),
-        eq(linkedAccounts.refreshTokenEncrypted, expectedRefreshTokenEncrypted)
+        eq(linkedAccounts.refreshToken, expectedRefreshTokenEncrypted)
       )
     : and(
         eq(linkedAccounts.id, accountId),
-        isNull(linkedAccounts.refreshTokenEncrypted)
+        isNull(linkedAccounts.refreshToken)
       );
 
   await db
@@ -313,18 +345,25 @@ export async function getValidGoogleAccessToken(
     nowMs?: number;
     clientId?: string;
     clientSecret?: string;
+    linkedAccountId?: string;
   }
 ): Promise<string> {
   const db = opts?.db ?? getDb();
-  const [account] = await db
-    .select()
-    .from(linkedAccounts)
-    .where(
-      and(
+  const whereClause = opts?.linkedAccountId
+    ? and(
+        eq(linkedAccounts.id, opts.linkedAccountId),
         eq(linkedAccounts.userId, userId),
         eq(linkedAccounts.provider, "google")
       )
-    )
+    : and(
+        eq(linkedAccounts.userId, userId),
+        eq(linkedAccounts.provider, "google")
+      );
+
+  const [account] = await db
+    .select()
+    .from(linkedAccounts)
+    .where(whereClause)
     .limit(1);
 
   if (!account || account.status === "disconnected") {
@@ -343,10 +382,10 @@ export async function getValidGoogleAccessToken(
     account.expiresAt.getTime() <= nowMs + REFRESH_BUFFER_MS;
 
   if (!isExpired && account.status === "connected") {
-    return decryptToken(account.accessTokenEncrypted);
+    return decryptToken(account.accessToken);
   }
 
-  if (!account.refreshTokenEncrypted) {
+  if (!account.refreshToken) {
     await markGoogleNeedsRelink(db, account.id, null);
     throw new GoogleRelinkRequiredError();
   }
@@ -357,7 +396,7 @@ export async function getValidGoogleAccessToken(
     requireSecret: true,
   });
 
-  const refreshToken = decryptToken(account.refreshTokenEncrypted);
+  const refreshToken = decryptToken(account.refreshToken);
   const fetchFn = opts?.fetchImpl ?? fetch;
 
   const body = new URLSearchParams({
@@ -410,7 +449,7 @@ export async function getValidGoogleAccessToken(
   }
 
   if (!response.ok || payload.error || !payload.access_token) {
-    await markGoogleNeedsRelink(db, account.id, account.refreshTokenEncrypted);
+    await markGoogleNeedsRelink(db, account.id, account.refreshToken);
     const detail =
       payload.error_description ?? payload.error ?? `HTTP ${response.status}`;
     throw new GoogleRelinkRequiredError(
@@ -426,10 +465,10 @@ export async function getValidGoogleAccessToken(
   await db
     .update(linkedAccounts)
     .set({
-      accessTokenEncrypted: encryptToken(payload.access_token),
-      refreshTokenEncrypted: payload.refresh_token
+      accessToken: encryptToken(payload.access_token),
+      refreshToken: payload.refresh_token
         ? encryptToken(payload.refresh_token)
-        : account.refreshTokenEncrypted,
+        : account.refreshToken,
       expiresAt: nextExpiresAt,
       status: "connected",
       updatedAt: new Date(),
