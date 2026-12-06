@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import {
   AlertCircle,
   CalendarDays,
+  CheckCheck,
   ChevronLeft,
   ChevronRight,
   Layers,
@@ -23,6 +24,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import {
+  acceptAllDraftsAction,
   acceptDraftAction,
   createManualActivityAction,
   dismissDraftAction,
@@ -132,6 +134,7 @@ export function DraftsTodayClient({
   const [modalOpen, setModalOpen] = useState(false);
   const [submittingManual, setSubmittingManual] = useState(false);
   const [switchingMode, setSwitchingMode] = useState(false);
+  const [acceptingAll, setAcceptingAll] = useState(false);
   const [showAccepted, setShowAccepted] = useState(false);
 
   const [syncCooldown, setSyncCooldown] = useState<number>(
@@ -265,6 +268,29 @@ export function DraftsTodayClient({
     },
     [dispatchOptimistic, router]
   );
+
+  const handleAcceptAll = useCallback(async () => {
+    if (acceptingAll || pendingDrafts.length === 0) return;
+    setAcceptingAll(true);
+    try {
+      const res = await acceptAllDraftsAction({ workDate: initialData.workDate });
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      const acceptedSet = new Set(res.data.acceptedIds);
+      setDrafts((prev) =>
+        prev.map((d) =>
+          acceptedSet.has(d.id) ? { ...d, status: "accepted" } : d
+        )
+      );
+      setEditingDraftId(null);
+      toast.success(`${res.data.count} draf diterima ke logbook.`);
+      router.refresh();
+    } finally {
+      setAcceptingAll(false);
+    }
+  }, [acceptingAll, initialData.workDate, pendingDrafts.length, router]);
 
   const handleDismiss = useCallback(
     (draftId: string) => {
@@ -573,72 +599,36 @@ export function DraftsTodayClient({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Grouping Mode Toggle */}
-            <div
-              role="group"
-              aria-label="Mode pengelompokan draf"
-              className="inline-flex rounded-[var(--radius-button)] border border-border bg-muted p-0.5"
-            >
+          {hasAnyDrafts ? (
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                disabled={switchingMode}
-                aria-pressed={groupingMode === "aggregated"}
-                onClick={() => handleToggleGroupingMode("aggregated")}
-                className={cn(
-                  "inline-flex min-h-[38px] items-center gap-1.5 rounded-[6px] px-3 text-xs font-medium transition-colors duration-150 cursor-pointer",
-                  groupingMode === "aggregated"
-                    ? "bg-card text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
+                onClick={handleManualSync}
+                disabled={triggeringSync || syncCooldown > 0 || isSyncPolling}
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-button)] border border-border bg-card px-3.5 text-xs sm:text-sm font-medium text-foreground hover:bg-muted disabled:opacity-60 transition-colors duration-150 cursor-pointer tabular-nums"
               >
-                <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-                Ringkas / Agregasi
+                {isSyncPolling || triggeringSync ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                )}
+                {isSyncPolling
+                  ? "Menyinkronkan..."
+                  : syncCooldown > 0
+                    ? `Sync lagi (${syncCooldown}d)`
+                    : "Sync sekarang"}
               </button>
+
               <button
                 type="button"
-                disabled={switchingMode}
-                aria-pressed={groupingMode === "individual"}
-                onClick={() => handleToggleGroupingMode("individual")}
-                className={cn(
-                  "inline-flex min-h-[38px] items-center gap-1.5 rounded-[6px] px-3 text-xs font-medium transition-colors duration-150 cursor-pointer",
-                  groupingMode === "individual"
-                    ? "bg-card text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
+                onClick={() => setModalOpen(true)}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[var(--radius-button)] bg-primary px-4 text-xs sm:text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity duration-150 cursor-pointer"
               >
-                <List className="h-3.5 w-3.5" aria-hidden="true" />
-                Detail 1:1
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Tambah Aktivitas
               </button>
             </div>
-
-            <button
-              type="button"
-              onClick={handleManualSync}
-              disabled={triggeringSync || syncCooldown > 0 || isSyncPolling}
-              className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-[var(--radius-button)] border border-border bg-card px-3.5 text-xs sm:text-sm font-medium text-foreground hover:bg-muted disabled:opacity-60 transition-colors duration-150 cursor-pointer tabular-nums"
-            >
-              {isSyncPolling || triggeringSync ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <RefreshCw className="h-4 w-4" aria-hidden="true" />
-              )}
-              {isSyncPolling
-                ? "Menyinkronkan..."
-                : syncCooldown > 0
-                  ? `Sync lagi (${syncCooldown}d)`
-                  : "Sync sekarang"}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setModalOpen(true)}
-              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-[var(--radius-button)] bg-primary px-4 text-xs sm:text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity duration-150 cursor-pointer"
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              + Aktivitas
-            </button>
-          </div>
+          ) : null}
         </div>
 
         {/* Date Switcher & Daily Summary Counters */}
@@ -692,6 +682,45 @@ export function DraftsTodayClient({
                 Hari ini
               </button>
             ) : null}
+
+            {hasAnyDrafts ? (
+              <div
+                role="group"
+                aria-label="Mode pengelompokan draf"
+                className="ml-1 inline-flex rounded-[var(--radius-button)] border border-border bg-muted p-0.5"
+              >
+                <button
+                  type="button"
+                  disabled={switchingMode}
+                  aria-pressed={groupingMode === "aggregated"}
+                  onClick={() => handleToggleGroupingMode("aggregated")}
+                  className={cn(
+                    "inline-flex min-h-[32px] items-center gap-1.5 rounded-[6px] px-2.5 text-xs font-medium transition-colors duration-150 cursor-pointer",
+                    groupingMode === "aggregated"
+                      ? "bg-card text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                  Ringkas
+                </button>
+                <button
+                  type="button"
+                  disabled={switchingMode}
+                  aria-pressed={groupingMode === "individual"}
+                  onClick={() => handleToggleGroupingMode("individual")}
+                  className={cn(
+                    "inline-flex min-h-[32px] items-center gap-1.5 rounded-[6px] px-2.5 text-xs font-medium transition-colors duration-150 cursor-pointer",
+                    groupingMode === "individual"
+                      ? "bg-card text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <List className="h-3.5 w-3.5" aria-hidden="true" />
+                  Detail
+                </button>
+              </div>
+            ) : null}
           </div>
 
           <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground tabular-nums">
@@ -715,6 +744,19 @@ export function DraftsTodayClient({
                 {formatDurationLabel(totalDayMinutes, false)}
               </strong>
             </span>
+            {pendingDrafts.length >= 2 ? (
+              <button
+                type="button"
+                disabled={acceptingAll}
+                onClick={handleAcceptAll}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[var(--radius-button)] border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 transition-colors duration-150 cursor-pointer"
+              >
+                <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                {acceptingAll
+                  ? "Menerima..."
+                  : `Terima Semua (${pendingDrafts.length})`}
+              </button>
+            ) : null}
           </div>
         </div>
       </header>
@@ -742,7 +784,7 @@ export function DraftsTodayClient({
             </div>
           </div>
           <Link
-            href="/settings/internship"
+            href="/settings/internship?tab=integrations"
             className="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-[var(--radius-button)] border border-[var(--error-fg)]/30 bg-background px-3 text-xs font-medium text-foreground hover:bg-muted transition-colors duration-150"
           >
             Perbaiki Tautan
@@ -760,7 +802,7 @@ export function DraftsTodayClient({
             Tidak ada aktivitas tercatat. Tidak apa-apa.
           </p>
           <p className="text-sm text-muted-foreground mt-2 max-w-md mx-auto leading-relaxed">
-            Tambahkan pekerjaan secara cepat lewat + Aktivitas atau jalankan
+            Tambahkan pekerjaan secara cepat lewat Tambah Aktivitas atau jalankan
             sinkronisasi metadata dari GitHub dan Google Calendar.
           </p>
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
@@ -770,7 +812,7 @@ export function DraftsTodayClient({
               className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[var(--radius-button)] bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity duration-150 cursor-pointer"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
-              + Aktivitas
+              Tambah Aktivitas
             </button>
             <button
               type="button"

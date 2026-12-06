@@ -72,6 +72,12 @@ export const groupingModeSchema = z.object({
   mode: z.enum(["aggregated", "individual"]),
 });
 
+export const workDateSchema = z.object({
+  workDate: z
+    .string()
+    .regex(ISO_DATE_RE, "Format tanggal harus YYYY-MM-DD."),
+});
+
 export interface RichDraftEntryDTO extends DraftEntryDTO {
   startedAtIso: string | null;
   endedAtIso: string | null;
@@ -329,6 +335,36 @@ export async function acceptDraftForUser(
     .returning();
 
   return updated ? mapDraftRowToDTO(updated) : null;
+}
+
+export async function acceptAllPendingDraftsForDate(
+  userId: string,
+  workDate: string,
+  dbOverride?: DbInstance
+): Promise<{ acceptedIds: string[]; count: number }> {
+  const db = dbOverride ?? getDb();
+  const now = new Date();
+
+  const rows = await db
+    .update(draftEntries)
+    .set({
+      status: "accepted",
+      acceptedAt: now,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(draftEntries.userId, userId),
+        eq(draftEntries.workDate, workDate),
+        eq(draftEntries.status, "pending")
+      )
+    )
+    .returning({ id: draftEntries.id });
+
+  return {
+    acceptedIds: rows.map((r) => r.id),
+    count: rows.length,
+  };
 }
 
 export async function updateDraftForUser(

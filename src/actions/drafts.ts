@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireAuthUser, UnauthorizedError } from "@/lib/auth/guard";
 import {
+  acceptAllPendingDraftsForDate,
   acceptDraftForUser,
   createManualActivityForUser,
   createManualActivitySchema,
@@ -12,6 +13,7 @@ import {
   toggleDraftGroupingModeForUser,
   updateDraftForUser,
   updateDraftSchema,
+  workDateSchema,
   type RichDraftEntryDTO,
 } from "@/lib/drafts/service";
 import type { ActionResult, DraftEntryDTO, DraftGroupingMode } from "@/types/contracts";
@@ -57,6 +59,30 @@ export async function acceptDraftAction(input: {
     return { ok: true, data: updated };
   } catch (err) {
     return handleActionError(err, "Gagal menerima draf.");
+  }
+}
+
+export async function acceptAllDraftsAction(input: {
+  workDate: string;
+}): Promise<ActionResult<{ acceptedIds: string[]; count: number }>> {
+  const parsed = workDateSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message ?? "Tanggal kerja tidak valid.",
+    };
+  }
+
+  try {
+    const user = await requireAuthUser();
+    const data = await acceptAllPendingDraftsForDate(
+      user.id,
+      parsed.data.workDate
+    );
+    safeRevalidateDraftRoutes();
+    return { ok: true, data };
+  } catch (err) {
+    return handleActionError(err, "Gagal menerima semua draf.");
   }
 }
 

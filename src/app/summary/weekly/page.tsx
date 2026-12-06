@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { AppShell } from "@/components/app-shell";
 import { WeeklySummaryClient } from "@/components/summary/weekly-summary-client";
@@ -11,6 +12,7 @@ async function WeeklySummaryLoader({
 }: {
   searchParams: Promise<{ start?: string }>;
 }) {
+  await connection();
   const user = await getAuthenticatedUser();
   if (!user) {
     redirect("/login?next=/summary/weekly");

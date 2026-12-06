@@ -10,18 +10,23 @@ import {
   ArrowUpDown,
   Download,
   ExternalLink,
+  Filter,
+  Plus,
   RotateCcw,
   Save,
   Search,
   SlidersHorizontal,
+  Trash2,
 } from "lucide-react";
 import {
   resetExportTemplateAction,
+  saveCustomFieldsAction,
   saveExportTemplateAction,
 } from "@/actions/reports";
 import type {
   ActivityCategory,
   ActivitySource,
+  CustomFieldItem,
   ExportTemplateConfig,
 } from "@/db/schema";
 import type {
@@ -29,7 +34,10 @@ import type {
   LogbookSortField,
   ReportsScreenData,
 } from "@/lib/reports/service";
-import { resolveTemplateCellValue } from "@/lib/reports/template";
+import {
+  CUSTOM_FIELD_PRESETS,
+  resolveTemplateCellValue,
+} from "@/lib/reports/template";
 import { cn } from "@/lib/utils";
 
 interface ReportsClientProps {
@@ -51,6 +59,9 @@ export function ReportsClient({ data }: ReportsClientProps) {
   const [template, setTemplate] = useState<ExportTemplateConfig>(
     data.exportTemplate
   );
+  const [customFields, setCustomFields] = useState<CustomFieldItem[]>(
+    data.customFields
+  );
   const [keyword, setKeyword] = useState(data.filters.query);
   const [sortBy, setSortBy] = useState<LogbookSortField>(data.filters.sortBy);
   const [sortDir, setSortDir] = useState<LogbookSortDir>(data.filters.sortDir);
@@ -58,6 +69,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
   if (prevData !== data) {
     setPrevData(data);
     setTemplate(data.exportTemplate);
+    setCustomFields(data.customFields);
     setKeyword(data.filters.query);
     setSortBy(data.filters.sortBy);
     setSortDir(data.filters.sortDir);
@@ -75,18 +87,27 @@ export function ReportsClient({ data }: ReportsClientProps) {
     data.filters.accountId
   );
 
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [formatPanelOpen, setFormatPanelOpen] = useState(false);
+  const [editingCustomFields, setEditingCustomFields] = useState(false);
+  const [savingCustomFields, setSavingCustomFields] = useState(false);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [resettingTemplate, setResettingTemplate] = useState(false);
   const [exporting, setExporting] = useState(false);
 
   const customFieldsMap = useMemo(() => {
     const map = new Map<string, string>();
-    for (const field of data.customFields) {
+    for (const field of customFields) {
       map.set(field.key, field.value);
     }
     return map;
-  }, [data.customFields]);
+  }, [customFields]);
+
+  const activeAdvancedFilterCount =
+    (category !== "all" ? 1 : 0) +
+    (source !== "all" ? 1 : 0) +
+    (accountId !== "all" ? 1 : 0) +
+    (sortBy !== "date" || sortDir !== "desc" ? 1 : 0);
 
   // Visible columns ordered dynamically for instant DataTable live preview (AC-6.1)
   const visibleColumns = useMemo(() => {
@@ -248,6 +269,67 @@ export function ReportsClient({ data }: ReportsClientProps) {
     } finally {
       setResettingTemplate(false);
     }
+  }
+
+  function handleAddCustomField(preset?: { key: string; label: string }) {
+    if (customFields.length >= 10) {
+      toast.error("Maksimal 10 variabel header custom prodi.");
+      return;
+    }
+    if (preset && customFields.some((item) => item.key === preset.key)) {
+      toast.message(`Variabel "${preset.key}" sudah ada.`);
+      return;
+    }
+    const nextKey = preset?.key ?? `field_${customFields.length + 1}`;
+    const nextLabel = preset?.label ?? `Variabel ${customFields.length + 1}`;
+    setCustomFields((prev) => [
+      ...prev,
+      { key: nextKey, label: nextLabel, value: "" },
+    ]);
+  }
+
+  function handleUpdateCustomField(
+    index: number,
+    patch: Partial<CustomFieldItem>
+  ) {
+    setCustomFields((prev) =>
+      prev.map((item, idx) => (idx === index ? { ...item, ...patch } : item))
+    );
+  }
+
+  function handleRemoveCustomField(index: number) {
+    setCustomFields((prev) => prev.filter((_, idx) => idx !== index));
+  }
+
+  async function handleSaveCustomFields() {
+    setSavingCustomFields(true);
+    try {
+      const res = await saveCustomFieldsAction({ customFields });
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      setCustomFields(res.data);
+      toast.success(
+        `Variabel header prodi tersimpan (${res.data.length} variabel).`
+      );
+      router.refresh();
+    } finally {
+      setSavingCustomFields(false);
+    }
+  }
+
+  function handleResetFilters() {
+    setCategory("all");
+    setSource("all");
+    setAccountId("all");
+    setSortBy("date");
+    setSortDir("desc");
+    applySqlFilters({
+      category: "all",
+      source: "all",
+      accountId: "all",
+    });
   }
 
   async function handleExportExcel(opts?: {
@@ -425,34 +507,38 @@ export function ReportsClient({ data }: ReportsClientProps) {
             </div>
           </div>
 
-          {/* Custom Header Fields Selection */}
-          <div className="space-y-2">
+          {/* Custom Header Fields Selection & Inline Editor */}
+          <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Variabel Header Prodi Aktif
               </h3>
-              <Link
-                href="/settings/internship"
-                className="text-xs underline text-muted-foreground hover:text-foreground"
+              <button
+                type="button"
+                aria-expanded={editingCustomFields}
+                onClick={() => setEditingCustomFields((v) => !v)}
+                className="text-xs font-medium underline underline-offset-4 text-muted-foreground hover:text-foreground cursor-pointer"
               >
-                Kelola variabel custom prodi
-              </Link>
+                {editingCustomFields ? "Tutup editor variabel" : "Kelola variabel"}
+              </button>
             </div>
 
-            {data.customFields.length === 0 ? (
+            {customFields.length === 0 ? (
               <p className="text-xs text-muted-foreground">
                 Belum ada variabel header prodi (NIM, Prodi, Fakultas, Divisi).{" "}
-                <Link
-                  href="/settings/internship"
-                  className="underline text-foreground"
-                >
-                  Tambahkan di Pengaturan
-                </Link>
-                .
+                {!editingCustomFields ? (
+                  <button
+                    type="button"
+                    onClick={() => setEditingCustomFields(true)}
+                    className="underline text-foreground cursor-pointer"
+                  >
+                    Tambahkan sekarang
+                  </button>
+                ) : null}
               </p>
             ) : (
               <div className="flex flex-wrap gap-2">
-                {data.customFields.map((field) => {
+                {customFields.map((field) => {
                   const checked = template.header_fields.includes(field.key);
                   return (
                     <label
@@ -481,6 +567,141 @@ export function ReportsClient({ data }: ReportsClientProps) {
                 })}
               </div>
             )}
+
+            {editingCustomFields ? (
+              <div className="rounded-[var(--radius-button)] border border-border bg-background p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-muted-foreground">
+                      Tambah cepat:
+                    </span>
+                    {CUSTOM_FIELD_PRESETS.map((preset) => (
+                      <button
+                        key={preset.key}
+                        type="button"
+                        disabled={customFields.length >= 10}
+                        onClick={() => handleAddCustomField(preset)}
+                        className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-pill)] border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 transition-colors cursor-pointer"
+                      >
+                        <Plus className="h-3 w-3" aria-hidden="true" />
+                        {preset.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      disabled={customFields.length >= 10}
+                      onClick={() => handleAddCustomField()}
+                      className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-pill)] border border-border bg-secondary px-3 text-xs font-medium text-secondary-foreground hover:bg-muted disabled:opacity-50 transition-colors cursor-pointer"
+                    >
+                      <Plus className="h-3 w-3" aria-hidden="true" />
+                      Variabel Kustom
+                    </button>
+                  </div>
+                  <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                    {customFields.length}/10 variabel
+                  </span>
+                </div>
+
+                {customFields.length > 0 ? (
+                  <div className="space-y-2.5">
+                    {customFields.map((field, index) => (
+                      <div
+                        key={`${index}-${field.key}`}
+                        className="grid gap-2.5 rounded-[var(--radius-button)] border border-border bg-card p-3 sm:grid-cols-[1fr_1fr_1.4fr_auto] sm:items-end"
+                      >
+                        <div className="grid gap-1">
+                          <label
+                            htmlFor={`rcf-key-${index}`}
+                            className="text-[11px] font-medium text-muted-foreground"
+                          >
+                            Key (a-z, 0-9, _)
+                          </label>
+                          <input
+                            id={`rcf-key-${index}`}
+                            type="text"
+                            required
+                            pattern="[a-z0-9_]{2,32}"
+                            value={field.key}
+                            onChange={(e) =>
+                              handleUpdateCustomField(index, {
+                                key: e.target.value
+                                  .toLowerCase()
+                                  .replace(/[^a-z0-9_]/g, ""),
+                              })
+                            }
+                            className="min-h-[38px] rounded-[var(--radius-button)] border border-input bg-background px-2.5 font-mono text-xs text-foreground"
+                          />
+                        </div>
+                        <div className="grid gap-1">
+                          <label
+                            htmlFor={`rcf-label-${index}`}
+                            className="text-[11px] font-medium text-muted-foreground"
+                          >
+                            Label Header
+                          </label>
+                          <input
+                            id={`rcf-label-${index}`}
+                            type="text"
+                            required
+                            maxLength={64}
+                            value={field.label}
+                            onChange={(e) =>
+                              handleUpdateCustomField(index, {
+                                label: e.target.value,
+                              })
+                            }
+                            className="min-h-[38px] rounded-[var(--radius-button)] border border-input bg-background px-2.5 text-sm text-foreground"
+                          />
+                        </div>
+                        <div className="grid gap-1">
+                          <label
+                            htmlFor={`rcf-val-${index}`}
+                            className="text-[11px] font-medium text-muted-foreground"
+                          >
+                            Nilai
+                          </label>
+                          <input
+                            id={`rcf-val-${index}`}
+                            type="text"
+                            maxLength={200}
+                            placeholder="Isi nilai header prodi"
+                            value={field.value}
+                            onChange={(e) =>
+                              handleUpdateCustomField(index, {
+                                value: e.target.value,
+                              })
+                            }
+                            className="min-h-[38px] rounded-[var(--radius-button)] border border-input bg-background px-2.5 text-sm text-foreground"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveCustomField(index)}
+                          aria-label={`Hapus variabel ${field.label || field.key}`}
+                          className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-[var(--radius-button)] border border-border bg-background text-muted-foreground hover:text-destructive hover:bg-muted transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={savingCustomFields}
+                    onClick={handleSaveCustomFields}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[var(--radius-button)] bg-primary px-4 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer"
+                  >
+                    <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                    {savingCustomFields
+                      ? "Menyimpan..."
+                      : "Simpan Variabel Prodi"}
+                  </button>
+                </div>
+              </div>
+            ) : null}
           </div>
 
           {/* Sheet Columns Order & Label Customization */}
@@ -546,130 +767,13 @@ export function ReportsClient({ data }: ReportsClientProps) {
         </section>
       ) : null}
 
-      {/* SQL Filter + Post-Decryption Keyword Search Bar */}
+      {/* Streamlined Filter & Search Bar */}
       <section
         aria-label="Filter dan pencarian logbook"
         className="mt-6 rounded-[var(--radius-card)] border border-border bg-card p-4 space-y-3"
       >
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <div className="grid gap-1 min-w-0">
-            <label
-              htmlFor="f-start"
-              className="text-[11px] font-medium text-muted-foreground"
-            >
-              Dari tanggal
-            </label>
-            <input
-              id="f-start"
-              type="date"
-              value={periodStart}
-              onChange={(e) => {
-                setPeriodStart(e.target.value);
-                applySqlFilters({ start: e.target.value });
-              }}
-              className="min-h-[40px] w-full min-w-0 rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground tabular-nums"
-            />
-          </div>
-
-          <div className="grid gap-1 min-w-0">
-            <label
-              htmlFor="f-end"
-              className="text-[11px] font-medium text-muted-foreground"
-            >
-              Sampai tanggal
-            </label>
-            <input
-              id="f-end"
-              type="date"
-              value={periodEnd}
-              onChange={(e) => {
-                setPeriodEnd(e.target.value);
-                applySqlFilters({ end: e.target.value });
-              }}
-              className="min-h-[40px] w-full min-w-0 rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground tabular-nums"
-            />
-          </div>
-
-          <div className="grid gap-1 min-w-0">
-            <label
-              htmlFor="f-category"
-              className="text-[11px] font-medium text-muted-foreground"
-            >
-              Kategori
-            </label>
-            <select
-              id="f-category"
-              value={category}
-              onChange={(e) => {
-                const next = e.target.value as ActivityCategory | "all";
-                setCategory(next);
-                applySqlFilters({ category: next });
-              }}
-              className="min-h-[40px] w-full min-w-0 rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground"
-            >
-              <option value="all">Semua kategori</option>
-              <option value="coding">Coding</option>
-              <option value="meeting">Rapat</option>
-              <option value="document">Dokumen</option>
-              <option value="manual">Manual</option>
-            </select>
-          </div>
-
-          <div className="grid gap-1 min-w-0">
-            <label
-              htmlFor="f-source"
-              className="text-[11px] font-medium text-muted-foreground"
-            >
-              Sumber
-            </label>
-            <select
-              id="f-source"
-              value={source}
-              onChange={(e) => {
-                const next = e.target.value as ActivitySource | "all";
-                setSource(next);
-                applySqlFilters({ source: next });
-              }}
-              className="min-h-[40px] w-full min-w-0 rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground"
-            >
-              <option value="all">Semua sumber</option>
-              <option value="github">GitHub</option>
-              <option value="calendar">Calendar</option>
-              <option value="drive">Drive</option>
-              <option value="manual">Manual</option>
-            </select>
-          </div>
-
-          <div className="grid gap-1 min-w-0">
-            <label
-              htmlFor="f-account"
-              className="text-[11px] font-medium text-muted-foreground"
-            >
-              Akun tertaut
-            </label>
-            <select
-              id="f-account"
-              value={accountId}
-              onChange={(e) => {
-                const next = e.target.value;
-                setAccountId(next);
-                applySqlFilters({ accountId: next });
-              }}
-              className="min-h-[40px] w-full min-w-0 rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground"
-            >
-              <option value="all">Semua akun</option>
-              {data.accounts.map((acc) => (
-                <option key={acc.id} value={acc.id}>
-                  {acc.provider === "github" ? "GitHub" : "Google"} ·{" "}
-                  {acc.accountLabel}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between pt-1">
-          <div className="relative flex-1 max-w-md">
+        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-end">
+          <div className="relative flex-1 min-w-0">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground"
               aria-hidden="true"
@@ -680,37 +784,193 @@ export function ReportsClient({ data }: ReportsClientProps) {
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
               placeholder="Cari judul, ringkasan, atau catatan dampak..."
-              className="min-h-[40px] w-full rounded-[var(--radius-button)] border border-input bg-background pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="min-h-[42px] w-full rounded-[var(--radius-button)] border border-input bg-background pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-muted-foreground mr-1">Urutkan:</span>
-            {(
-              [
-                { id: "date", label: "Tanggal" },
-                { id: "duration", label: "Durasi" },
-                { id: "category", label: "Kategori" },
-                { id: "title", label: "Judul" },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => handleSort(opt.id)}
-                className={cn(
-                  "inline-flex min-h-[34px] items-center gap-1 rounded-[var(--radius-button)] border px-2.5 text-xs font-medium transition-colors cursor-pointer",
-                  sortBy === opt.id
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-border bg-background text-foreground hover:bg-muted"
-                )}
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="grid gap-1">
+              <label
+                htmlFor="f-start"
+                className="text-[11px] font-medium text-muted-foreground"
               >
-                <span>{opt.label}</span>
-                <ArrowUpDown className="h-3 w-3" aria-hidden="true" />
-              </button>
-            ))}
+                Dari tanggal
+              </label>
+              <input
+                id="f-start"
+                type="date"
+                value={periodStart}
+                onChange={(e) => {
+                  setPeriodStart(e.target.value);
+                  applySqlFilters({ start: e.target.value });
+                }}
+                className="min-h-[42px] rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground tabular-nums"
+              />
+            </div>
+
+            <div className="grid gap-1">
+              <label
+                htmlFor="f-end"
+                className="text-[11px] font-medium text-muted-foreground"
+              >
+                Sampai tanggal
+              </label>
+              <input
+                id="f-end"
+                type="date"
+                value={periodEnd}
+                onChange={(e) => {
+                  setPeriodEnd(e.target.value);
+                  applySqlFilters({ end: e.target.value });
+                }}
+                className="min-h-[42px] rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground tabular-nums"
+              />
+            </div>
+
+            <button
+              type="button"
+              aria-expanded={filtersOpen}
+              onClick={() => setFiltersOpen((v) => !v)}
+              className={cn(
+                "inline-flex min-h-[42px] items-center gap-2 rounded-[var(--radius-button)] border px-3.5 text-xs font-medium transition-colors cursor-pointer",
+                filtersOpen || activeAdvancedFilterCount > 0
+                  ? "border-primary bg-primary/5 text-foreground"
+                  : "border-border bg-background text-foreground hover:bg-muted"
+              )}
+            >
+              <Filter className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Filter</span>
+              {activeAdvancedFilterCount > 0 ? (
+                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-[var(--radius-pill)] bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground tabular-nums">
+                  {activeAdvancedFilterCount}
+                </span>
+              ) : null}
+            </button>
           </div>
         </div>
+
+        {filtersOpen ? (
+          <div className="border-t border-border pt-3 space-y-3">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid gap-1 min-w-0">
+                <label
+                  htmlFor="f-category"
+                  className="text-[11px] font-medium text-muted-foreground"
+                >
+                  Kategori
+                </label>
+                <select
+                  id="f-category"
+                  value={category}
+                  onChange={(e) => {
+                    const next = e.target.value as ActivityCategory | "all";
+                    setCategory(next);
+                    applySqlFilters({ category: next });
+                  }}
+                  className="min-h-[40px] w-full min-w-0 rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground"
+                >
+                  <option value="all">Semua kategori</option>
+                  <option value="coding">Coding</option>
+                  <option value="meeting">Rapat</option>
+                  <option value="document">Dokumen</option>
+                  <option value="manual">Manual</option>
+                </select>
+              </div>
+
+              <div className="grid gap-1 min-w-0">
+                <label
+                  htmlFor="f-source"
+                  className="text-[11px] font-medium text-muted-foreground"
+                >
+                  Sumber
+                </label>
+                <select
+                  id="f-source"
+                  value={source}
+                  onChange={(e) => {
+                    const next = e.target.value as ActivitySource | "all";
+                    setSource(next);
+                    applySqlFilters({ source: next });
+                  }}
+                  className="min-h-[40px] w-full min-w-0 rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground"
+                >
+                  <option value="all">Semua sumber</option>
+                  <option value="github">GitHub</option>
+                  <option value="calendar">Calendar</option>
+                  <option value="drive">Drive</option>
+                  <option value="manual">Manual</option>
+                </select>
+              </div>
+
+              <div className="grid gap-1 min-w-0">
+                <label
+                  htmlFor="f-account"
+                  className="text-[11px] font-medium text-muted-foreground"
+                >
+                  Akun tertaut
+                </label>
+                <select
+                  id="f-account"
+                  value={accountId}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setAccountId(next);
+                    applySqlFilters({ accountId: next });
+                  }}
+                  className="min-h-[40px] w-full min-w-0 rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground"
+                >
+                  <option value="all">Semua akun</option>
+                  {data.accounts.map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.provider === "github" ? "GitHub" : "Google"} ·{" "}
+                      {acc.accountLabel}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="text-muted-foreground mr-1">Urutkan:</span>
+                {(
+                  [
+                    { id: "date", label: "Tanggal" },
+                    { id: "duration", label: "Durasi" },
+                    { id: "category", label: "Kategori" },
+                    { id: "title", label: "Judul" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleSort(opt.id)}
+                    className={cn(
+                      "inline-flex min-h-[34px] items-center gap-1 rounded-[var(--radius-button)] border px-2.5 text-xs font-medium transition-colors cursor-pointer",
+                      sortBy === opt.id
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-background text-foreground hover:bg-muted"
+                    )}
+                  >
+                    <span>{opt.label}</span>
+                    <ArrowUpDown className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+
+              {activeAdvancedFilterCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                  Reset filter
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
       </section>
 
       {/* Accepted Logbook DataTable */}

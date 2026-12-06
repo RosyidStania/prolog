@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { AppShell } from "@/components/app-shell";
 import { ReportsClient } from "@/components/reports/reports-client";
@@ -44,6 +45,7 @@ async function ReportsLoader({
     sortDir?: string;
   }>;
 }) {
+  await connection();
   const user = await getAuthenticatedUser();
   if (!user) {
     redirect("/login?next=/reports");

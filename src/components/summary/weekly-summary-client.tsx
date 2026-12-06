@@ -6,7 +6,6 @@ import { useOptimistic, useState, useTransition } from "react";
 import { toast } from "sonner";
 import {
   AlertTriangle,
-  ArrowRight,
   CalendarRange,
   CheckCircle2,
   ChevronLeft,
@@ -107,32 +106,21 @@ export function WeeklySummaryClient({ data }: WeeklySummaryClientProps) {
   }
 
   const showNudgeBanner = data.peakScore >= 1 && !optimisticDismissed;
-  const reportsHref = `/reports?start=${encodeURIComponent(data.weekStart)}&end=${encodeURIComponent(data.weekEnd)}`;
 
   return (
     <>
       <header className="flex flex-col gap-5 border-b border-border pb-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <p className="text-xs font-medium text-muted-foreground">
-              Kesejahteraan Digital · UN SDG 3
-            </p>
-            <h1 className="type-expressive-title text-2xl sm:text-3xl text-foreground mt-1">
-              Ringkasan Minggu Ini
-            </h1>
-            <p className="text-sm text-muted-foreground mt-1.5">
-              Pantau ritme jam magang 7 hari terakhir dan sinyal kepadatan kerja
-              secara tenang.
-            </p>
-          </div>
-
-          <Link
-            href={reportsHref}
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-button)] bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity duration-150 shrink-0"
-          >
-            <span>Buka Logbook &amp; Export</span>
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </Link>
+        <div>
+          <p className="text-xs font-medium text-muted-foreground">
+            Kesejahteraan Digital · UN SDG 3
+          </p>
+          <h1 className="type-expressive-title text-2xl sm:text-3xl text-foreground mt-1">
+            Ringkasan Minggu Ini
+          </h1>
+          <p className="text-sm text-muted-foreground mt-1.5">
+            Pantau ritme jam magang 7 hari terakhir dan sinyal kepadatan kerja
+            secara tenang.
+          </p>
         </div>
 
         {/* Week Navigation Bar */}
@@ -181,39 +169,6 @@ export function WeeklySummaryClient({ data }: WeeklySummaryClientProps) {
         </div>
       </header>
 
-      {/* Rest Nudge Banner (Arc UI calm motion, dismissible without penalty) */}
-      {showNudgeBanner ? (
-        <aside
-          aria-label="Pengingat istirahat ringan"
-          className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-[var(--radius-card)] border border-[var(--signal-border)] bg-card px-5 py-4 transition-all duration-200 ease-out"
-        >
-          <div className="flex items-start gap-3">
-            <div className="mt-0.5 rounded-[var(--radius-pill)] bg-[var(--signal-bg)] p-2 text-[var(--signal-fg)]">
-              <Coffee className="h-4 w-4" aria-hidden="true" />
-            </div>
-            <div>
-              <p className="text-sm font-medium text-foreground">
-                Pengingat Istirahat Ringan
-              </p>
-              <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
-                Beberapa sesi pekan ini tercatat berdekatan atau di luar jam
-                normal. Sisihkan jeda singkat agar ritme kerja tetap nyaman —
-                menutup pengingat ini tidak memengaruhi catatan atau skor Anda.
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleDismissNudge}
-            className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted transition-colors duration-150 cursor-pointer"
-          >
-            <X className="h-3.5 w-3.5" aria-hidden="true" />
-            Tutup pengingat
-          </button>
-        </aside>
-      ) : null}
-
       {/* Top Weekly Summary Metrics */}
       <section
         aria-label="Ringkasan angka mingguan"
@@ -239,13 +194,7 @@ export function WeeklySummaryClient({ data }: WeeklySummaryClientProps) {
             {data.acceptedCount} diterima
           </p>
           <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-            {data.pendingCount} menunggu tinjauan di{" "}
-            <Link
-              href="/drafts/today"
-              className="underline hover:text-foreground"
-            >
-              Draf Hari Ini
-            </Link>
+            {data.pendingCount} menunggu tinjauan
           </p>
         </div>
 
@@ -329,6 +278,37 @@ export function WeeklySummaryClient({ data }: WeeklySummaryClientProps) {
         <p className="text-sm mt-2 font-medium">
           {getQualitativeScoreLabel(data.peakScore)}
         </p>
+
+        {showNudgeBanner ? (
+          <div
+            role="status"
+            aria-label="Pengingat istirahat ringan"
+            className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-[var(--radius-button)] border border-current/20 bg-background/80 px-4 py-3 text-foreground"
+          >
+            <div className="flex items-start gap-2.5">
+              <Coffee
+                className="h-4 w-4 shrink-0 mt-0.5 text-[var(--signal-fg)]"
+                aria-hidden="true"
+              />
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                <strong className="font-medium text-foreground">
+                  Pengingat Istirahat Ringan:
+                </strong>{" "}
+                Beberapa sesi pekan ini tercatat berdekatan atau di luar jam
+                normal. Sisihkan jeda singkat — menutup pengingat ini tidak
+                memengaruhi catatan atau skor Anda.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleDismissNudge}
+              className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 rounded-[var(--radius-button)] border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted transition-colors duration-150 cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+              Tutup pengingat
+            </button>
+          </div>
+        ) : null}
 
         {data.triggeredSummary.length === 0 ? (
           <p className="text-xs mt-1.5 opacity-85">

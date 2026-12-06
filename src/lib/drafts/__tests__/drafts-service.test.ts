@@ -28,6 +28,7 @@ import {
 } from "@/lib/crypto";
 import { materializeDraftsForUser } from "@/lib/sync/draft-materializer";
 import {
+  acceptAllPendingDraftsForDate,
   acceptDraftForUser,
   createManualActivityForUser,
   createManualActivitySchema,
@@ -283,5 +284,65 @@ describe("Sprint 2C: Drafts Service, Manual Activity, Undo & Mode Toggle (TC-S2-
     expect(individualView.groupingMode).toBe("individual");
     expect(individualView.drafts).toHaveLength(2);
     expect(individualView.drafts[0].sourceItemCount).toBe(1);
+  });
+
+  it("acceptAllPendingDraftsForDate accepts only pending drafts for the matching user and workDate", async () => {
+    const userA = await createStudent();
+    const userB = await createStudent();
+
+    const p1 = await createManualActivityForUser(
+      userA.id,
+      { title: "Pending satu", durationMinutes: 30, workDate: "2026-12-05" },
+      db
+    );
+    const p2 = await createManualActivityForUser(
+      userA.id,
+      { title: "Pending dua", durationMinutes: 45, workDate: "2026-12-05" },
+      db
+    );
+    const dismissed = await createManualActivityForUser(
+      userA.id,
+      { title: "Dibuang", durationMinutes: 15, workDate: "2026-12-05" },
+      db
+    );
+    await setDraftStatusForUser(userA.id, dismissed.id, "dismissed", db);
+
+    const otherDay = await createManualActivityForUser(
+      userA.id,
+      { title: "Hari lain", durationMinutes: 20, workDate: "2026-12-04" },
+      db
+    );
+    const otherUser = await createManualActivityForUser(
+      userB.id,
+      { title: "User lain", durationMinutes: 25, workDate: "2026-12-05" },
+      db
+    );
+
+    const result = await acceptAllPendingDraftsForDate(userA.id, "2026-12-05", db);
+    expect(result.count).toBe(2);
+    expect(new Set(result.acceptedIds)).toEqual(new Set([p1.id, p2.id]));
+
+    const dayA = await getDraftsDayDataForUser({
+      userId: userA.id,
+      workDate: "2026-12-05",
+      db,
+    });
+    expect(dayA.drafts.find((d) => d.id === p1.id)?.status).toBe("accepted");
+    expect(dayA.drafts.find((d) => d.id === p2.id)?.status).toBe("accepted");
+    expect(dayA.drafts.find((d) => d.id === dismissed.id)?.status).toBe("dismissed");
+
+    const dayAOther = await getDraftsDayDataForUser({
+      userId: userA.id,
+      workDate: "2026-12-04",
+      db,
+    });
+    expect(dayAOther.drafts.find((d) => d.id === otherDay.id)?.status).toBe("pending");
+
+    const dayB = await getDraftsDayDataForUser({
+      userId: userB.id,
+      workDate: "2026-12-05",
+      db,
+    });
+    expect(dayB.drafts.find((d) => d.id === otherUser.id)?.status).toBe("pending");
   });
 });

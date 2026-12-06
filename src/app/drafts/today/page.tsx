@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { AppShell } from "@/components/app-shell";
 import { DraftsTodayClient } from "@/components/drafts/drafts-today-client";
@@ -12,6 +13,7 @@ async function DraftsTodayLoader({
 }: {
   searchParams: Promise<{ date?: string }>;
 }) {
+  await connection();
   const user = await getAuthenticatedUser();
   if (!user) {
     redirect("/login?next=/drafts/today");

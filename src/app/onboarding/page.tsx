@@ -1,11 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { AppShell } from "@/components/app-shell";
+import { PrologLogo } from "@/components/prolog-logo";
 import { GitHubIcon, GoogleIcon } from "@/components/provider-icons";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { useUnlinkAccount } from "@/hooks/use-unlink-account";
 
 type LinkedAccountSummary = {
@@ -669,50 +669,48 @@ function OnboardingContent() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-2 text-xs text-muted-foreground">
-        <Link
-          href="/settings/internship"
-          className="underline underline-offset-4 hover:text-foreground"
-        >
-          Atur allowlist repository GitHub di Pengaturan
-        </Link>
-        <Link
-          href="/drafts/today"
-          className="underline underline-offset-4 hover:text-foreground"
-        >
-          Ke Draf Hari Ini
-        </Link>
-      </div>
     </section>
   );
 }
 
 export default function OnboardingPage() {
   return (
-    <AppShell>
-      <header className="border-b border-border pb-6">
-        <p className="text-xs font-medium text-muted-foreground">
-          Pengaturan Awal
-        </p>
-        <h1 className="type-expressive-title text-2xl sm:text-3xl text-foreground mt-1">
-          Onboarding &amp; Tautan Akun
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1.5">
-          Lengkapi profil magang dan tautkan GitHub serta Google Calendar
-          (tanpa Gmail). Semua tautan bersifat opsional dan dapat dilewati
-          dulu.
-        </p>
-      </header>
+    <main className="min-h-screen bg-background text-foreground px-4 py-8 sm:py-12">
+      <div className="w-full max-w-2xl mx-auto">
+        <div className="flex items-center justify-between mb-6">
+          <div className="inline-flex items-center gap-2.5 text-foreground">
+            <PrologLogo className="h-7 w-auto" />
+            <span className="text-base font-semibold tracking-tight">
+              Prolog
+            </span>
+          </div>
+          <ThemeToggle compact />
+        </div>
 
-      <Suspense
-        fallback={
-          <p className="mt-8 text-sm text-muted-foreground">
-            Memuat status onboarding...
+        <header className="border-b border-border pb-6">
+          <p className="text-xs font-medium text-muted-foreground">
+            Pengaturan Awal
           </p>
-        }
-      >
-        <OnboardingContent />
-      </Suspense>
-    </AppShell>
+          <h1 className="type-expressive-title text-2xl sm:text-3xl text-foreground mt-1">
+            Siapkan Akun Prolog Anda
+          </h1>
+          <p className="text-sm text-muted-foreground mt-1.5">
+            Lengkapi profil magang dan tautkan GitHub serta Google Calendar
+            (tanpa Gmail). Semua tautan bersifat opsional dan dapat dilewati
+            dulu.
+          </p>
+        </header>
+
+        <Suspense
+          fallback={
+            <p className="mt-8 text-sm text-muted-foreground">
+              Memuat status onboarding...
+            </p>
+          }
+        >
+          <OnboardingContent />
+        </Suspense>
+      </div>
+    </main>
   );
 }

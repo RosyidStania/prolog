@@ -94,13 +94,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <div className="mt-auto flex flex-col gap-2 border-t border-border pt-4">
           <ThemeToggle className="w-full" />
-          <Link
-            href="/onboarding"
-            className="flex items-center justify-center lg:justify-start min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors duration-150"
-          >
-            <span className="hidden lg:inline">Onboarding &amp; Akun</span>
-            <span className="lg:hidden">Akun</span>
-          </Link>
           <button
             type="button"
             onClick={handleLogout}
