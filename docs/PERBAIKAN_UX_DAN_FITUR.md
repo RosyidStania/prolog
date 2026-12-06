@@ -22,7 +22,7 @@ Dokumen ini menjadi daftar pelacakan terpusat untuk membenahi kebingungan alur p
 | Fase | Fokus Utama | Jumlah Item | Prioritas | Target Penyelesaian | Status |
 | :--- | :--- | :---: | :---: | :--- | :--- |
 | **Fase 1** | Alur Masuk, Onboarding & Panduan Kontekstual | 5 | P0 (Kritis) | Hari 1–2 | Selesai (5/5) |
-| **Fase 2** | Penyederhanaan Alur Logbook & Kelengkapan Edit | 4 | P1 (Tinggi) | Hari 2–3 | Belum dimulai (0/4) |
+| **Fase 2** | Penyederhanaan Alur Logbook & Kelengkapan Edit | 4 | P1 (Tinggi) | Hari 2–3 | Selesai (4/4) |
 | **Fase 3** | Bahasa Manusiawi, Format Prodi & Integrasi Lengkap | 3 | P1 (Menengah-Tinggi) | Hari 3–4 | Belum dimulai (0/3) |
 | **Fase 4** | Paket Kesiapan Penjurian Lomba (UN SDG 3) | 3 | P1 (Lomba) | Hari 4–5 | Belum dimulai (0/3) |
 
@@ -101,7 +101,7 @@ Fokus fase ini adalah menghilangkan kebingungan utama pengguna baru sejak login 
 
 Fokus fase ini adalah memangkas klik ganda yang tidak perlu serta memastikan seluruh data aktivitas dapat disunting secara fleksibel sebelum dan sesudah diterima.
 
-### - [ ] `F2-01` — Input Manual Langsung Masuk Logbook + Pilihan Kategori & Jam Kerja
+### - [x] `F2-01` — Input Manual Langsung Masuk Logbook + Pilihan Kategori & Jam Kerja
 - **Masalah Saat Ini:** Aktivitas dari dialog `Tambah Aktivitas` (`ManualActivityDialog`) tersimpan berstatus `pending`, sehingga mahasiswa harus mengklik **Terima** sekali lagi padahal ia baru saja mengetikkannya sendiri. Selain itu kategori terkunci pada `Manual` dan tidak ada jam mulai–selesai untuk dievaluasi aturan `DensitySignal` (seperti *Lewat 22:00* atau *Jeda singkat*).
 - **Solusi Perbaikan:**
   - Tambahkan pilihan kategori aktivitas (`Manual`, `Rapat`, `Dokumen`, `Coding`) pada `ManualActivityDialog`.
@@ -113,7 +113,7 @@ Fokus fase ini adalah memangkas klik ganda yang tidak perlu serta memastikan sel
   - `src/actions/drafts.ts`
 - **Kriteria Selesai:** Aktivitas manual muncul langsung di daftar logbook diterima pada hari bersangkutan, mendukung pilihan kategori, dan ikut terhitung oleh `DensitySignal` bila memiliki jam mulai–selesai.
 
-### - [ ] `F2-02` — Izinkan Edit Judul & Ringkasan pada Kartu Draf
+### - [x] `F2-02` — Izinkan Edit Judul & Ringkasan pada Kartu Draf
 - **Masalah Saat Ini:** `DraftInlineEditor` pada `DraftCard` hanya mengizinkan sunting `Dampak / hasil` dan `Durasi`. Judul commit GitHub yang berantakan (misal `wip fix bug`) tidak bisa dirapikan sebelum diekspor ke laporan dosen.
 - **Solusi Perbaikan:**
   - Tambahkan field edit `Judul aktivitas` (3–140 karakter) dan `Ringkasan` (opsional, maks. 500 karakter) ke `DraftInlineEditor`.
@@ -124,7 +124,7 @@ Fokus fase ini adalah memangkas klik ganda yang tidak perlu serta memastikan sel
   - `src/actions/drafts.ts`
 - **Kriteria Selesai:** Mahasiswa dapat merapikan judul, ringkasan, catatan dampak, serta durasi langsung dari kartu sebelum atau sesudah diterima.
 
-### - [ ] `F2-03` — Fitur Edit, Batal Terima & Hapus Entri dari Halaman Logbook (`/reports`)
+### - [x] `F2-03` — Fitur Edit, Batal Terima & Hapus Entri dari Halaman Logbook (`/reports`)
 - **Masalah Saat Ini:** Setelah berstatus `accepted`, kartu di bagian diterima tidak memiliki tombol kembalikan ke draf, dan tabel di `/reports` bersifat murni baca-saja (*read-only*) tanpa opsi koreksi.
 - **Solusi Perbaikan:**
   - Tambahkan tombol `Kembalikan ke Draf` (`restoreDraftAction` / status kembali ke `pending`) pada `DraftCard` yang berstatus `accepted`.
@@ -135,7 +135,7 @@ Fokus fase ini adalah memangkas klik ganda yang tidak perlu serta memastikan sel
   - `src/actions/drafts.ts`
 - **Kriteria Selesai:** Entri yang sudah diterima tetap dapat dikoreksi atau dibatalkan baik dari `/drafts/today` maupun langsung dari `/reports` tanpa harus mengulang input.
 
-### - [ ] `F2-04` — Perjelas Alur Perpindahan Draf ke Logbook (Tab Status Harian)
+### - [x] `F2-04` — Perjelas Alur Perpindahan Draf ke Logbook (Tab Status Harian)
 - **Masalah Saat Ini:** Ketika tombol **Terima** diklik di `/drafts/today`, kartu menghilang ke tombol lipatan kecil `Lihat draf diterima (N)` di bawah halaman sehingga pengguna mudah mengira datanya terhapus, dan tidak ada tautan langsung menuju halaman export setelah selesai meninjau.
 - **Solusi Perbaikan:**
   - Ubah tampilan `/drafts/today` menjadi dua segmen/tab yang jelas dengan penghitung jumlah: `Perlu Ditinjau (N)` dan `Sudah Masuk Logbook (N)`.
@@ -236,15 +236,15 @@ Fokus fase ini adalah memastikan dewan juri langsung memahami nilai produk dan d
 
 | ID | Fase | Judul Singkat | Status | Tanggal Selesai | Commit | Catatan |
 | :--- | :---: | :--- | :---: | :--- | :--- | :--- |
-| `F1-01` | 1 | Perbaiki redirect login baru ke `/onboarding` | `[x]` | 2026-12-07 | — | Fase 1 selesai |
-| `F1-02` | 1 | Allowlist repository langsung di Onboarding Langkah 2 | `[x]` | 2026-12-07 | — | Fase 1 selesai |
-| `F1-03` | 1 | Perjelas pemisahan login vs integrasi & aksi sync | `[x]` | 2026-12-07 | — | Fase 1 selesai |
-| `F1-04` | 1 | Empty state `/drafts/today` kontekstual | `[x]` | 2026-12-07 | — | Fase 1 selesai |
-| `F1-05` | 1 | Identitas mahasiswa & status integrasi di `AppShell` | `[x]` | 2026-12-07 | — | Fase 1 selesai |
-| `F2-01` | 2 | Input manual langsung diterima + kategori & jam kerja | `[ ]` | — | — | — |
-| `F2-02` | 2 | Izinkan edit judul & ringkasan di `DraftCard` | `[ ]` | — | — | — |
-| `F2-03` | 2 | Edit, batal terima & hapus entri di `/reports` | `[ ]` | — | — | — |
-| `F2-04` | 2 | Tab status harian & CTA ke `/reports` di `/drafts/today` | `[ ]` | — | — | — |
+| `F1-01` | 1 | Perbaiki redirect login baru ke `/onboarding` | `[x]` | 2026-12-07 | `d53448c` | Fase 1 selesai |
+| `F1-02` | 1 | Allowlist repository langsung di Onboarding Langkah 2 | `[x]` | 2026-12-07 | `d53448c` | Fase 1 selesai |
+| `F1-03` | 1 | Perjelas pemisahan login vs integrasi & aksi sync | `[x]` | 2026-12-07 | `d53448c` | Fase 1 selesai |
+| `F1-04` | 1 | Empty state `/drafts/today` kontekstual | `[x]` | 2026-12-07 | `d53448c` | Fase 1 selesai |
+| `F1-05` | 1 | Identitas mahasiswa & status integrasi di `AppShell` | `[x]` | 2026-12-07 | `d53448c` | Fase 1 selesai |
+| `F2-01` | 2 | Input manual langsung diterima + kategori & jam kerja | `[x]` | 2026-12-07 | — | Fase 2 selesai |
+| `F2-02` | 2 | Izinkan edit judul & ringkasan di `DraftCard` | `[x]` | 2026-12-07 | — | Fase 2 selesai |
+| `F2-03` | 2 | Edit, batal terima & hapus entri di `/reports` | `[x]` | 2026-12-07 | — | Fase 2 selesai |
+| `F2-04` | 2 | Tab status harian & CTA ke `/reports` di `/drafts/today` | `[x]` | 2026-12-07 | — | Fase 2 selesai |
 | `F3-01` | 3 | Ganti istilah teknis ke bahasa mahasiswa | `[ ]` | — | — | — |
 | `F3-02` | 3 | Satu tombol simpan & preview kop di Format Prodi | `[ ]` | — | — | — |
 | `F3-03` | 3 | Sinkronisasi Drive, `source_config` & multi-akun UI | `[ ]` | — | — | — |

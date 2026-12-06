@@ -9,6 +9,7 @@ import {
   FileText,
   GitBranch,
   PenLine,
+  RotateCcw,
   Trash2,
 } from "lucide-react";
 import type { RichDraftEntryDTO } from "@/lib/drafts/service";
@@ -22,10 +23,13 @@ interface DraftCardProps {
   busy: boolean;
   onFocusCard: () => void;
   onAccept: (draftId: string) => void;
+  onUnaccept?: (draftId: string) => void;
   onStartEdit: (draftId: string) => void;
   onCancelEdit: () => void;
   onSaveEdit: (input: {
     draftId: string;
+    title: string;
+    summary: string;
     impactNote: string;
     durationMinutes?: number;
   }) => Promise<boolean>;
@@ -53,11 +57,15 @@ export function formatDurationLabel(minutes: number, isAllDay: boolean): string 
 
 interface DraftInlineEditorProps {
   draftId: string;
+  initialTitle: string;
+  initialSummary: string;
   initialImpactNote: string;
   initialDurationMinutes: number;
   onCancelEdit: () => void;
   onSaveEdit: (input: {
     draftId: string;
+    title: string;
+    summary: string;
     impactNote: string;
     durationMinutes?: number;
   }) => Promise<boolean>;
@@ -65,12 +73,16 @@ interface DraftInlineEditorProps {
 
 function DraftInlineEditor({
   draftId,
+  initialTitle,
+  initialSummary,
   initialImpactNote,
   initialDurationMinutes,
   onCancelEdit,
   onSaveEdit,
 }: DraftInlineEditorProps) {
   const impactInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const [titleInput, setTitleInput] = useState(initialTitle);
+  const [summaryInput, setSummaryInput] = useState(initialSummary);
   const [impactInput, setImpactInput] = useState(initialImpactNote);
   const [durationInput, setDurationInput] = useState(
     String(initialDurationMinutes)
@@ -87,6 +99,16 @@ function DraftInlineEditor({
 
   async function handleSaveInlineEdit() {
     setEditError(null);
+    const trimmedTitle = titleInput.trim();
+    if (trimmedTitle.length < 3 || trimmedTitle.length > 140) {
+      setEditError("Judul aktivitas harus antara 3 hingga 140 karakter.");
+      return;
+    }
+    const trimmedSummary = summaryInput.trim();
+    if (trimmedSummary.length < 1 || trimmedSummary.length > 500) {
+      setEditError("Ringkasan aktivitas harus antara 1 hingga 500 karakter.");
+      return;
+    }
     if (impactInput.length > 500) {
       setEditError("Catatan dampak maksimal 500 karakter.");
       return;
@@ -104,6 +126,8 @@ function DraftInlineEditor({
     setSavingEdit(true);
     const ok = await onSaveEdit({
       draftId,
+      title: trimmedTitle,
+      summary: trimmedSummary,
       impactNote: impactInput,
       durationMinutes:
         parsedDuration !== initialDurationMinutes ? parsedDuration : undefined,
@@ -116,6 +140,42 @@ function DraftInlineEditor({
 
   return (
     <div className="mt-3 rounded-[var(--radius-button)] border border-border bg-background p-3 space-y-3">
+      <div>
+        <label
+          htmlFor={`title-${draftId}`}
+          className="block text-xs font-medium text-foreground mb-1"
+        >
+          Judul aktivitas
+        </label>
+        <input
+          id={`title-${draftId}`}
+          type="text"
+          minLength={3}
+          maxLength={140}
+          value={titleInput}
+          onChange={(e) => setTitleInput(e.target.value)}
+          className="w-full rounded-[var(--radius-button)] border border-input bg-card px-3 py-1.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        />
+      </div>
+
+      <div>
+        <label
+          htmlFor={`summary-${draftId}`}
+          className="block text-xs font-medium text-foreground mb-1"
+        >
+          Ringkasan aktivitas
+        </label>
+        <textarea
+          id={`summary-${draftId}`}
+          rows={2}
+          maxLength={500}
+          value={summaryInput}
+          onChange={(e) => setSummaryInput(e.target.value)}
+          placeholder="Ringkasan singkat aktivitas untuk logbook"
+          className="w-full rounded-[var(--radius-button)] border border-input bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        />
+      </div>
+
       <div>
         <label
           htmlFor={`impact-${draftId}`}
@@ -191,6 +251,7 @@ export function DraftCard({
   busy,
   onFocusCard,
   onAccept,
+  onUnaccept,
   onStartEdit,
   onCancelEdit,
   onSaveEdit,
@@ -312,8 +373,10 @@ export function DraftCard({
           {/* Saved Impact Note or Inline Editor */}
           {editing ? (
             <DraftInlineEditor
-              key={`${draft.id}-${draft.impactNote ?? ""}-${draft.durationMinutes}`}
+              key={`${draft.id}-${draft.title}-${draft.summary}-${draft.impactNote ?? ""}-${draft.durationMinutes}`}
               draftId={draft.id}
+              initialTitle={draft.title}
+              initialSummary={draft.summary}
               initialImpactNote={draft.impactNote ?? ""}
               initialDurationMinutes={draft.durationMinutes}
               onCancelEdit={onCancelEdit}
@@ -344,10 +407,27 @@ export function DraftCard({
               <span>Terima</span>
             </button>
           ) : (
-            <span className="inline-flex min-h-[36px] items-center gap-1 rounded-[var(--radius-pill)] border border-border bg-muted px-3 text-xs font-medium text-foreground">
-              <Check className="h-3.5 w-3.5" aria-hidden="true" />
-              Diterima
-            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="inline-flex min-h-[36px] items-center gap-1 rounded-[var(--radius-pill)] border border-border bg-muted px-3 text-xs font-medium text-foreground">
+                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                Diterima
+              </span>
+              {onUnaccept ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onUnaccept(draft.id);
+                  }}
+                  aria-label={`Kembalikan ${draft.title} ke draf`}
+                  className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1.5 rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 transition-colors duration-150 cursor-pointer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Ke Draf</span>
+                </button>
+              ) : null}
+            </div>
           )}
 
           <button

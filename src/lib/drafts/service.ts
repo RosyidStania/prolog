@@ -28,9 +28,70 @@ import type { DraftEntryDTO, LinkedAccountStatus } from "@/types/contracts";
 type DbInstance = ReturnType<typeof getDb>;
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const HM_TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function parseLocalWorkDateTime(
+  workDate: string,
+  hm: string,
+  timezone: string
+): Date {
+  const [y, m, d] = workDate.split("-").map(Number);
+  const [hh, mm] = hm.split(":").map(Number);
+  const utcGuess = Date.UTC(y, m - 1, d, hh, mm, 0);
+  const safeTz = timezone?.trim() || "Asia/Jakarta";
+
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: safeTz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(new Date(utcGuess));
+  } catch {
+    parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Jakarta",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(new Date(utcGuess));
+  }
+
+  const getNum = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find((p) => p.type === type)?.value ?? 0);
+
+  const tzY = getNum("year");
+  const tzM = getNum("month");
+  const tzD = getNum("day");
+  const rawHour = getNum("hour");
+  const tzH = rawHour === 24 ? 0 : rawHour;
+  const tzMin = getNum("minute");
+
+  const tzAsUtc = Date.UTC(tzY, tzM - 1, tzD, tzH, tzMin, 0);
+  const offsetMs = tzAsUtc - utcGuess;
+  return new Date(utcGuess - offsetMs);
+}
 
 export const updateDraftSchema = z.object({
   draftId: z.string().uuid("ID draf tidak valid."),
+  title: z
+    .string()
+    .trim()
+    .min(3, "Judul aktivitas minimal 3 karakter.")
+    .max(140, "Judul aktivitas maksimal 140 karakter.")
+    .optional(),
+  summary: z
+    .string()
+    .trim()
+    .min(1, "Ringkasan aktivitas tidak boleh kosong.")
+    .max(500, "Ringkasan maksimal 500 karakter.")
+    .optional(),
   impactNote: z
     .string()
     .max(500, "Catatan dampak maksimal 500 karakter.")
@@ -55,6 +116,16 @@ export const createManualActivitySchema = z.object({
     .int("Durasi harus bilangan bulat.")
     .min(1, "Durasi minimal 1 menit.")
     .max(720, "Durasi maksimal 720 menit."),
+  category: z.enum(["manual", "meeting", "document", "coding"]).optional(),
+  status: z.enum(["pending", "accepted"]).optional(),
+  startTime: z
+    .string()
+    .regex(HM_TIME_RE, "Format jam mulai harus HH:MM.")
+    .optional(),
+  endTime: z
+    .string()
+    .regex(HM_TIME_RE, "Format jam selesai harus HH:MM.")
+    .optional(),
   impactNote: z
     .string()
     .max(500, "Catatan dampak maksimal 500 karakter.")
@@ -421,6 +492,14 @@ export async function updateDraftForUser(
     updatedAt: now,
   };
 
+  if (input.title !== undefined) {
+    setFields.title = encryptSensitiveText(input.title.trim());
+  }
+
+  if (input.summary !== undefined) {
+    setFields.summary = encryptSensitiveText(input.summary.trim());
+  }
+
   if (input.impactNote !== undefined) {
     const trimmed = input.impactNote?.trim() ?? "";
     setFields.impactNote = trimmed ? encryptNullableText(trimmed) : null;
@@ -514,13 +593,49 @@ export async function createManualActivityForUser(
   const now = new Date();
   const workDate = input.workDate ?? formatLocalWorkDate(now, timezone);
 
-  // Use noon UTC if inserting for another date, or current clock when today
-  const isToday = workDate === formatLocalWorkDate(now, timezone);
-  const startedAt = isToday ? now : new Date(`${workDate}T09:00:00Z`);
-  const endedAt = new Date(startedAt.getTime() + input.durationMinutes * 60_000);
+  const category: ActivityCategory = input.category ?? "manual";
+  const status: "pending" | "accepted" = input.status ?? "pending";
+
+  let startedAt: Date;
+  let endedAt: Date;
+  let durationMinutes = input.durationMinutes;
+
+  if (input.startTime && input.endTime) {
+    startedAt = parseLocalWorkDateTime(workDate, input.startTime, timezone);
+    let endCandidate = parseLocalWorkDateTime(workDate, input.endTime, timezone);
+    if (endCandidate.getTime() <= startedAt.getTime()) {
+      endCandidate = new Date(endCandidate.getTime() + 24 * 60 * 60_000);
+    }
+    const diffMinutes = Math.round(
+      (endCandidate.getTime() - startedAt.getTime()) / 60_000
+    );
+    if (diffMinutes < 1 || diffMinutes > 720) {
+      throw new Error(
+        "Rentang jam mulai dan selesai harus antara 1 sampai 720 menit."
+      );
+    }
+    endedAt = endCandidate;
+    durationMinutes = diffMinutes;
+  } else if (input.startTime) {
+    startedAt = parseLocalWorkDateTime(workDate, input.startTime, timezone);
+    endedAt = new Date(startedAt.getTime() + durationMinutes * 60_000);
+  } else {
+    // Use noon UTC if inserting for another date, or current clock when today
+    const isToday = workDate === formatLocalWorkDate(now, timezone);
+    startedAt = isToday ? now : new Date(`${workDate}T09:00:00Z`);
+    endedAt = new Date(startedAt.getTime() + durationMinutes * 60_000);
+  }
 
   const cleanImpact = input.impactNote?.trim() || null;
-  const summaryPlain = `Aktivitas manual (${input.durationMinutes} menit)`;
+  const summaryPrefix =
+    category === "meeting"
+      ? "Rapat manual"
+      : category === "document"
+        ? "Dokumen manual"
+        : category === "coding"
+          ? "Coding manual"
+          : "Aktivitas manual";
+  const summaryPlain = `${summaryPrefix} (${durationMinutes} menit)`;
 
   const encryptedTitle = encryptSensitiveText(input.title);
   const encryptedSummary = encryptSensitiveText(summaryPlain);
@@ -532,15 +647,16 @@ export async function createManualActivityForUser(
       .values({
         userId,
         workDate,
-        category: "manual" satisfies ActivityCategory,
+        category,
         source: "manual",
         title: encryptedTitle,
         summary: encryptedSummary,
         impactNote: encryptedImpact,
-        durationMinutes: input.durationMinutes,
+        durationMinutes,
         isDurationEstimated: false,
         sourceItemCount: 1,
-        status: "pending",
+        status,
+        ...(status === "accepted" ? { acceptedAt: now } : {}),
       })
       .returning();
 
@@ -549,13 +665,15 @@ export async function createManualActivityForUser(
       draftEntryId: insertedDraft.id,
       source: "manual",
       externalId: randomUUID(),
-      category: "manual",
+      category,
       title: encryptedTitle,
       startedAt,
       endedAt,
-      durationMinutes: input.durationMinutes,
+      durationMinutes,
       isDurationEstimated: false,
-      rawMetadata: { created_via: "quick_modal" },
+      rawMetadata: input.startTime
+        ? { created_via: "quick_modal", custom_time_range: true }
+        : { created_via: "quick_modal" },
     });
 
     return insertedDraft;

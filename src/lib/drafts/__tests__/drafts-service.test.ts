@@ -431,4 +431,61 @@ describe("Sprint 2C: Drafts Service, Manual Activity, Undo & Mode Toggle (TC-S2-
       isSyncReady: true,
     });
   });
+
+  it("F2-01 & F2-02: supports direct accepted manual entry with category/time range (triggering DensitySignal) and encrypted title/summary updates", async () => {
+    const user = await createStudent();
+
+    const created = await createManualActivityForUser(
+      user.id,
+      {
+        title: "Sinkronisasi malam dengan tim desain",
+        durationMinutes: 15,
+        category: "meeting",
+        status: "accepted",
+        startTime: "22:15",
+        endTime: "23:00",
+        impactNote: "Menyetujui wireframe final",
+        workDate: "2026-12-07",
+      },
+      db
+    );
+
+    expect(created.status).toBe("accepted");
+    expect(created.category).toBe("meeting");
+    expect(created.durationMinutes).toBe(45);
+    expect(created.hasDensityFlag).toBe(true);
+    expect(created.densityFlagReasons).toContain("Lewat 22:00");
+
+    const updated = await updateDraftForUser(
+      user.id,
+      {
+        draftId: created.id,
+        title: "Rapat finalisasi wireframe UI",
+        summary: "Meninjau alur onboarding bersama mentor desain",
+        impactNote: "Desain disetujui untuk sprint berikutnya",
+      },
+      db
+    );
+
+    expect(updated?.title).toBe("Rapat finalisasi wireframe UI");
+    expect(updated?.summary).toBe(
+      "Meninjau alur onboarding bersama mentor desain"
+    );
+    expect(updated?.impactNote).toBe(
+      "Desain disetujui untuk sprint berikutnya"
+    );
+
+    const [rawRow] = await db
+      .select()
+      .from(draftEntries)
+      .where(eq(draftEntries.id, created.id));
+    expect(isEncryptedPayload(rawRow.title)).toBe(true);
+    expect(isEncryptedPayload(rawRow.summary)).toBe(true);
+    expect(decryptSensitiveText(rawRow.title)).toBe(
+      "Rapat finalisasi wireframe UI"
+    );
+    expect(decryptSensitiveText(rawRow.summary)).toBe(
+      "Meninjau alur onboarding bersama mentor desain"
+    );
+  });
 });

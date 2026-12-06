@@ -16,7 +16,12 @@ import {
   workDateSchema,
   type RichDraftEntryDTO,
 } from "@/lib/drafts/service";
-import type { ActionResult, DraftEntryDTO, DraftGroupingMode } from "@/types/contracts";
+import type {
+  ActionResult,
+  ActivityCategory,
+  DraftEntryDTO,
+  DraftGroupingMode,
+} from "@/types/contracts";
 
 function safeRevalidateDraftRoutes() {
   try {
@@ -88,6 +93,8 @@ export async function acceptAllDraftsAction(input: {
 
 export async function updateDraftAction(input: {
   draftId: string;
+  title?: string;
+  summary?: string;
   impactNote?: string | null;
   durationMinutes?: number;
 }): Promise<ActionResult<DraftEntryDTO>> {
@@ -171,6 +178,10 @@ export async function restoreDraftAction(input: {
 export async function createManualActivityAction(input: {
   title: string;
   durationMinutes: number;
+  category?: ActivityCategory;
+  status?: "pending" | "accepted";
+  startTime?: string;
+  endTime?: string;
   impactNote?: string | null;
   workDate?: string;
 }): Promise<ActionResult<RichDraftEntryDTO>> {

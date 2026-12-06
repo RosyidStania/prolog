@@ -18,6 +18,7 @@ import {
   CheckCheck,
   ChevronLeft,
   ChevronRight,
+  FileSpreadsheet,
   Layers,
   List,
   Loader2,
@@ -50,6 +51,8 @@ type OptimisticAction =
   | {
       type: "update_fields";
       draftId: string;
+      title?: string;
+      summary?: string;
       impactNote: string | null;
       durationMinutes?: number;
     }
@@ -110,6 +113,10 @@ export function DraftsTodayClient({
           d.id === action.draftId
             ? {
                 ...d,
+                ...(action.title !== undefined ? { title: action.title } : {}),
+                ...(action.summary !== undefined
+                  ? { summary: action.summary }
+                  : {}),
                 impactNote: action.impactNote,
                 durationMinutes:
                   action.durationMinutes ?? d.durationMinutes,
@@ -137,7 +144,13 @@ export function DraftsTodayClient({
   const [submittingManual, setSubmittingManual] = useState(false);
   const [switchingMode, setSwitchingMode] = useState(false);
   const [acceptingAll, setAcceptingAll] = useState(false);
-  const [showAccepted, setShowAccepted] = useState(false);
+  const [activeStatusTab, setActiveStatusTab] = useState<"pending" | "accepted">(
+    () =>
+      initialData.drafts.some((d) => d.status === "pending") ||
+      !initialData.drafts.some((d) => d.status === "accepted")
+        ? "pending"
+        : "accepted"
+  );
 
   const [syncCooldown, setSyncCooldown] = useState<number>(
     initialData.syncStatus.cooldownRemainingSeconds
@@ -345,12 +358,45 @@ export function DraftsTodayClient({
     [dispatchOptimistic, router]
   );
 
+  const handleUnaccept = useCallback(
+    (draftId: string) => {
+      setEditingDraftId((prev) => (prev === draftId ? null : prev));
+
+      startTransition(async () => {
+        dispatchOptimistic({
+          type: "set_status",
+          draftId,
+          status: "pending",
+        });
+
+        const res = await restoreDraftAction({ draftId });
+        if (!res.ok) {
+          toast.error(res.error || "Gagal mengembalikan ke daftar draf.");
+          return;
+        }
+
+        setDrafts((prev) =>
+          prev.map((d) => (d.id === draftId ? { ...d, status: "pending" } : d))
+        );
+        setActiveStatusTab("pending");
+        setFocusedDraftId(draftId);
+        toast.success("Entri dikembalikan ke daftar draf.");
+        router.refresh();
+      });
+    },
+    [dispatchOptimistic, router]
+  );
+
   const handleSaveEdit = useCallback(
     async (input: {
       draftId: string;
+      title: string;
+      summary: string;
       impactNote: string;
       durationMinutes?: number;
     }): Promise<boolean> => {
+      const cleanTitle = input.title.trim();
+      const cleanSummary = input.summary.trim();
       const cleanImpact = input.impactNote.trim() || null;
       let success = false;
 
@@ -359,12 +405,16 @@ export function DraftsTodayClient({
           dispatchOptimistic({
             type: "update_fields",
             draftId: input.draftId,
+            title: cleanTitle,
+            summary: cleanSummary,
             impactNote: cleanImpact,
             durationMinutes: input.durationMinutes,
           });
 
           const res = await updateDraftAction({
             draftId: input.draftId,
+            title: cleanTitle,
+            summary: cleanSummary,
             impactNote: cleanImpact,
             durationMinutes: input.durationMinutes,
           });
@@ -381,6 +431,8 @@ export function DraftsTodayClient({
               d.id === input.draftId
                 ? {
                     ...d,
+                    title: res.data.title,
+                    summary: res.data.summary,
                     impactNote: res.data.impactNote,
                     durationMinutes: res.data.durationMinutes,
                     isDurationEstimated: res.data.isDurationEstimated,
@@ -388,7 +440,7 @@ export function DraftsTodayClient({
                 : d
             )
           );
-          toast.success("Catatan draf disimpan.");
+          toast.success("Perubahan aktivitas disimpan.");
           router.refresh();
           success = true;
           resolve();
@@ -404,6 +456,10 @@ export function DraftsTodayClient({
     async (values: {
       title: string;
       durationMinutes: number;
+      category: ActivityCategory;
+      status: "pending" | "accepted";
+      startTime?: string;
+      endTime?: string;
       impactNote: string;
       workDate: string;
     }): Promise<boolean> => {
@@ -411,6 +467,10 @@ export function DraftsTodayClient({
       const res = await createManualActivityAction({
         title: values.title,
         durationMinutes: values.durationMinutes,
+        category: values.category,
+        status: values.status,
+        startTime: values.startTime,
+        endTime: values.endTime,
         impactNote: values.impactNote || null,
         workDate: values.workDate,
       });
@@ -423,11 +483,19 @@ export function DraftsTodayClient({
 
       setDrafts((prev) => [res.data, ...prev]);
       setFocusedDraftId(res.data.id);
-      toast.success("Aktivitas manual ditambahkan.");
+      if (res.data.status === "accepted") {
+        toast.success("Aktivitas langsung disimpan ke Logbook.");
+        if (pendingDrafts.length === 0) {
+          setActiveStatusTab("accepted");
+        }
+      } else {
+        toast.success("Aktivitas ditambahkan ke daftar draf.");
+        setActiveStatusTab("pending");
+      }
       router.refresh();
       return true;
     },
-    [router]
+    [pendingDrafts.length, router]
   );
 
   async function handleToggleGroupingMode(nextMode: DraftGroupingMode) {
@@ -1016,83 +1084,179 @@ export function DraftsTodayClient({
           </div>
         </section>
       ) : (
-        <div className="mt-6 space-y-8">
-          {pendingDrafts.length === 0 ? (
-            <section className="rounded-[var(--radius-card)] border border-border bg-card p-6 text-center">
-              <p className="text-sm font-medium text-foreground">
-                Semua draf hari ini sudah selesai ditinjau.
-              </p>
-              <p className="text-xs text-muted-foreground mt-1">
-                Lanjutkan ke Ringkasan Mingguan atau tambah aktivitas manual bila
-                perlu.
-              </p>
-            </section>
-          ) : (
-            groupedPending.map((group) => (
-              <section
-                key={group.key}
-                aria-labelledby={`group-heading-${group.key}`}
-                className="space-y-3"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <h2
-                      id={`group-heading-${group.key}`}
-                      className="text-sm font-semibold text-foreground"
-                    >
-                      {group.label}
-                    </h2>
-                    <span className="tabular-nums rounded-[var(--radius-pill)] border border-border bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                      {group.items.length}
-                    </span>
-                  </div>
-                  <span className="tabular-nums font-mono text-xs text-muted-foreground">
-                    {formatDurationLabel(group.totalMinutes, false)}
-                  </span>
-                </div>
-
-                <div className="space-y-3">
-                  {group.items.map((draft) => (
-                    <DraftCard
-                      key={draft.id}
-                      draft={draft}
-                      focused={focusedDraftId === draft.id}
-                      editing={editingDraftId === draft.id}
-                      justAccepted={justAcceptedId === draft.id}
-                      busy={false}
-                      onFocusCard={() => setFocusedDraftId(draft.id)}
-                      onAccept={handleAccept}
-                      onStartEdit={(id) => setEditingDraftId(id)}
-                      onCancelEdit={() => setEditingDraftId(null)}
-                      onSaveEdit={handleSaveEdit}
-                      onDismiss={handleDismiss}
-                    />
-                  ))}
-                </div>
-              </section>
-            ))
-          )}
-
-          {/* Accepted Drafts Collapsible Review History */}
-          {acceptedDrafts.length > 0 ? (
-            <section
-              aria-label="Draf yang sudah diterima hari ini"
-              className="border-t border-border pt-6"
+        <div className="mt-6 space-y-6">
+          <div
+            role="tablist"
+            aria-label="Status aktivitas hari ini"
+            className="inline-flex w-full sm:w-auto rounded-[var(--radius-button)] border border-border bg-muted p-1 gap-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              id="tab-status-pending"
+              aria-selected={activeStatusTab === "pending"}
+              aria-controls="panel-status-pending"
+              onClick={() => setActiveStatusTab("pending")}
+              className={cn(
+                "flex-1 sm:flex-initial inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-[6px] px-4 text-xs sm:text-sm font-medium transition-colors duration-150 cursor-pointer tabular-nums",
+                activeStatusTab === "pending"
+                  ? "bg-card text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
             >
-              <button
-                type="button"
-                aria-expanded={showAccepted}
-                onClick={() => setShowAccepted((v) => !v)}
-                className="inline-flex min-h-[36px] items-center gap-2 rounded-[var(--radius-button)] border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted transition-colors duration-150 cursor-pointer tabular-nums"
-              >
-                <span>
-                  {showAccepted ? "Sembunyikan" : "Lihat"} draf diterima (
-                  {acceptedDrafts.length})
-                </span>
-              </button>
+              <span>Perlu Ditinjau ({pendingDrafts.length})</span>
+            </button>
 
-              {showAccepted ? (
-                <div className="mt-4 space-y-3">
+            <button
+              type="button"
+              role="tab"
+              id="tab-status-accepted"
+              aria-selected={activeStatusTab === "accepted"}
+              aria-controls="panel-status-accepted"
+              onClick={() => setActiveStatusTab("accepted")}
+              className={cn(
+                "flex-1 sm:flex-initial inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-[6px] px-4 text-xs sm:text-sm font-medium transition-colors duration-150 cursor-pointer tabular-nums",
+                activeStatusTab === "accepted"
+                  ? "bg-card text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <span>Sudah Masuk Logbook ({acceptedDrafts.length})</span>
+            </button>
+          </div>
+
+          {activeStatusTab === "pending" ? (
+            <div
+              id="panel-status-pending"
+              role="tabpanel"
+              aria-labelledby="tab-status-pending"
+              className="space-y-8"
+            >
+              {pendingDrafts.length === 0 ? (
+                <section className="rounded-[var(--radius-card)] border border-border bg-card p-6 sm:p-8 text-center">
+                  <p className="text-base font-medium text-foreground">
+                    Semua aktivitas hari ini sudah masuk ke Logbook (
+                    {acceptedDrafts.length} entri).
+                  </p>
+                  <p className="text-xs sm:text-sm text-muted-foreground mt-1.5 max-w-lg mx-auto">
+                    Anda dapat melihat atau mengedit entri yang sudah diterima,
+                    atau langsung membuka halaman Logbook &amp; Export Excel.
+                  </p>
+                  <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                    <Link
+                      href="/reports"
+                      className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-[var(--radius-button)] bg-primary px-4 text-xs sm:text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity"
+                    >
+                      <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+                      Buka Logbook &amp; Export Excel
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => setActiveStatusTab("accepted")}
+                      className="inline-flex min-h-[42px] items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-4 text-xs sm:text-sm font-medium text-foreground hover:bg-muted transition-colors cursor-pointer tabular-nums"
+                    >
+                      Lihat Entri Diterima ({acceptedDrafts.length})
+                    </button>
+                  </div>
+                </section>
+              ) : (
+                groupedPending.map((group) => (
+                  <section
+                    key={group.key}
+                    aria-labelledby={`group-heading-${group.key}`}
+                    className="space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <h2
+                          id={`group-heading-${group.key}`}
+                          className="text-sm font-semibold text-foreground"
+                        >
+                          {group.label}
+                        </h2>
+                        <span className="tabular-nums rounded-[var(--radius-pill)] border border-border bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                          {group.items.length}
+                        </span>
+                      </div>
+                      <span className="tabular-nums font-mono text-xs text-muted-foreground">
+                        {formatDurationLabel(group.totalMinutes, false)}
+                      </span>
+                    </div>
+
+                    <div className="space-y-3">
+                      {group.items.map((draft) => (
+                        <DraftCard
+                          key={draft.id}
+                          draft={draft}
+                          focused={focusedDraftId === draft.id}
+                          editing={editingDraftId === draft.id}
+                          justAccepted={justAcceptedId === draft.id}
+                          busy={false}
+                          onFocusCard={() => setFocusedDraftId(draft.id)}
+                          onAccept={handleAccept}
+                          onStartEdit={(id) => setEditingDraftId(id)}
+                          onCancelEdit={() => setEditingDraftId(null)}
+                          onSaveEdit={handleSaveEdit}
+                          onDismiss={handleDismiss}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                ))
+              )}
+            </div>
+          ) : (
+            <div
+              id="panel-status-accepted"
+              role="tabpanel"
+              aria-labelledby="tab-status-accepted"
+              className="space-y-4"
+            >
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-[var(--radius-card)] border border-border bg-card px-4 py-3">
+                <p className="text-xs sm:text-sm text-muted-foreground tabular-nums">
+                  <strong className="font-semibold text-foreground">
+                    {acceptedDrafts.length}
+                  </strong>{" "}
+                  entri sudah masuk ke Logbook hari ini dan siap diekspor ke
+                  Excel.
+                </p>
+                <Link
+                  href="/reports"
+                  className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-[var(--radius-button)] bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:opacity-90 transition-opacity"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+                  Buka Logbook &amp; Export Excel
+                </Link>
+              </div>
+
+              {acceptedDrafts.length === 0 ? (
+                <section className="rounded-[var(--radius-card)] border border-border bg-card p-6 text-center">
+                  <p className="text-sm font-medium text-foreground">
+                    Belum ada entri yang masuk Logbook hari ini.
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Tinjau draf yang menunggu atau tambahkan aktivitas baru.
+                  </p>
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setActiveStatusTab("pending")}
+                      className="inline-flex min-h-[38px] items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
+                    >
+                      Ke Perlu Ditinjau ({pendingDrafts.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setModalOpen(true)}
+                      className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-[var(--radius-button)] bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      Tambah Aktivitas
+                    </button>
+                  </div>
+                </section>
+              ) : (
+                <div className="space-y-3">
                   {acceptedDrafts.map((draft) => (
                     <DraftCard
                       key={draft.id}
@@ -1103,6 +1267,7 @@ export function DraftsTodayClient({
                       busy={false}
                       onFocusCard={() => setFocusedDraftId(draft.id)}
                       onAccept={handleAccept}
+                      onUnaccept={handleUnaccept}
                       onStartEdit={(id) => setEditingDraftId(id)}
                       onCancelEdit={() => setEditingDraftId(null)}
                       onSaveEdit={handleSaveEdit}
@@ -1110,9 +1275,9 @@ export function DraftsTodayClient({
                     />
                   ))}
                 </div>
-              ) : null}
-            </section>
-          ) : null}
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -1141,7 +1306,7 @@ export function DraftsTodayClient({
             <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">
               E
             </kbd>{" "}
-            Edit dampak
+            Edit entri
           </span>
           <span>
             <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">

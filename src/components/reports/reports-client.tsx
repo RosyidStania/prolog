@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import {
   ArrowDown,
@@ -11,13 +11,21 @@ import {
   Download,
   ExternalLink,
   Filter,
+  PenLine,
   Plus,
   RotateCcw,
   Save,
   Search,
   SlidersHorizontal,
   Trash2,
+  X,
 } from "lucide-react";
+import {
+  acceptDraftAction,
+  dismissDraftAction,
+  restoreDraftAction,
+  updateDraftAction,
+} from "@/actions/drafts";
 import {
   resetExportTemplateAction,
   saveCustomFieldsAction,
@@ -37,6 +45,7 @@ import type {
 import {
   CUSTOM_FIELD_PRESETS,
   resolveTemplateCellValue,
+  type LogbookEntryRow,
 } from "@/lib/reports/template";
 import { cn } from "@/lib/utils";
 
@@ -56,6 +65,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
   const router = useRouter();
 
   const [prevData, setPrevData] = useState(data);
+  const [entries, setEntries] = useState<LogbookEntryRow[]>(data.entries);
   const [template, setTemplate] = useState<ExportTemplateConfig>(
     data.exportTemplate
   );
@@ -68,6 +78,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
 
   if (prevData !== data) {
     setPrevData(data);
+    setEntries(data.entries);
     setTemplate(data.exportTemplate);
     setCustomFields(data.customFields);
     setKeyword(data.filters.query);
@@ -95,6 +106,14 @@ export function ReportsClient({ data }: ReportsClientProps) {
   const [resettingTemplate, setResettingTemplate] = useState(false);
   const [exporting, setExporting] = useState(false);
 
+  const [editingEntry, setEditingEntry] = useState<LogbookEntryRow | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editSummary, setEditSummary] = useState("");
+  const [editImpactNote, setEditImpactNote] = useState("");
+  const [editDurationMinutes, setEditDurationMinutes] = useState("");
+  const [savingEntry, setSavingEntry] = useState(false);
+  const [entryError, setEntryError] = useState<string | null>(null);
+
   const customFieldsMap = useMemo(() => {
     const map = new Map<string, string>();
     for (const field of customFields) {
@@ -120,7 +139,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
   const displayedEntries = useMemo(() => {
     const needle = keyword.trim().toLowerCase();
     const filtered = needle
-      ? data.entries.filter(
+      ? entries.filter(
           (entry) =>
             entry.title.toLowerCase().includes(needle) ||
             entry.summary.toLowerCase().includes(needle) ||
@@ -129,7 +148,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
               lbl.toLowerCase().includes(needle)
             )
         )
-      : [...data.entries];
+      : [...entries];
 
     const dirMult = sortDir === "asc" ? 1 : -1;
     filtered.sort((a, b) => {
@@ -148,7 +167,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
     });
 
     return filtered;
-  }, [data.entries, keyword, sortBy, sortDir]);
+  }, [entries, keyword, sortBy, sortDir]);
 
   const displayedTotalMinutes = useMemo(
     () => displayedEntries.reduce((sum, e) => sum + e.durationMinutes, 0),
@@ -329,6 +348,141 @@ export function ReportsClient({ data }: ReportsClientProps) {
       category: "all",
       source: "all",
       accountId: "all",
+    });
+  }
+
+  function openEditModal(entry: LogbookEntryRow) {
+    setEditingEntry(entry);
+    setEditTitle(entry.title);
+    setEditSummary(entry.summary);
+    setEditImpactNote(entry.impactNote ?? "");
+    setEditDurationMinutes(String(entry.durationMinutes));
+    setEntryError(null);
+  }
+
+  async function handleSaveEntryEdit(event: FormEvent) {
+    event.preventDefault();
+    if (!editingEntry) return;
+    setEntryError(null);
+
+    const trimmedTitle = editTitle.trim();
+    if (trimmedTitle.length < 3 || trimmedTitle.length > 140) {
+      setEntryError("Judul aktivitas harus antara 3 hingga 140 karakter.");
+      return;
+    }
+
+    const trimmedSummary = editSummary.trim();
+    if (trimmedSummary.length < 1 || trimmedSummary.length > 500) {
+      setEntryError("Ringkasan aktivitas harus antara 1 hingga 500 karakter.");
+      return;
+    }
+
+    if (editImpactNote.length > 500) {
+      setEntryError("Catatan dampak maksimal 500 karakter.");
+      return;
+    }
+
+    const parsedDuration = Number(editDurationMinutes);
+    if (
+      !Number.isInteger(parsedDuration) ||
+      parsedDuration < 1 ||
+      parsedDuration > 720
+    ) {
+      setEntryError("Durasi harus bilangan bulat antara 1 sampai 720 menit.");
+      return;
+    }
+
+    setSavingEntry(true);
+    try {
+      const cleanImpact = editImpactNote.trim() || null;
+      const res = await updateDraftAction({
+        draftId: editingEntry.id,
+        title: trimmedTitle,
+        summary: trimmedSummary,
+        impactNote: cleanImpact,
+        durationMinutes:
+          parsedDuration !== editingEntry.durationMinutes
+            ? parsedDuration
+            : undefined,
+      });
+
+      if (!res.ok) {
+        setEntryError(res.error);
+        return;
+      }
+
+      setEntries((prev) =>
+        prev.map((row) =>
+          row.id === editingEntry.id
+            ? {
+                ...row,
+                title: res.data.title,
+                summary: res.data.summary,
+                impactNote: res.data.impactNote,
+                durationMinutes: res.data.durationMinutes,
+              }
+            : row
+        )
+      );
+      toast.success("Entri logbook diperbarui.");
+      setEditingEntry(null);
+      router.refresh();
+    } finally {
+      setSavingEntry(false);
+    }
+  }
+
+  async function handleReturnToDraft(entry: LogbookEntryRow) {
+    setEntries((prev) => prev.filter((item) => item.id !== entry.id));
+    const res = await restoreDraftAction({ draftId: entry.id });
+    if (!res.ok) {
+      setEntries((prev) => [entry, ...prev]);
+      toast.error(res.error || "Gagal mengembalikan entri ke draf.");
+      return;
+    }
+    router.refresh();
+    toast("Entri dikembalikan ke Draf Hari Ini.", {
+      duration: 5_000,
+      action: {
+        label: "Urungkan",
+        onClick: async () => {
+          const reAccepted = await acceptDraftAction({ draftId: entry.id });
+          if (!reAccepted.ok) {
+            toast.error(reAccepted.error);
+            return;
+          }
+          setEntries((prev) => [entry, ...prev]);
+          toast.success("Entri dikembalikan ke Logbook.");
+          router.refresh();
+        },
+      },
+    });
+  }
+
+  async function handleDeleteEntry(entry: LogbookEntryRow) {
+    setEntries((prev) => prev.filter((item) => item.id !== entry.id));
+    const res = await dismissDraftAction({ draftId: entry.id });
+    if (!res.ok) {
+      setEntries((prev) => [entry, ...prev]);
+      toast.error(res.error || "Gagal menghapus entri dari logbook.");
+      return;
+    }
+    router.refresh();
+    toast("Entri dihapus dari Logbook.", {
+      duration: 5_000,
+      action: {
+        label: "Urungkan",
+        onClick: async () => {
+          const reAccepted = await acceptDraftAction({ draftId: entry.id });
+          if (!reAccepted.ok) {
+            toast.error(reAccepted.error);
+            return;
+          }
+          setEntries((prev) => [entry, ...prev]);
+          toast.success("Entri dikembalikan ke Logbook.");
+          router.refresh();
+        },
+      },
     });
   }
 
@@ -1005,6 +1159,12 @@ export function ReportsClient({ data }: ReportsClientProps) {
                       {col.label}
                     </th>
                   ))}
+                  <th
+                    scope="col"
+                    className="whitespace-nowrap px-4 py-3 text-right"
+                  >
+                    Aksi
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -1062,6 +1222,37 @@ export function ReportsClient({ data }: ReportsClientProps) {
                         </td>
                       );
                     })}
+                    <td className="px-4 py-3 align-top whitespace-nowrap text-right">
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(entry)}
+                          aria-label={`Edit ${entry.title}`}
+                          className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-button)] border border-border bg-background px-2.5 text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
+                        >
+                          <PenLine className="h-3 w-3" aria-hidden="true" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleReturnToDraft(entry)}
+                          aria-label={`Kembalikan ${entry.title} ke draf`}
+                          className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-button)] border border-border bg-background px-2.5 text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
+                        >
+                          <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                          <span>Ke Draf</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteEntry(entry)}
+                          aria-label={`Hapus ${entry.title}`}
+                          className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-button)] border border-border bg-background px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-destructive transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="h-3 w-3" aria-hidden="true" />
+                          <span className="hidden xl:inline">Hapus</span>
+                        </button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -1146,6 +1337,152 @@ export function ReportsClient({ data }: ReportsClientProps) {
           </ul>
         )}
       </section>
+
+      {editingEntry ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 py-6"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !savingEntry) {
+              setEditingEntry(null);
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-report-entry-title"
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--radius-sheet)] border border-border bg-card p-6 text-card-foreground shadow-lg"
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-border pb-4">
+              <div>
+                <h2
+                  id="edit-report-entry-title"
+                  className="text-lg font-semibold text-foreground"
+                >
+                  Edit Entri Logbook
+                </h2>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Perbarui catatan logbook sebelum diekspor ke Excel (.xlsx).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingEntry(null)}
+                disabled={savingEntry}
+                aria-label="Tutup dialog edit"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-button)] border border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEntryEdit} className="mt-5 space-y-4">
+              <div>
+                <label
+                  htmlFor="edit-entry-title"
+                  className="block text-xs font-medium text-foreground mb-1"
+                >
+                  Judul aktivitas
+                </label>
+                <input
+                  id="edit-entry-title"
+                  type="text"
+                  required
+                  minLength={3}
+                  maxLength={140}
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  className="w-full min-h-[40px] rounded-[var(--radius-button)] border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="edit-entry-summary"
+                  className="block text-xs font-medium text-foreground mb-1"
+                >
+                  Ringkasan aktivitas
+                </label>
+                <textarea
+                  id="edit-entry-summary"
+                  rows={2}
+                  required
+                  maxLength={500}
+                  value={editSummary}
+                  onChange={(e) => setEditSummary(e.target.value)}
+                  className="w-full rounded-[var(--radius-button)] border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="edit-entry-impact"
+                  className="block text-xs font-medium text-foreground mb-1"
+                >
+                  Dampak / hasil
+                </label>
+                <textarea
+                  id="edit-entry-impact"
+                  rows={2}
+                  maxLength={500}
+                  value={editImpactNote}
+                  onChange={(e) => setEditImpactNote(e.target.value)}
+                  placeholder="Hasil konkret untuk laporan prodi"
+                  className="w-full rounded-[var(--radius-button)] border border-input bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="edit-entry-duration"
+                  className="block text-xs font-medium text-foreground mb-1"
+                >
+                  Durasi (menit)
+                </label>
+                <input
+                  id="edit-entry-duration"
+                  type="number"
+                  required
+                  min={1}
+                  max={720}
+                  value={editDurationMinutes}
+                  onChange={(e) => setEditDurationMinutes(e.target.value)}
+                  className="w-full min-h-[40px] tabular-nums rounded-[var(--radius-button)] border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+              </div>
+
+              {entryError ? (
+                <p
+                  role="alert"
+                  className="rounded-[var(--radius-button)] border border-[var(--error-fg)]/20 bg-[var(--error-bg)] px-3 py-2 text-xs text-[var(--error-fg)]"
+                >
+                  {entryError}
+                </p>
+              ) : null}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingEntry(null)}
+                  disabled={savingEntry}
+                  className="inline-flex min-h-[40px] items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-4 text-xs sm:text-sm font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEntry}
+                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-[var(--radius-button)] bg-primary px-4 text-xs sm:text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer"
+                >
+                  <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                  {savingEntry ? "Menyimpan..." : "Simpan Perubahan"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
     </>
   );
 }
