@@ -15,6 +15,7 @@ import {
   activities,
   createDb,
   draftEntries,
+  internships,
   linkedAccounts,
   users,
 } from "@/db";
@@ -344,5 +345,90 @@ describe("Sprint 2C: Drafts Service, Manual Activity, Undo & Mode Toggle (TC-S2-
       db,
     });
     expect(dayB.drafts.find((d) => d.id === otherUser.id)?.status).toBe("pending");
+  });
+
+  it("reports setupReadiness accurately as profile, linked accounts, and allowlist progress", async () => {
+    const user = await createStudent();
+
+    const initial = await getDraftsDayDataForUser({
+      userId: user.id,
+      workDate: "2026-12-06",
+      db,
+    });
+    expect(initial.setupReadiness).toEqual({
+      hasInternshipProfile: false,
+      githubConnectedCount: 0,
+      googleConnectedCount: 0,
+      allowlistedRepoCount: 0,
+      hasAnyConnectedIntegration: false,
+      isSyncReady: false,
+    });
+
+    await db.insert(internships).values({
+      userId: user.id,
+      companyName: "PT Prolog Nusantara",
+      position: "Intern",
+      startDate: "2026-10-01",
+      endDate: "2026-12-31",
+      targetHoursPerWeek: 40,
+    });
+
+    const [ghAcc] = await db
+      .insert(linkedAccounts)
+      .values({
+        userId: user.id,
+        provider: "github",
+        providerUserId: "gh-readiness",
+        accountLabel: "@readiness",
+        accessToken: encryptToken("gho_readiness"),
+        status: "connected",
+        allowlistedRepos: { has_private_scope: false, repos: [] },
+      })
+      .returning();
+
+    const afterGithubNoRepo = await getDraftsDayDataForUser({
+      userId: user.id,
+      workDate: "2026-12-06",
+      db,
+    });
+    expect(afterGithubNoRepo.setupReadiness).toEqual({
+      hasInternshipProfile: true,
+      githubConnectedCount: 1,
+      googleConnectedCount: 0,
+      allowlistedRepoCount: 0,
+      hasAnyConnectedIntegration: true,
+      isSyncReady: false,
+    });
+
+    await db
+      .update(linkedAccounts)
+      .set({
+        allowlistedRepos: {
+          has_private_scope: false,
+          repos: [
+            {
+              id: 101,
+              full_name: "acme/prolog",
+              is_private: false,
+              owner_type: "User",
+            },
+          ],
+        },
+      })
+      .where(eq(linkedAccounts.id, ghAcc.id));
+
+    const afterAllowlist = await getDraftsDayDataForUser({
+      userId: user.id,
+      workDate: "2026-12-06",
+      db,
+    });
+    expect(afterAllowlist.setupReadiness).toEqual({
+      hasInternshipProfile: true,
+      githubConnectedCount: 1,
+      googleConnectedCount: 0,
+      allowlistedRepoCount: 1,
+      hasAnyConnectedIntegration: true,
+      isSyncReady: true,
+    });
   });
 });

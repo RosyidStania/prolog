@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PrologLogo } from "@/components/prolog-logo";
 import { GitHubIcon, GoogleIcon } from "@/components/provider-icons";
@@ -15,6 +15,17 @@ type LinkedAccountSummary = {
   status: "connected" | "needs_relink" | "disconnected";
   scopes: string[];
   updatedAt: string;
+};
+
+type RepoItem = {
+  id: number;
+  fullName: string;
+  name: string;
+  owner: string;
+  ownerType: "User" | "Organization";
+  isPrivate: boolean;
+  description: string | null;
+  updatedAt: string | null;
 };
 
 type InternshipProfile = {
@@ -72,6 +83,15 @@ function OnboardingContent() {
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [completing, setCompleting] = useState(false);
+
+  const [githubAccountId, setGithubAccountId] = useState<string | null>(null);
+  const [repos, setRepos] = useState<RepoItem[]>([]);
+  const [hasPrivateScope, setHasPrivateScope] = useState(false);
+  const [selectedRepos, setSelectedRepos] = useState<Set<string>>(new Set());
+  const [repoSearch, setRepoSearch] = useState("");
+  const [loadingRepos, setLoadingRepos] = useState(false);
+  const [reposError, setReposError] = useState<string | null>(null);
+  const [savingAllowlist, setSavingAllowlist] = useState(false);
 
   const { pendingUnlink, scheduleUnlink } = useUnlinkAccount();
 
@@ -196,6 +216,125 @@ function OnboardingContent() {
     googleAccount?.status === "connected" && !pendingUnlink.google;
   const googleNeedsRelink =
     googleAccount?.status === "needs_relink" && !pendingUnlink.google;
+
+  useEffect(() => {
+    if (!githubConnected) return;
+
+    let cancelled = false;
+
+    async function loadGitHubRepos() {
+      await Promise.resolve();
+      if (cancelled) return;
+      setLoadingRepos(true);
+      setReposError(null);
+
+      try {
+        const res = await fetch("/api/github/repos", { cache: "no-store" });
+        if (cancelled) return;
+
+        if (res.status === 404) {
+          setRepos([]);
+          return;
+        }
+
+        const data = (await res.json().catch(() => ({}))) as {
+          accountId?: string;
+          repos?: RepoItem[];
+          hasPrivateScope?: boolean;
+          allowedRepos?: string[];
+          error?: string;
+        };
+        if (cancelled) return;
+
+        if (!res.ok) {
+          setReposError(
+            data.error ?? "Gagal memuat daftar repository GitHub."
+          );
+          return;
+        }
+
+        setGithubAccountId(data.accountId ?? null);
+        setRepos(data.repos ?? []);
+        setHasPrivateScope(Boolean(data.hasPrivateScope));
+        setSelectedRepos(new Set(data.allowedRepos ?? []));
+      } catch {
+        if (!cancelled) {
+          setReposError("Tidak dapat memuat daftar repository GitHub.");
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingRepos(false);
+        }
+      }
+    }
+
+    void loadGitHubRepos();
+    return () => {
+      cancelled = true;
+    };
+  }, [githubConnected]);
+
+  const filteredRepos = useMemo(() => {
+    const q = repoSearch.trim().toLowerCase();
+    if (!q) return repos;
+    return repos.filter(
+      (r) =>
+        r.fullName.toLowerCase().includes(q) ||
+        (r.description ?? "").toLowerCase().includes(q)
+    );
+  }, [repos, repoSearch]);
+
+  function toggleRepo(fullName: string) {
+    setSelectedRepos((prev) => {
+      const next = new Set(prev);
+      if (next.has(fullName)) next.delete(fullName);
+      else next.add(fullName);
+      return next;
+    });
+  }
+
+  async function handleSaveAllowlistAndContinue() {
+    setSavingAllowlist(true);
+    try {
+      const selectedList = Array.from(selectedRepos);
+      const repoDetails = repos
+        .filter((r) => selectedRepos.has(r.fullName))
+        .map((r) => ({
+          id: r.id,
+          full_name: r.fullName,
+          is_private: r.isPrivate,
+          owner_type: r.ownerType,
+        }));
+
+      const res = await fetch("/api/internship/allowlist", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          ...(githubAccountId ? { accountId: githubAccountId } : {}),
+          allowedRepos: selectedList,
+          repos: repoDetails,
+          privateReposOptIn: hasPrivateScope,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        allowedRepos?: string[];
+        error?: string;
+      };
+      if (!res.ok) {
+        toast.error(data.error ?? "Gagal menyimpan pilihan repository.");
+        return;
+      }
+      setSelectedRepos(new Set(data.allowedRepos ?? []));
+      toast.success(
+        `Allowlist tersimpan (${data.allowedRepos?.length ?? 0} repository aktif).`
+      );
+      setStep(3);
+    } catch {
+      toast.error("Tidak dapat terhubung ke server.");
+    } finally {
+      setSavingAllowlist(false);
+    }
+  }
 
   const steps: Array<{ id: WizardStep; label: string }> = [
     { id: 1, label: "1. Profil Magang" },
@@ -446,10 +585,18 @@ function OnboardingContent() {
           <div className="flex flex-wrap items-center gap-3 pt-2">
             <button
               type="submit"
-              disabled={savingProfile}
-              className="inline-flex items-center justify-center rounded-[var(--radius-button)] bg-primary px-5 min-h-[44px] text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity disabled:opacity-50"
+              disabled={savingProfile || completing}
+              className="inline-flex items-center justify-center rounded-[var(--radius-button)] bg-primary px-5 min-h-[44px] text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity disabled:opacity-50 cursor-pointer"
             >
               {savingProfile ? "Menyimpan..." : "Simpan & Lanjut ke GitHub"}
+            </button>
+            <button
+              type="button"
+              disabled={savingProfile || completing}
+              onClick={handleFinishOnboarding}
+              className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-4 min-h-[44px] text-sm font-medium text-foreground hover:bg-muted transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              {completing ? "Membuka..." : "Lewati dulu"}
             </button>
           </div>
         </form>
@@ -464,11 +611,12 @@ function OnboardingContent() {
               </p>
               <h2 className="text-lg font-semibold text-foreground mt-1 flex items-center gap-2.5">
                 <GitHubIcon className="h-5 w-5 shrink-0 text-foreground" />
-                <span>Tautan GitHub</span>
+                <span>Tautan GitHub &amp; Pilih Repository</span>
               </h2>
               <p className="text-sm text-muted-foreground mt-1 max-w-lg leading-relaxed">
-                Hanya membaca metadata commit, pull request, dan issue pada
-                repository publik terpilih (tanpa diff kode).
+                Login aplikasi sebelumnya hanya untuk masuk akun. Tautkan GitHub
+                di sini agar Prolog bisa menarik judul commit, pull request, dan
+                issue dari repository magang yang Anda pilih (tanpa isi kode).
               </p>
               <div className="mt-3 text-xs font-medium">
                 {loading ? (
@@ -517,10 +665,16 @@ function OnboardingContent() {
                         setAccounts((prev) =>
                           prev.filter((a) => a.provider !== "github")
                         );
+                        setRepos([]);
+                        setGithubAccountId(null);
+                        setHasPrivateScope(false);
+                        setSelectedRepos(new Set());
+                        setReposError(null);
+                        setLoadingRepos(false);
                       },
                     })
                   }
-                  className="inline-flex shrink-0 items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-4 min-h-[44px] text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                  className="inline-flex shrink-0 items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-4 min-h-[44px] text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
                 >
                   Putuskan tautan
                 </button>
@@ -528,33 +682,147 @@ function OnboardingContent() {
             </div>
           </div>
 
+          {githubConnected && (
+            <div className="grid gap-4 border-t border-border pt-5">
+              <div className="rounded-[var(--radius-button)] border border-border bg-background p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="max-w-lg">
+                  <p className="text-xs font-semibold text-foreground">
+                    {hasPrivateScope
+                      ? "Akses repository privat aktif"
+                      : "Tampilkan repository privat (opsional)"}
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+                    {hasPrivateScope
+                      ? "Repository privat ditandai dengan badge Private. Prolog tetap hanya membaca judul commit dan PR tanpa isi kode."
+                      : "Secara bawaan hanya repository publik yang tampil. Aktifkan izin tambahan bila repository magang Anda bersifat privat."}
+                  </p>
+                </div>
+                {!hasPrivateScope && (
+                  <a
+                    href="/api/oauth/github/connect?mode=upgrade&private=true&next=/onboarding"
+                    className="inline-flex shrink-0 items-center justify-center rounded-[var(--radius-button)] border border-border bg-card px-4 min-h-[40px] text-xs font-medium text-foreground hover:bg-muted transition-colors"
+                  >
+                    Aktifkan repo privat
+                  </a>
+                )}
+              </div>
+
+              {reposError && (
+                <div
+                  role="alert"
+                  className="rounded-[var(--radius-button)] bg-error-container px-4 py-3 text-sm text-on-error-container"
+                >
+                  {reposError}
+                </div>
+              )}
+
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <input
+                  type="search"
+                  aria-label="Cari repository GitHub"
+                  value={repoSearch}
+                  onChange={(e) => setRepoSearch(e.target.value)}
+                  placeholder="Cari repository (owner/nama)..."
+                  className="min-h-[44px] w-full sm:max-w-sm rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground"
+                />
+                <span className="inline-flex shrink-0 items-center self-start sm:self-auto rounded-[var(--radius-pill)] border border-border bg-muted px-3 py-1 text-xs font-medium text-foreground tabular-nums">
+                  {selectedRepos.size} dipilih
+                </span>
+              </div>
+
+              {selectedRepos.size === 0 && !loadingRepos && (
+                <p className="rounded-[var(--radius-button)] border border-[var(--signal-border)] bg-[var(--signal-bg)]/40 px-3.5 py-2.5 text-xs text-[var(--signal-fg)]">
+                  Pilih minimal 1 repository magang agar commit dan pull request
+                  dapat ditarik saat sinkronisasi.
+                </p>
+              )}
+
+              {loadingRepos ? (
+                <p className="text-sm text-muted-foreground">
+                  Memuat daftar repository GitHub...
+                </p>
+              ) : filteredRepos.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  Tidak ada repository yang cocok.
+                </p>
+              ) : (
+                <ul className="divide-y divide-border rounded-[var(--radius-button)] border border-border bg-background max-h-72 overflow-y-auto">
+                  {filteredRepos.map((repo) => {
+                    const checked = selectedRepos.has(repo.fullName);
+                    return (
+                      <li key={repo.fullName}>
+                        <label className="flex items-start gap-3 px-4 py-3 min-h-[44px] cursor-pointer hover:bg-muted/60 transition-colors">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleRepo(repo.fullName)}
+                            className="mt-1 h-4 w-4 accent-primary"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-medium text-foreground break-all">
+                                {repo.fullName}
+                              </span>
+                              {repo.isPrivate && (
+                                <span className="inline-flex items-center rounded-[var(--radius-pill)] border border-border bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground">
+                                  Private
+                                </span>
+                              )}
+                            </div>
+                            {repo.description && (
+                              <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">
+                                {repo.description}
+                              </p>
+                            )}
+                          </div>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
             <button
               type="button"
               onClick={() => setStep(1)}
-              className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-4 min-h-[44px] text-sm font-medium text-foreground hover:bg-muted transition-colors"
+              className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-4 min-h-[44px] text-sm font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
             >
               Kembali
             </button>
 
             <div className="flex flex-wrap items-center gap-3">
-              {!githubConnected && (
+              {!githubConnected ? (
                 <button
                   type="button"
                   onClick={() => setStep(3)}
-                  className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-4 min-h-[44px] text-sm font-medium text-foreground hover:bg-muted transition-colors"
+                  className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-4 min-h-[44px] text-sm font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
                 >
                   Lewati dulu
                 </button>
-              )}
-              {githubConnected && (
-                <button
-                  type="button"
-                  onClick={() => setStep(3)}
-                  className="inline-flex items-center justify-center rounded-[var(--radius-button)] bg-primary px-5 min-h-[44px] text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity"
-                >
-                  Lanjut ke Google
-                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={savingAllowlist}
+                    onClick={() => setStep(3)}
+                    className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-4 min-h-[44px] text-sm font-medium text-foreground hover:bg-muted transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    Lewati pilih repo dulu
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingAllowlist}
+                    onClick={handleSaveAllowlistAndContinue}
+                    className="inline-flex items-center justify-center rounded-[var(--radius-button)] bg-primary px-5 min-h-[44px] text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity disabled:opacity-50 cursor-pointer"
+                  >
+                    {savingAllowlist
+                      ? "Menyimpan..."
+                      : "Simpan Repo & Lanjut ke Google"}
+                  </button>
+                </>
               )}
             </div>
           </div>
@@ -694,10 +962,12 @@ export default function OnboardingPage() {
           <h1 className="type-expressive-title text-2xl sm:text-3xl text-foreground mt-1">
             Siapkan Akun Prolog Anda
           </h1>
-          <p className="text-sm text-muted-foreground mt-1.5">
-            Lengkapi profil magang dan tautkan GitHub serta Google Calendar
-            (tanpa Gmail). Semua tautan bersifat opsional dan dapat dilewati
-            dulu.
+          <p className="text-sm text-muted-foreground mt-1.5 leading-relaxed">
+            Masuk aplikasi hanya memverifikasi identitas Anda. Di sini Anda
+            dapat mengisi profil magang dan menautkan sumber aktivitas dari
+            GitHub atau Google Calendar (hanya judul &amp; waktu, tanpa isi kode
+            dan nol akses Gmail). Semua tautan bersifat opsional dan dapat
+            dilewati dulu.
           </p>
         </header>
 

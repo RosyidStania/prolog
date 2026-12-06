@@ -1,5 +1,7 @@
+import { eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import { getDb, internships } from "@/db";
 import { syncPublicUserFromSupabase } from "@/lib/auth/guard";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -50,6 +52,17 @@ export async function POST(request: NextRequest) {
   }
 
   const syncedUser = await syncPublicUserFromSupabase(data.user);
+  let redirectTo = "/onboarding";
+  if (syncedUser) {
+    const db = getDb();
+    const [profile] = await db
+      .select({ id: internships.id })
+      .from(internships)
+      .where(eq(internships.userId, syncedUser.id))
+      .limit(1);
+    redirectTo = profile ? "/drafts/today" : "/onboarding";
+  }
+
   return NextResponse.json(
     {
       user: syncedUser ?? {
@@ -59,6 +72,7 @@ export async function POST(request: NextRequest) {
         timezone: "Asia/Jakarta",
         draftGroupingMode: "aggregated",
       },
+      redirectTo,
     },
     { status: 200 }
   );

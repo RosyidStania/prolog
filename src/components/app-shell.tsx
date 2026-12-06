@@ -2,16 +2,31 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import {
+  AlertCircle,
   CalendarRange,
   ClipboardCheck,
   FileSpreadsheet,
+  Link2,
   LogOut,
   Settings,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PrologLogo } from "@/components/prolog-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
+
+interface ShellUserInfo {
+  name: string;
+  email: string;
+}
+
+interface ShellLinkedAccount {
+  id: string;
+  provider: "github" | "google";
+  accountLabel: string;
+  status: "connected" | "needs_relink" | "disconnected";
+}
 
 const NAV_ITEMS = [
   {
@@ -43,6 +58,62 @@ const NAV_ITEMS = [
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const [userInfo, setUserInfo] = useState<ShellUserInfo | null>(null);
+  const [accounts, setAccounts] = useState<ShellLinkedAccount[]>([]);
+  const [accountsLoaded, setAccountsLoaded] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadShellStatus() {
+      try {
+        const [meRes, accRes] = await Promise.all([
+          fetch("/api/auth/me", { cache: "no-store" }),
+          fetch("/api/linked-accounts", { cache: "no-store" }),
+        ]);
+
+        if (cancelled) return;
+
+        if (meRes.ok) {
+          const meData = (await meRes.json().catch(() => ({}))) as {
+            user?: { name?: string; email?: string };
+          };
+          if (!cancelled && meData.user?.email) {
+            setUserInfo({
+              name: meData.user.name || "Mahasiswa",
+              email: meData.user.email,
+            });
+          }
+        }
+
+        if (accRes.ok) {
+          const accData = (await accRes.json().catch(() => ({}))) as {
+            accounts?: ShellLinkedAccount[];
+          };
+          if (!cancelled) {
+            setAccounts(accData.accounts ?? []);
+          }
+        }
+      } catch {
+        // Ignore network errors on shell metadata
+      } finally {
+        if (!cancelled) {
+          setAccountsLoaded(true);
+        }
+      }
+    }
+
+    void loadShellStatus();
+    return () => {
+      cancelled = true;
+    };
+  }, [pathname]);
+
+  const connectedCount = accounts.filter((a) => a.status === "connected").length;
+  const needsRelinkCount = accounts.filter(
+    (a) => a.status === "needs_relink"
+  ).length;
+  const userInitial = (userInfo?.name?.trim()[0] ?? "M").toUpperCase();
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -92,7 +163,61 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        <div className="mt-auto flex flex-col gap-2 border-t border-border pt-4">
+        <div className="mt-auto flex flex-col gap-2.5 border-t border-border pt-4">
+          {accountsLoaded && (
+            <Link
+              href="/settings/internship?tab=integrations"
+              aria-label={
+                needsRelinkCount > 0
+                  ? `${needsRelinkCount} integrasi perlu taut ulang`
+                  : connectedCount > 0
+                    ? `${connectedCount} integrasi aktif`
+                    : "Hubungkan integrasi GitHub atau Google Calendar"
+              }
+              className={cn(
+                "flex items-center justify-center lg:justify-start gap-2 rounded-[var(--radius-button)] border px-2.5 py-2 min-h-[38px] text-xs font-medium transition-colors duration-150",
+                needsRelinkCount > 0
+                  ? "border-[var(--error-fg)]/30 bg-[var(--error-bg)] text-[var(--error-fg)] hover:opacity-90"
+                  : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
+              )}
+            >
+              {needsRelinkCount > 0 ? (
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              ) : (
+                <Link2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              )}
+              <span className="hidden lg:inline truncate tabular-nums">
+                {needsRelinkCount > 0
+                  ? `Perlu taut ulang (${needsRelinkCount})`
+                  : connectedCount > 0
+                    ? `${connectedCount} integrasi aktif`
+                    : "Hubungkan integrasi"}
+              </span>
+            </Link>
+          )}
+
+          {userInfo && (
+            <div
+              className="flex items-center justify-center lg:justify-start gap-2.5 rounded-[var(--radius-button)] px-2 py-1.5"
+              title={`${userInfo.name} (${userInfo.email})`}
+            >
+              <span
+                aria-hidden="true"
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border bg-muted text-xs font-semibold text-foreground"
+              >
+                {userInitial}
+              </span>
+              <div className="hidden lg:block min-w-0">
+                <p className="truncate text-xs font-medium text-foreground">
+                  {userInfo.name}
+                </p>
+                <p className="truncate text-[11px] text-muted-foreground">
+                  {userInfo.email}
+                </p>
+              </div>
+            </div>
+          )}
+
           <ThemeToggle className="w-full" />
           <button
             type="button"
@@ -116,6 +241,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <span className="text-base font-semibold tracking-tight">Prolog</span>
         </Link>
         <div className="flex items-center gap-2">
+          {accountsLoaded && needsRelinkCount > 0 ? (
+            <Link
+              href="/settings/internship?tab=integrations"
+              aria-label="Perbaiki tautan integrasi"
+              className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-[var(--error-fg)]/30 bg-[var(--error-bg)] text-[var(--error-fg)] min-h-[40px] min-w-[40px]"
+            >
+              <AlertCircle className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          ) : userInfo ? (
+            <span
+              title={`${userInfo.name} (${userInfo.email})`}
+              aria-label={`Masuk sebagai ${userInfo.email}`}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border bg-muted text-xs font-semibold text-foreground"
+            >
+              {userInitial}
+            </span>
+          ) : null}
           <ThemeToggle compact />
           <button
             type="button"

@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import {
   AlertCircle,
   CalendarDays,
+  Check,
   CheckCheck,
   ChevronLeft,
   ChevronRight,
@@ -94,6 +95,7 @@ export function DraftsTodayClient({
     initialData.groupingMode
   );
   const [relinkAccounts] = useState(initialData.relinkAccounts);
+  const { setupReadiness } = initialData;
 
   const [optimisticDrafts, dispatchOptimistic] = useOptimistic(
     drafts,
@@ -448,6 +450,41 @@ export function DraftsTodayClient({
 
   async function handleManualSync() {
     if (triggeringSync || syncCooldown > 0) return;
+
+    if (!setupReadiness.isSyncReady) {
+      if (!setupReadiness.hasAnyConnectedIntegration) {
+        toast.message(
+          "Belum ada sumber aktivitas yang terhubung. Akun login terpisah dari tautan GitHub/Calendar.",
+          {
+            action: {
+              label: "Hubungkan",
+              onClick: () =>
+                router.push("/settings/internship?tab=integrations"),
+            },
+          }
+        );
+        return;
+      }
+
+      if (
+        setupReadiness.githubConnectedCount > 0 &&
+        setupReadiness.allowlistedRepoCount === 0 &&
+        setupReadiness.googleConnectedCount === 0
+      ) {
+        toast.message(
+          "GitHub sudah terhubung, tetapi belum ada repository magang yang dipilih di Allowlist.",
+          {
+            action: {
+              label: "Pilih Repo",
+              onClick: () =>
+                router.push("/settings/internship?tab=integrations"),
+            },
+          }
+        );
+        return;
+      }
+    }
+
     setTriggeringSync(true);
     try {
       const res = await fetch("/api/sync", {
@@ -483,7 +520,13 @@ export function DraftsTodayClient({
         setIsSyncPolling(true);
         toast.message("Sinkronisasi dimulai di latar belakang.");
       } else {
-        toast.message("Tidak ada akun terhubung yang perlu disinkronkan.");
+        toast.message("Tidak ada akun terhubung yang perlu disinkronkan.", {
+          action: {
+            label: "Cek Integrasi",
+            onClick: () =>
+              router.push("/settings/internship?tab=integrations"),
+          },
+        });
       }
       router.refresh();
     } finally {
@@ -796,15 +839,151 @@ export function DraftsTodayClient({
       {!hasAnyDrafts ? (
         <section
           aria-label="Daftar draf aktivitas hari ini"
-          className="mt-8 rounded-[var(--radius-card)] border border-border bg-card p-10 text-center"
+          className="mt-8 rounded-[var(--radius-card)] border border-border bg-card p-6 sm:p-10 text-center"
         >
           <p className="text-lg font-medium text-foreground">
             Tidak ada aktivitas tercatat. Tidak apa-apa.
           </p>
-          <p className="text-sm text-muted-foreground mt-2 max-w-md mx-auto leading-relaxed">
-            Tambahkan pekerjaan secara cepat lewat Tambah Aktivitas atau jalankan
-            sinkronisasi metadata dari GitHub dan Google Calendar.
-          </p>
+
+          {!setupReadiness.hasInternshipProfile || !setupReadiness.isSyncReady ? (
+            <div className="mt-6 max-w-xl mx-auto text-left rounded-[var(--radius-card)] border border-border bg-background p-4 sm:p-5 space-y-3">
+              <div>
+                <h2 className="text-sm font-semibold text-foreground">
+                  Langkah Persiapan Awal
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
+                  Akun login Anda terpisah dari sumber aktivitas. Lengkapi
+                  langkah di bawah agar aktivitas GitHub atau Calendar dapat
+                  ditarik otomatis.
+                </p>
+              </div>
+
+              <ul className="divide-y divide-border">
+                <li className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={cn(
+                        "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-medium",
+                        setupReadiness.hasInternshipProfile
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-card text-muted-foreground"
+                      )}
+                    >
+                      {setupReadiness.hasInternshipProfile ? (
+                        <Check className="h-3 w-3" aria-hidden="true" />
+                      ) : (
+                        "1"
+                      )}
+                    </span>
+                    <span className="text-xs sm:text-sm font-medium text-foreground">
+                      Lengkapi Profil Magang
+                    </span>
+                  </div>
+                  {setupReadiness.hasInternshipProfile ? (
+                    <span className="rounded-[var(--radius-pill)] border border-border bg-muted px-2.5 py-0.5 text-[11px] font-medium text-foreground">
+                      Selesai
+                    </span>
+                  ) : (
+                    <Link
+                      href="/onboarding"
+                      className="inline-flex min-h-[32px] items-center rounded-[var(--radius-button)] border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted transition-colors"
+                    >
+                      Isi Profil
+                    </Link>
+                  )}
+                </li>
+
+                <li className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={cn(
+                        "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-medium",
+                        setupReadiness.hasAnyConnectedIntegration
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-card text-muted-foreground"
+                      )}
+                    >
+                      {setupReadiness.hasAnyConnectedIntegration ? (
+                        <Check className="h-3 w-3" aria-hidden="true" />
+                      ) : (
+                        "2"
+                      )}
+                    </span>
+                    <div>
+                      <span className="block text-xs sm:text-sm font-medium text-foreground">
+                        Hubungkan Sumber Aktivitas (GitHub / Google Calendar)
+                      </span>
+                      <span className="block text-[11px] text-muted-foreground">
+                        Akun login terpisah dari tautan sumber aktivitas.
+                      </span>
+                    </div>
+                  </div>
+                  {setupReadiness.hasAnyConnectedIntegration ? (
+                    <span className="rounded-[var(--radius-pill)] border border-border bg-muted px-2.5 py-0.5 text-[11px] font-medium text-foreground">
+                      Terhubung
+                    </span>
+                  ) : (
+                    <Link
+                      href="/settings/internship?tab=integrations"
+                      className="inline-flex min-h-[32px] items-center rounded-[var(--radius-button)] border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted transition-colors"
+                    >
+                      Hubungkan Akun
+                    </Link>
+                  )}
+                </li>
+
+                <li className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={cn(
+                        "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-medium",
+                        setupReadiness.allowlistedRepoCount > 0
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-card text-muted-foreground"
+                      )}
+                    >
+                      {setupReadiness.allowlistedRepoCount > 0 ? (
+                        <Check className="h-3 w-3" aria-hidden="true" />
+                      ) : (
+                        "3"
+                      )}
+                    </span>
+                    <span className="text-xs sm:text-sm font-medium text-foreground">
+                      Pilih Repository Magang (Allowlist GitHub)
+                    </span>
+                  </div>
+                  {setupReadiness.githubConnectedCount > 0 &&
+                  setupReadiness.allowlistedRepoCount === 0 ? (
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-[var(--radius-pill)] border border-[var(--signal-border)] bg-[var(--signal-bg)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--signal-fg)]">
+                        Belum dipilih
+                      </span>
+                      <Link
+                        href="/settings/internship?tab=integrations"
+                        className="inline-flex min-h-[32px] items-center rounded-[var(--radius-button)] bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 transition-opacity"
+                      >
+                        Pilih Repository
+                      </Link>
+                    </div>
+                  ) : setupReadiness.allowlistedRepoCount > 0 ? (
+                    <span className="rounded-[var(--radius-pill)] border border-border bg-muted px-2.5 py-0.5 text-[11px] font-medium text-foreground tabular-nums">
+                      {setupReadiness.allowlistedRepoCount} repo aktif
+                    </span>
+                  ) : (
+                    <span className="text-[11px] text-muted-foreground">
+                      Opsional setelah taut GitHub
+                    </span>
+                  )}
+                </li>
+              </ul>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground mt-2 max-w-md mx-auto leading-relaxed">
+              Tambahkan pekerjaan secara cepat lewat Tambah Aktivitas atau
+              jalankan sinkronisasi aktivitas dari GitHub dan Google Calendar.
+            </p>
+          )}
+
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
             <button
               type="button"
@@ -814,17 +993,26 @@ export function DraftsTodayClient({
               <Plus className="h-4 w-4" aria-hidden="true" />
               Tambah Aktivitas
             </button>
-            <button
-              type="button"
-              onClick={handleManualSync}
-              disabled={triggeringSync || syncCooldown > 0 || isSyncPolling}
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-button)] border border-border bg-background px-4 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-60 transition-colors duration-150 cursor-pointer tabular-nums"
-            >
-              <RefreshCw className="h-4 w-4" aria-hidden="true" />
-              {syncCooldown > 0
-                ? `Sync lagi (${syncCooldown}d)`
-                : "Sync sekarang"}
-            </button>
+            {setupReadiness.isSyncReady ? (
+              <button
+                type="button"
+                onClick={handleManualSync}
+                disabled={triggeringSync || syncCooldown > 0 || isSyncPolling}
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-button)] border border-border bg-background px-4 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-60 transition-colors duration-150 cursor-pointer tabular-nums"
+              >
+                <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                {syncCooldown > 0
+                  ? `Sync lagi (${syncCooldown}d)`
+                  : "Sync sekarang"}
+              </button>
+            ) : (
+              <Link
+                href="/settings/internship?tab=integrations"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-button)] border border-border bg-background px-4 text-sm font-medium text-foreground hover:bg-muted transition-colors duration-150"
+              >
+                Atur Integrasi
+              </Link>
+            )}
           </div>
         </section>
       ) : (

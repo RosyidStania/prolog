@@ -14,8 +14,10 @@ function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const rawNext = searchParams.get("next");
-  const nextPath =
-    rawNext && rawNext !== "/" ? sanitizeRedirectPath(rawNext) : "/drafts/today";
+  const explicitNextPath =
+    rawNext && rawNext !== "/" && rawNext !== "/drafts/today"
+      ? sanitizeRedirectPath(rawNext)
+      : undefined;
   const callbackError = searchParams.get("error");
   const callbackDetail = searchParams.get("detail");
 
@@ -57,7 +59,26 @@ function LoginForm() {
           }
           return;
         }
-        router.push(nextPath);
+        let destination = explicitNextPath ?? "/drafts/today";
+        try {
+          const syncRes = await fetch("/api/auth/sync-profile", {
+            method: "POST",
+          });
+          if (syncRes.ok) {
+            const syncData = (await syncRes.json()) as {
+              redirectTo?: string;
+            };
+            if (!explicitNextPath && syncData.redirectTo === "/onboarding") {
+              destination = "/onboarding";
+            } else if (!explicitNextPath && syncData.redirectTo) {
+              destination = syncData.redirectTo;
+            }
+          }
+        } catch {
+          // Fall back to destination
+        }
+
+        router.push(destination);
         router.refresh();
         return;
       }
@@ -70,6 +91,7 @@ function LoginForm() {
 
       const data = (await response.json().catch(() => ({}))) as {
         error?: string;
+        redirectTo?: string;
       };
 
       if (!response.ok) {
@@ -79,7 +101,12 @@ function LoginForm() {
         return;
       }
 
-      router.push(nextPath);
+      const destination =
+        !explicitNextPath && data.redirectTo === "/onboarding"
+          ? "/onboarding"
+          : (explicitNextPath ?? data.redirectTo ?? "/drafts/today");
+
+      router.push(destination);
       router.refresh();
     } catch {
       setError("Koneksi terganggu. Coba lagi beberapa saat.");
@@ -99,7 +126,7 @@ function LoginForm() {
         </div>
       )}
 
-      <OAuthLoginButtons nextPath={nextPath} onError={setError} />
+      <OAuthLoginButtons nextPath={explicitNextPath} onError={setError} />
 
       <div className="relative flex items-center py-1">
         <div className="flex-grow border-t border-border" />

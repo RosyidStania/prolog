@@ -64,12 +64,15 @@ interface OAuthLoginButtonsProps {
 }
 
 export function OAuthLoginButtons({
-  nextPath = "/drafts/today",
+  nextPath,
   onError,
 }: OAuthLoginButtonsProps) {
   const router = useRouter();
   const googleButtonRef = useRef<HTMLDivElement | null>(null);
   const nonceRef = useRef<string | null>(null);
+  const hasExplicitNext = Boolean(
+    nextPath && nextPath !== "/" && nextPath !== "/drafts/today"
+  );
 
   const [loadingProvider, setLoadingProvider] = useState<
     "google" | "github" | null
@@ -103,7 +106,7 @@ export function OAuthLoginButtons({
         }
 
         // Sync public.users & determine /onboarding vs /drafts/today
-        let destination = nextPath;
+        let destination = hasExplicitNext && nextPath ? nextPath : "/drafts/today";
         try {
           const syncRes = await fetch("/api/auth/sync-profile", {
             method: "POST",
@@ -112,12 +115,14 @@ export function OAuthLoginButtons({
             const syncData = (await syncRes.json()) as {
               redirectTo?: string;
             };
-            if (syncData.redirectTo) {
+            if (syncData.redirectTo === "/onboarding" && !hasExplicitNext) {
+              destination = "/onboarding";
+            } else if (!hasExplicitNext && syncData.redirectTo) {
               destination = syncData.redirectTo;
             }
           }
         } catch {
-          // Fall back to nextPath
+          // Fall back to default destination
         }
 
         router.push(destination);
@@ -127,7 +132,7 @@ export function OAuthLoginButtons({
         setLoadingProvider(null);
       }
     },
-    [nextPath, onError, router]
+    [hasExplicitNext, nextPath, onError, router]
   );
 
   useEffect(() => {
@@ -214,7 +219,7 @@ export function OAuthLoginButtons({
     try {
       const supabase = createSupabaseBrowserClient();
       const callbackUrl = new URL("/auth/callback", window.location.origin);
-      if (nextPath && nextPath !== "/") {
+      if (hasExplicitNext && nextPath) {
         callbackUrl.searchParams.set("next", nextPath);
       }
 

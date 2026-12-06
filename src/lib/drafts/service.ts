@@ -5,6 +5,7 @@ import {
   activities,
   draftEntries,
   getDb,
+  internships,
   linkedAccounts,
   users,
   type ActivityCategory,
@@ -17,6 +18,7 @@ import {
   encryptNullableText,
   encryptSensitiveText,
 } from "@/lib/crypto";
+import { resolveAllowedReposForUser } from "@/lib/github/repos";
 import { rematerializePendingDraftsForUser } from "@/lib/sync/draft-materializer";
 import { formatLocalWorkDate } from "@/lib/sync/duration-estimator";
 import { getUserSyncStatusPayload, type SyncStatusPayload } from "@/lib/sync/status";
@@ -93,6 +95,15 @@ export interface RelinkAlertAccount {
   status: LinkedAccountStatus;
 }
 
+export interface DraftSetupReadiness {
+  hasInternshipProfile: boolean;
+  githubConnectedCount: number;
+  googleConnectedCount: number;
+  allowlistedRepoCount: number;
+  hasAnyConnectedIntegration: boolean;
+  isSyncReady: boolean;
+}
+
 export interface DraftsDayData {
   workDate: string;
   timezone: string;
@@ -100,6 +111,7 @@ export interface DraftsDayData {
   drafts: RichDraftEntryDTO[];
   relinkAccounts: RelinkAlertAccount[];
   syncStatus: SyncStatusPayload;
+  setupReadiness: DraftSetupReadiness;
 }
 
 function decryptSafe(value: string): string {
@@ -288,7 +300,13 @@ export async function getDraftsDayDataForUser(opts: {
     return 0;
   });
 
-  const relinkAccounts = await db
+  const [internshipRow] = await db
+    .select({ id: internships.id })
+    .from(internships)
+    .where(eq(internships.userId, opts.userId))
+    .limit(1);
+
+  const accountRows = await db
     .select({
       id: linkedAccounts.id,
       provider: linkedAccounts.provider,
@@ -296,13 +314,29 @@ export async function getDraftsDayDataForUser(opts: {
       status: linkedAccounts.status,
     })
     .from(linkedAccounts)
-    .where(
-      and(
-        eq(linkedAccounts.userId, opts.userId),
-        eq(linkedAccounts.status, "needs_relink")
-      )
-    )
+    .where(eq(linkedAccounts.userId, opts.userId))
     .orderBy(desc(linkedAccounts.updatedAt));
+
+  const relinkAccounts = accountRows.filter(
+    (acc) => acc.status === "needs_relink"
+  );
+  const githubConnectedCount = accountRows.filter(
+    (acc) => acc.provider === "github" && acc.status === "connected"
+  ).length;
+  const googleConnectedCount = accountRows.filter(
+    (acc) => acc.provider === "google" && acc.status === "connected"
+  ).length;
+
+  const allowedRepos =
+    githubConnectedCount > 0
+      ? await resolveAllowedReposForUser(opts.userId, db)
+      : [];
+  const allowlistedRepoCount = allowedRepos.length;
+  const hasAnyConnectedIntegration =
+    githubConnectedCount > 0 || googleConnectedCount > 0;
+  const isSyncReady =
+    googleConnectedCount > 0 ||
+    (githubConnectedCount > 0 && allowlistedRepoCount > 0);
 
   const syncStatus = await getUserSyncStatusPayload(opts.userId, { db });
 
@@ -313,6 +347,14 @@ export async function getDraftsDayDataForUser(opts: {
     drafts,
     relinkAccounts,
     syncStatus,
+    setupReadiness: {
+      hasInternshipProfile: Boolean(internshipRow),
+      githubConnectedCount,
+      googleConnectedCount,
+      allowlistedRepoCount,
+      hasAnyConnectedIntegration,
+      isSyncReady,
+    },
   };
 }
 

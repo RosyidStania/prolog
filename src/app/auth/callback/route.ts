@@ -70,19 +70,25 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  // If explicit safe local `next` was requested (other than root), honor it.
-  if (nextParam && nextParam !== "/") {
-    const safeNext = sanitizeRedirectPath(nextParam);
-    return NextResponse.redirect(new URL(safeNext, origin));
-  }
-
-  // Check if student already completed internship profile; otherwise route to /onboarding.
+  // Check if student already completed internship profile before routing.
   const db = getDb();
   const [profile] = await db
     .select({ id: internships.id })
     .from(internships)
     .where(eq(internships.userId, publicUser.id))
     .limit(1);
+
+  const isDefaultNext =
+    !nextParam || nextParam === "/" || nextParam === "/drafts/today";
+
+  if (!profile && isDefaultNext) {
+    return NextResponse.redirect(new URL("/onboarding", origin));
+  }
+
+  if (nextParam && nextParam !== "/") {
+    const safeNext = sanitizeRedirectPath(nextParam);
+    return NextResponse.redirect(new URL(safeNext, origin));
+  }
 
   const destination = profile ? "/drafts/today" : "/onboarding";
   return NextResponse.redirect(new URL(destination, origin));
