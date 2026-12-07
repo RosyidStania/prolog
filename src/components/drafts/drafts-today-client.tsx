@@ -522,7 +522,7 @@ export function DraftsTodayClient({
     if (!setupReadiness.isSyncReady) {
       if (!setupReadiness.hasAnyConnectedIntegration) {
         toast.message(
-          "Belum ada sumber aktivitas yang terhubung. Akun login terpisah dari tautan GitHub/Calendar.",
+          "Belum ada sumber aktivitas yang terhubung. Akun login terpisah dari tautan GitHub, Calendar, atau Drive.",
           {
             action: {
               label: "Hubungkan",
@@ -540,7 +540,7 @@ export function DraftsTodayClient({
         setupReadiness.googleConnectedCount === 0
       ) {
         toast.message(
-          "GitHub sudah terhubung, tetapi belum ada repository magang yang dipilih di Allowlist.",
+          "GitHub sudah terhubung, tetapi belum ada repository magang yang dipilih.",
           {
             action: {
               label: "Pilih Repo",
@@ -558,7 +558,7 @@ export function DraftsTodayClient({
       const res = await fetch("/api/sync", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ sources: ["github", "calendar"] }),
+        body: JSON.stringify({ sources: ["github", "calendar", "drive"] }),
       });
 
       if (res.status === 429) {
@@ -979,7 +979,7 @@ export function DraftsTodayClient({
                     </span>
                     <div>
                       <span className="block text-xs sm:text-sm font-medium text-foreground">
-                        Hubungkan Sumber Aktivitas (GitHub / Google Calendar)
+                        Hubungkan Sumber Aktivitas (GitHub / Google)
                       </span>
                       <span className="block text-[11px] text-muted-foreground">
                         Akun login terpisah dari tautan sumber aktivitas.
@@ -1048,7 +1048,8 @@ export function DraftsTodayClient({
           ) : (
             <p className="text-sm text-muted-foreground mt-2 max-w-md mx-auto leading-relaxed">
               Tambahkan pekerjaan secara cepat lewat Tambah Aktivitas atau
-              jalankan sinkronisasi aktivitas dari GitHub dan Google Calendar.
+              tarik aktivitas terbaru dari GitHub, Google Calendar, dan Google
+              Drive.
             </p>
           )}
 

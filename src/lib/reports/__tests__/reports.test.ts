@@ -26,12 +26,15 @@ import {
   resetExportTemplateForUser,
   saveCustomFieldsForUser,
   saveExportTemplateForUser,
+  saveProdiFormatForUser,
 } from "../service";
 import {
   customFieldsArraySchema,
   DEFAULT_EXPORT_TEMPLATE,
+  describeTemplateVariable,
   exportTemplateSchema,
   resolveTemplateCellValue,
+  slugifyCustomFieldKey,
   SYSTEM_TEMPLATE_VARIABLES,
 } from "../template";
 
@@ -380,5 +383,61 @@ describe("Sprint 3C: Reports DataTable Post-Decryption Search & Format Persisten
     expect(reset.sheet_columns[0].variable).toBe(
       DEFAULT_EXPORT_TEMPLATE.sheet_columns[0].variable
     );
+
+    // 5. F3-02: slugifyCustomFieldKey, describeTemplateVariable & atomic saveProdiFormatForUser
+    const existingKeys = new Set(["nim"]);
+    expect(slugifyCustomFieldKey("Program Studi", existingKeys)).toBe(
+      "program_studi"
+    );
+    expect(slugifyCustomFieldKey("NIM", existingKeys)).toBe("nim_2");
+    expect(describeTemplateVariable("{{tanggal}}")).toBe("Tanggal otomatis");
+    expect(
+      describeTemplateVariable("{{custom.nim}}", [
+        { key: "nim", label: "NIM Mahasiswa", value: "L0123045" },
+      ])
+    ).toBe("Info Prodi: NIM Mahasiswa");
+
+    const unifiedSaved = await saveProdiFormatForUser(
+      userA.id,
+      {
+        customFields: [
+          { key: "nim", label: "NIM", value: "L0123045" },
+          { key: "prodi", label: "Program Studi", value: "Informatika" },
+        ],
+        template: {
+          header_fields: ["nim", "prodi"],
+          sheet_columns: [
+            {
+              variable: "{{tanggal}}",
+              label: "Tanggal",
+              visible: true,
+              order: 0,
+            },
+            {
+              variable: "{{judul}}",
+              label: "Kegiatan",
+              visible: true,
+              order: 1,
+            },
+          ],
+        },
+      },
+      db
+    );
+    expect(unifiedSaved.customFields).toHaveLength(2);
+    expect(unifiedSaved.exportTemplate.header_fields).toEqual(["nim", "prodi"]);
+
+    const screenAfterSave = await getReportsScreenDataForUser({
+      userId: userA.id,
+      periodStart: "2026-12-01",
+      periodEnd: "2026-12-07",
+      db,
+    });
+    expect(screenAfterSave.studentName).toBe("Mahasiswa 3C");
+    expect(screenAfterSave.customFields).toHaveLength(2);
+    expect(screenAfterSave.exportTemplate.header_fields).toEqual([
+      "nim",
+      "prodi",
+    ]);
   });
 });

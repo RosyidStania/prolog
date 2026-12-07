@@ -383,19 +383,33 @@ export async function getDraftsDayDataForUser(opts: {
       provider: linkedAccounts.provider,
       accountLabel: linkedAccounts.accountLabel,
       status: linkedAccounts.status,
+      sourceConfig: linkedAccounts.sourceConfig,
     })
     .from(linkedAccounts)
     .where(eq(linkedAccounts.userId, opts.userId))
     .orderBy(desc(linkedAccounts.updatedAt));
 
-  const relinkAccounts = accountRows.filter(
-    (acc) => acc.status === "needs_relink"
-  );
+  const relinkAccounts = accountRows
+    .filter((acc) => acc.status === "needs_relink")
+    .map(({ id, provider, accountLabel, status }) => ({
+      id,
+      provider,
+      accountLabel,
+      status,
+    }));
   const githubConnectedCount = accountRows.filter(
     (acc) => acc.provider === "github" && acc.status === "connected"
   ).length;
   const googleConnectedCount = accountRows.filter(
     (acc) => acc.provider === "google" && acc.status === "connected"
+  ).length;
+  const googleActiveCount = accountRows.filter(
+    (acc) =>
+      acc.provider === "google" &&
+      acc.status === "connected" &&
+      (acc.sourceConfig === null ||
+        acc.sourceConfig.calendar_enabled !== false ||
+        acc.sourceConfig.drive_enabled === true)
   ).length;
 
   const allowedRepos =
@@ -406,7 +420,7 @@ export async function getDraftsDayDataForUser(opts: {
   const hasAnyConnectedIntegration =
     githubConnectedCount > 0 || googleConnectedCount > 0;
   const isSyncReady =
-    googleConnectedCount > 0 ||
+    googleActiveCount > 0 ||
     (githubConnectedCount > 0 && allowlistedRepoCount > 0);
 
   const syncStatus = await getUserSyncStatusPayload(opts.userId, { db });

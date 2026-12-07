@@ -26,14 +26,22 @@ export async function DELETE(
     );
   }
 
+  const accountId = request.nextUrl.searchParams.get("accountId")?.trim();
+
   const db = getDb();
   const deleted = await db
     .delete(linkedAccounts)
     .where(
-      and(
-        eq(linkedAccounts.userId, user.id),
-        eq(linkedAccounts.provider, provider as Provider)
-      )
+      accountId
+        ? and(
+            eq(linkedAccounts.id, accountId),
+            eq(linkedAccounts.userId, user.id),
+            eq(linkedAccounts.provider, provider as Provider)
+          )
+        : and(
+            eq(linkedAccounts.userId, user.id),
+            eq(linkedAccounts.provider, provider as Provider)
+          )
     )
     .returning({ id: linkedAccounts.id });
 

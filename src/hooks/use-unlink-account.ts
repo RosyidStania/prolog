@@ -14,13 +14,12 @@ export function useUnlinkAccount() {
     github: false,
     google: false,
   });
-
-  const timersRef = useRef<
-    Partial<Record<OAuthProvider, ReturnType<typeof setTimeout>>>
+  const [pendingUnlinkById, setPendingUnlinkById] = useState<
+    Record<string, boolean>
   >({});
-  const toastIdsRef = useRef<Partial<Record<OAuthProvider, string | number>>>(
-    {}
-  );
+
+  const timersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const toastIdsRef = useRef<Record<string, string | number>>({});
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -42,47 +41,69 @@ export function useUnlinkAccount() {
     (
       provider: OAuthProvider,
       callbacks: {
+        accountId?: string;
+        accountLabel?: string;
         onCommitted: () => void;
         onError?: (message: string) => void;
       }
     ) => {
-      if (timersRef.current[provider]) {
+      const accountId = callbacks.accountId?.trim();
+      const key = accountId || provider;
+      if (timersRef.current[key]) {
         return;
       }
 
-      const label = provider === "github" ? "GitHub" : "Google";
-      setPendingUnlink((prev) => ({ ...prev, [provider]: true }));
+      const providerLabel = provider === "github" ? "GitHub" : "Google";
+      const targetLabel = callbacks.accountLabel
+        ? `${providerLabel} (${callbacks.accountLabel})`
+        : providerLabel;
+
+      if (accountId) {
+        setPendingUnlinkById((prev) => ({ ...prev, [accountId]: true }));
+      } else {
+        setPendingUnlink((prev) => ({ ...prev, [provider]: true }));
+      }
 
       const toastId = toast(
-        `Tautan ${label} akan diputuskan dalam 5 detik. Token terenkripsi akan dihapus.`,
+        `Tautan ${targetLabel} akan diputuskan dalam 5 detik.`,
         {
           duration: UNLINK_UNDO_DELAY_MS,
           action: {
             label: "Batalkan",
             onClick: () => {
-              const existing = timersRef.current[provider];
+              const existing = timersRef.current[key];
               if (!existing) return;
               clearTimeout(existing);
-              delete timersRef.current[provider];
-              delete toastIdsRef.current[provider];
+              delete timersRef.current[key];
+              delete toastIdsRef.current[key];
               if (mountedRef.current) {
-                setPendingUnlink((prev) => ({ ...prev, [provider]: false }));
+                if (accountId) {
+                  setPendingUnlinkById((prev) => ({
+                    ...prev,
+                    [accountId]: false,
+                  }));
+                } else {
+                  setPendingUnlink((prev) => ({ ...prev, [provider]: false }));
+                }
               }
               toast.dismiss(toastId);
-              toast(`Pemutusan tautan ${label} dibatalkan.`);
+              toast(`Pemutusan tautan ${targetLabel} dibatalkan.`);
             },
           },
         }
       );
 
-      toastIdsRef.current[provider] = toastId;
+      toastIdsRef.current[key] = toastId;
 
-      timersRef.current[provider] = setTimeout(async () => {
-        delete timersRef.current[provider];
-        delete toastIdsRef.current[provider];
+      timersRef.current[key] = setTimeout(async () => {
+        delete timersRef.current[key];
+        delete toastIdsRef.current[key];
         toast.dismiss(toastId);
         try {
-          const res = await fetch(`/api/linked-accounts/${provider}`, {
+          const url = accountId
+            ? `/api/linked-accounts/${provider}?accountId=${encodeURIComponent(accountId)}`
+            : `/api/linked-accounts/${provider}`;
+          const res = await fetch(url, {
             method: "DELETE",
           });
           if (!res.ok) {
@@ -90,22 +111,36 @@ export function useUnlinkAccount() {
               error?: string;
             };
             throw new Error(
-              payload.error ?? `Gagal memutuskan tautan ${label}.`
+              payload.error ?? `Gagal memutuskan tautan ${targetLabel}.`
             );
           }
 
           if (mountedRef.current) {
-            setPendingUnlink((prev) => ({ ...prev, [provider]: false }));
+            if (accountId) {
+              setPendingUnlinkById((prev) => ({
+                ...prev,
+                [accountId]: false,
+              }));
+            } else {
+              setPendingUnlink((prev) => ({ ...prev, [provider]: false }));
+            }
             callbacks.onCommitted();
           }
-          toast(`Tautan ${label} diputuskan dan token dihapus.`);
+          toast(`Tautan ${targetLabel} berhasil diputuskan.`);
         } catch (err) {
           const msg =
             err instanceof Error
               ? err.message
-              : `Gagal memutuskan tautan ${label}.`;
+              : `Gagal memutuskan tautan ${targetLabel}.`;
           if (mountedRef.current) {
-            setPendingUnlink((prev) => ({ ...prev, [provider]: false }));
+            if (accountId) {
+              setPendingUnlinkById((prev) => ({
+                ...prev,
+                [accountId]: false,
+              }));
+            } else {
+              setPendingUnlink((prev) => ({ ...prev, [provider]: false }));
+            }
             callbacks.onError?.(msg);
           }
           toast.error(msg);
@@ -115,5 +150,5 @@ export function useUnlinkAccount() {
     []
   );
 
-  return { pendingUnlink, scheduleUnlink };
+  return { pendingUnlink, pendingUnlinkById, scheduleUnlink };
 }

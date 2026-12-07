@@ -263,3 +263,69 @@ export function resolveTemplateCellValue(
 
   return "";
 }
+
+/**
+ * Generates a unique, schema-safe custom field key (`[a-z0-9_]{2,32}`) from a human label.
+ */
+export function slugifyCustomFieldKey(
+  label: string,
+  existingKeys?: ReadonlySet<string>,
+  fallbackIndex = 1
+): string {
+  const baseSlug = label
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 28)
+    .replace(/_+$/g, "");
+
+  const base =
+    baseSlug.length >= 2 ? baseSlug : `info_${Math.max(1, fallbackIndex)}`;
+
+  if (!existingKeys || !existingKeys.has(base)) {
+    return base;
+  }
+
+  let suffix = 2;
+  while (suffix < 100) {
+    const suffixStr = `_${suffix}`;
+    const candidate = `${base.slice(0, 32 - suffixStr.length)}${suffixStr}`;
+    if (!existingKeys.has(candidate)) {
+      return candidate;
+    }
+    suffix += 1;
+  }
+  return `info_${Date.now().toString(36).slice(-6)}`;
+}
+
+const VARIABLE_DESCRIPTION_MAP: Record<SystemTemplateVariable, string> = {
+  "{{tanggal}}": "Tanggal otomatis",
+  "{{jam_mulai}}": "Jam mulai",
+  "{{jam_selesai}}": "Jam selesai",
+  "{{durasi_menit}}": "Angka durasi (menit)",
+  "{{kategori}}": "Kategori aktivitas",
+  "{{sumber}}": "Sumber pencatatan",
+  "{{judul}}": "Judul aktivitas",
+  "{{ringkasan}}": "Ringkasan aktivitas",
+  "{{dampak}}": "Catatan dampak/hasil",
+  "{{tautan_bukti}}": "Tautan bukti (URL)",
+};
+
+/**
+ * Returns a student-friendly Indonesian label for a template column variable.
+ */
+export function describeTemplateVariable(
+  variable: string,
+  customFields: readonly CustomFieldItem[] = []
+): string {
+  const sys = VARIABLE_DESCRIPTION_MAP[variable as SystemTemplateVariable];
+  if (sys) return sys;
+
+  const customMatch = variable.match(CUSTOM_VARIABLE_RE);
+  if (customMatch) {
+    const found = customFields.find((f) => f.key === customMatch[1]);
+    return found?.label ? `Info Prodi: ${found.label}` : "Info Header Prodi";
+  }
+
+  return "Kolom logbook";
+}

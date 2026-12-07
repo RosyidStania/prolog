@@ -28,8 +28,7 @@ import {
 } from "@/actions/drafts";
 import {
   resetExportTemplateAction,
-  saveCustomFieldsAction,
-  saveExportTemplateAction,
+  saveProdiFormatAction,
 } from "@/actions/reports";
 import type {
   ActivityCategory,
@@ -44,7 +43,9 @@ import type {
 } from "@/lib/reports/service";
 import {
   CUSTOM_FIELD_PRESETS,
+  describeTemplateVariable,
   resolveTemplateCellValue,
+  slugifyCustomFieldKey,
   type LogbookEntryRow,
 } from "@/lib/reports/template";
 import { cn } from "@/lib/utils";
@@ -101,7 +102,6 @@ export function ReportsClient({ data }: ReportsClientProps) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [formatPanelOpen, setFormatPanelOpen] = useState(false);
   const [editingCustomFields, setEditingCustomFields] = useState(false);
-  const [savingCustomFields, setSavingCustomFields] = useState(false);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [resettingTemplate, setResettingTemplate] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -258,16 +258,61 @@ export function ReportsClient({ data }: ReportsClientProps) {
     });
   }
 
-  async function handleSaveTemplate() {
+  async function handleSaveProdiFormat() {
+    const usedKeys = new Set<string>();
+    const keyRemap = new Map<string, string>();
+    const preparedFields: CustomFieldItem[] = customFields.map((field, idx) => {
+      const cleanLabel = field.label.trim() || `Info ${idx + 1}`;
+      const stableKey =
+        field.key && !usedKeys.has(field.key)
+          ? field.key
+          : slugifyCustomFieldKey(cleanLabel, usedKeys, idx + 1);
+      usedKeys.add(stableKey);
+      if (field.key && field.key !== stableKey) {
+        keyRemap.set(field.key, stableKey);
+      }
+      return {
+        key: stableKey,
+        label: cleanLabel,
+        value: field.value.trim(),
+      };
+    });
+
+    const validKeySet = new Set(preparedFields.map((f) => f.key));
+    const preparedHeaderFields = template.header_fields
+      .map((k) => keyRemap.get(k) ?? k)
+      .filter((k) => validKeySet.has(k));
+
+    const preparedColumns = template.sheet_columns.map((col) => {
+      const match = col.variable.match(/^\{\{custom\.([a-z0-9_]{2,32})\}\}$/);
+      if (match && keyRemap.has(match[1])) {
+        return {
+          ...col,
+          variable: `{{custom.${keyRemap.get(match[1])}}}`,
+        };
+      }
+      return col;
+    });
+
+    const preparedTemplate: ExportTemplateConfig = {
+      header_fields: Array.from(new Set(preparedHeaderFields)),
+      sheet_columns: preparedColumns,
+    };
+
     setSavingTemplate(true);
     try {
-      const res = await saveExportTemplateAction({ template });
+      const res = await saveProdiFormatAction({
+        customFields: preparedFields,
+        template: preparedTemplate,
+      });
       if (!res.ok) {
         toast.error(res.error);
         return;
       }
-      setTemplate(res.data);
-      toast.success("Format laporan prodi berhasil disimpan.");
+      setCustomFields(res.data.customFields);
+      setTemplate(res.data.exportTemplate);
+      setEditingCustomFields(false);
+      toast.success("Format kop dan kolom laporan prodi berhasil disimpan.");
       router.refresh();
     } finally {
       setSavingTemplate(false);
@@ -292,19 +337,33 @@ export function ReportsClient({ data }: ReportsClientProps) {
 
   function handleAddCustomField(preset?: { key: string; label: string }) {
     if (customFields.length >= 10) {
-      toast.error("Maksimal 10 variabel header custom prodi.");
+      toast.error("Maksimal 10 informasi tambahan di kop program studi.");
       return;
     }
     if (preset && customFields.some((item) => item.key === preset.key)) {
-      toast.message(`Variabel "${preset.key}" sudah ada.`);
+      toast.message(`Info "${preset.label}" sudah ada.`);
       return;
     }
-    const nextKey = preset?.key ?? `field_${customFields.length + 1}`;
-    const nextLabel = preset?.label ?? `Variabel ${customFields.length + 1}`;
+    const existingKeys = new Set(customFields.map((item) => item.key));
+    const nextLabel = preset?.label ?? `Info Tambahan ${customFields.length + 1}`;
+    const nextKey =
+      preset?.key && !existingKeys.has(preset.key)
+        ? preset.key
+        : slugifyCustomFieldKey(
+            nextLabel,
+            existingKeys,
+            customFields.length + 1
+          );
     setCustomFields((prev) => [
       ...prev,
       { key: nextKey, label: nextLabel, value: "" },
     ]);
+    setTemplate((prev) => ({
+      ...prev,
+      header_fields: prev.header_fields.includes(nextKey)
+        ? prev.header_fields
+        : [...prev.header_fields, nextKey],
+    }));
   }
 
   function handleUpdateCustomField(
@@ -317,24 +376,16 @@ export function ReportsClient({ data }: ReportsClientProps) {
   }
 
   function handleRemoveCustomField(index: number) {
+    const removed = customFields[index];
     setCustomFields((prev) => prev.filter((_, idx) => idx !== index));
-  }
-
-  async function handleSaveCustomFields() {
-    setSavingCustomFields(true);
-    try {
-      const res = await saveCustomFieldsAction({ customFields });
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
-      }
-      setCustomFields(res.data);
-      toast.success(
-        `Variabel header prodi tersimpan (${res.data.length} variabel).`
-      );
-      router.refresh();
-    } finally {
-      setSavingCustomFields(false);
+    if (removed) {
+      setTemplate((prev) => ({
+        ...prev,
+        header_fields: prev.header_fields.filter((k) => k !== removed.key),
+        sheet_columns: prev.sheet_columns.filter(
+          (col) => col.variable !== `{{custom.${removed.key}}}`
+        ),
+      }));
     }
   }
 
@@ -545,6 +596,12 @@ export function ReportsClient({ data }: ReportsClientProps) {
     [template.sheet_columns]
   );
 
+  const activeHeaderCustomFields = useMemo(
+    () =>
+      customFields.filter((field) => template.header_fields.includes(field.key)),
+    [customFields, template.header_fields]
+  );
+
   return (
     <>
       <header className="flex flex-col gap-5 border-b border-border pb-6">
@@ -554,11 +611,12 @@ export function ReportsClient({ data }: ReportsClientProps) {
               Logbook &amp; Ekspor Prodi
             </p>
             <h1 className="type-expressive-title text-2xl sm:text-3xl text-foreground mt-1">
-              Logbook DataTable &amp; Export Excel
+              Logbook &amp; Export Excel
             </h1>
             <p className="text-sm text-muted-foreground mt-1.5">
-              Hanya draf berstatus diterima yang muncul di tabel ini. Cari kata
-              kunci terdekripsi, atur kolom prodi, dan unduh Excel (.xlsx).
+              Daftar aktivitas magang yang sudah disetujui. Cari catatan,
+              sesuaikan kop serta kolom laporan program studi, lalu unduh file
+              Excel (.xlsx).
             </p>
           </div>
 
@@ -634,8 +692,8 @@ export function ReportsClient({ data }: ReportsClientProps) {
                 Sesuaikan Format Prodi
               </h2>
               <p className="text-xs text-muted-foreground mt-1">
-                Perubahan urutan, visibilitas, dan label kolom langsung
-                memperbarui pratinjau DataTable di bawah dan ikut diterapkan ke
+                Perubahan kop laporan, urutan, visibilitas, dan nama kolom
+                langsung terlihat pada pratinjau di bawah dan ikut diterapkan ke
                 file Excel (.xlsx).
               </p>
             </div>
@@ -652,7 +710,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
               <button
                 type="button"
                 disabled={savingTemplate || resettingTemplate}
-                onClick={handleSaveTemplate}
+                onClick={handleSaveProdiFormat}
                 className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[var(--radius-button)] bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer"
               >
                 <Save className="h-3.5 w-3.5" aria-hidden="true" />
@@ -665,7 +723,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Variabel Header Prodi Aktif
+                Info Kop Program Studi
               </h3>
               <button
                 type="button"
@@ -673,13 +731,14 @@ export function ReportsClient({ data }: ReportsClientProps) {
                 onClick={() => setEditingCustomFields((v) => !v)}
                 className="text-xs font-medium underline underline-offset-4 text-muted-foreground hover:text-foreground cursor-pointer"
               >
-                {editingCustomFields ? "Tutup editor variabel" : "Kelola variabel"}
+                {editingCustomFields ? "Tutup editor kop" : "Kelola info kop"}
               </button>
             </div>
 
             {customFields.length === 0 ? (
               <p className="text-xs text-muted-foreground">
-                Belum ada variabel header prodi (NIM, Prodi, Fakultas, Divisi).{" "}
+                Belum ada info tambahan di kop laporan (seperti NIM, Program
+                Studi, Fakultas, atau Divisi).{" "}
                 {!editingCustomFields ? (
                   <button
                     type="button"
@@ -748,11 +807,11 @@ export function ReportsClient({ data }: ReportsClientProps) {
                       className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-pill)] border border-border bg-secondary px-3 text-xs font-medium text-secondary-foreground hover:bg-muted disabled:opacity-50 transition-colors cursor-pointer"
                     >
                       <Plus className="h-3 w-3" aria-hidden="true" />
-                      Variabel Kustom
+                      Info Tambahan
                     </button>
                   </div>
                   <span className="text-xs font-medium text-muted-foreground tabular-nums">
-                    {customFields.length}/10 variabel
+                    {customFields.length}/10 info
                   </span>
                 </div>
 
@@ -761,43 +820,21 @@ export function ReportsClient({ data }: ReportsClientProps) {
                     {customFields.map((field, index) => (
                       <div
                         key={`${index}-${field.key}`}
-                        className="grid gap-2.5 rounded-[var(--radius-button)] border border-border bg-card p-3 sm:grid-cols-[1fr_1fr_1.4fr_auto] sm:items-end"
+                        className="grid gap-2.5 rounded-[var(--radius-button)] border border-border bg-card p-3 sm:grid-cols-[1fr_1.4fr_auto] sm:items-end"
                       >
-                        <div className="grid gap-1">
-                          <label
-                            htmlFor={`rcf-key-${index}`}
-                            className="text-[11px] font-medium text-muted-foreground"
-                          >
-                            Key (a-z, 0-9, _)
-                          </label>
-                          <input
-                            id={`rcf-key-${index}`}
-                            type="text"
-                            required
-                            pattern="[a-z0-9_]{2,32}"
-                            value={field.key}
-                            onChange={(e) =>
-                              handleUpdateCustomField(index, {
-                                key: e.target.value
-                                  .toLowerCase()
-                                  .replace(/[^a-z0-9_]/g, ""),
-                              })
-                            }
-                            className="min-h-[38px] rounded-[var(--radius-button)] border border-input bg-background px-2.5 font-mono text-xs text-foreground"
-                          />
-                        </div>
                         <div className="grid gap-1">
                           <label
                             htmlFor={`rcf-label-${index}`}
                             className="text-[11px] font-medium text-muted-foreground"
                           >
-                            Label Header
+                            Label Kop
                           </label>
                           <input
                             id={`rcf-label-${index}`}
                             type="text"
                             required
                             maxLength={64}
+                            placeholder="Contoh: NIM / Program Studi"
                             value={field.label}
                             onChange={(e) =>
                               handleUpdateCustomField(index, {
@@ -812,13 +849,13 @@ export function ReportsClient({ data }: ReportsClientProps) {
                             htmlFor={`rcf-val-${index}`}
                             className="text-[11px] font-medium text-muted-foreground"
                           >
-                            Nilai
+                            Isi / Nilai
                           </label>
                           <input
                             id={`rcf-val-${index}`}
                             type="text"
                             maxLength={200}
-                            placeholder="Isi nilai header prodi"
+                            placeholder="Contoh: L0123045 / Informatika"
                             value={field.value}
                             onChange={(e) =>
                               handleUpdateCustomField(index, {
@@ -831,7 +868,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
                         <button
                           type="button"
                           onClick={() => handleRemoveCustomField(index)}
-                          aria-label={`Hapus variabel ${field.label || field.key}`}
+                          aria-label={`Hapus info ${field.label || index + 1}`}
                           className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-[var(--radius-button)] border border-border bg-background text-muted-foreground hover:text-destructive hover:bg-muted transition-colors cursor-pointer"
                         >
                           <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -841,19 +878,14 @@ export function ReportsClient({ data }: ReportsClientProps) {
                   </div>
                 ) : null}
 
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    disabled={savingCustomFields}
-                    onClick={handleSaveCustomFields}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[var(--radius-button)] bg-primary px-4 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer"
-                  >
-                    <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                    {savingCustomFields
-                      ? "Menyimpan..."
-                      : "Simpan Variabel Prodi"}
-                  </button>
-                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Tekan{" "}
+                  <strong className="font-medium text-foreground">
+                    Simpan Format Prodi
+                  </strong>{" "}
+                  di kanan atas panel untuk menyimpan seluruh perubahan kop dan
+                  kolom sekaligus.
+                </p>
               </div>
             ) : null}
           </div>
@@ -882,7 +914,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
                   <input
                     type="text"
                     maxLength={64}
-                    aria-label={`Label kolom untuk ${col.variable}`}
+                    aria-label={`Nama kolom untuk ${describeTemplateVariable(col.variable, customFields)}`}
                     value={col.label}
                     onChange={(e) =>
                       handleRenameColumn(col.variable, e.target.value)
@@ -890,9 +922,9 @@ export function ReportsClient({ data }: ReportsClientProps) {
                     className="min-h-[36px] flex-1 min-w-[160px] rounded-[var(--radius-button)] border border-input bg-card px-3 text-sm text-foreground"
                   />
 
-                  <code className="rounded bg-muted px-2 py-1 text-[11px] font-mono text-muted-foreground">
-                    {col.variable}
-                  </code>
+                  <span className="rounded bg-muted px-2 py-1 text-[11px] text-muted-foreground">
+                    {describeTemplateVariable(col.variable, customFields)}
+                  </span>
 
                   <div className="flex items-center gap-1">
                     <button
@@ -920,6 +952,78 @@ export function ReportsClient({ data }: ReportsClientProps) {
           </div>
         </section>
       ) : null}
+
+      {/* Live Kop Laporan Excel Preview */}
+      <section
+        aria-label="Pratinjau Kop Laporan Excel"
+        className="mt-6 rounded-[var(--radius-card)] border border-border bg-card p-4 sm:p-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+          <div>
+            <h2 className="text-sm font-semibold text-foreground">
+              Pratinjau Kop Laporan Excel
+            </h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Bagian atas file Excel (.xlsx) yang akan dicetak untuk program
+              studi.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setFormatPanelOpen(true);
+              setEditingCustomFields(true);
+            }}
+            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+            Ubah Kop &amp; Kolom
+          </button>
+        </div>
+
+        <dl className="mt-3 grid gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-3 text-xs">
+          <div className="flex items-baseline gap-2">
+            <dt className="text-muted-foreground shrink-0">Nama Mahasiswa:</dt>
+            <dd className="font-medium text-foreground truncate">
+              {data.studentName}
+            </dd>
+          </div>
+          <div className="flex items-baseline gap-2">
+            <dt className="text-muted-foreground shrink-0">Instansi:</dt>
+            <dd className="font-medium text-foreground truncate">
+              {data.internship?.companyName ?? "Belum diisi"}
+            </dd>
+          </div>
+          <div className="flex items-baseline gap-2">
+            <dt className="text-muted-foreground shrink-0">Posisi Magang:</dt>
+            <dd className="font-medium text-foreground truncate">
+              {data.internship?.position ?? "Belum diisi"}
+            </dd>
+          </div>
+          <div className="flex items-baseline gap-2">
+            <dt className="text-muted-foreground shrink-0">Pembimbing:</dt>
+            <dd className="font-medium text-foreground truncate">
+              {data.internship?.supervisorName ?? "—"}
+            </dd>
+          </div>
+          <div className="flex items-baseline gap-2">
+            <dt className="text-muted-foreground shrink-0">Periode Laporan:</dt>
+            <dd className="font-medium text-foreground font-mono tabular-nums">
+              {data.periodStart} s/d {data.periodEnd}
+            </dd>
+          </div>
+          {activeHeaderCustomFields.map((field) => (
+            <div key={field.key} className="flex items-baseline gap-2">
+              <dt className="text-muted-foreground shrink-0">
+                {field.label}:
+              </dt>
+              <dd className="font-medium text-foreground truncate">
+                {field.value || "—"}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
 
       {/* Streamlined Filter & Search Bar */}
       <section

@@ -49,14 +49,16 @@ export default function RegisterPage() {
           const msg = signUpError.message || "";
           if (/rate limit/i.test(msg)) {
             setError(
-              "Batas pengiriman email konfirmasi Supabase tercapai. Matikan 'Confirm email' di Supabase Auth → Sign In / Providers → Email untuk mode dev."
+              "Terlalu banyak permintaan pengiriman email dalam waktu singkat. Tunggu beberapa menit lalu coba kembali, atau masuk langsung menggunakan Google atau GitHub."
             );
           } else if (/already registered|already exists/i.test(msg)) {
             setError("Email ini sudah terdaftar. Silakan masuk di halaman login.");
           } else if (/password/i.test(msg)) {
-            setError(`Kata sandi belum memenuhi syarat Supabase: ${msg}`);
+            setError(
+              "Kata sandi belum memenuhi kriteria keamanan (minimal 8 karakter dengan kombinasi huruf dan angka)."
+            );
           } else {
-            setError(`Pendaftaran gagal: ${msg || "Periksa kembali data Anda."}`);
+            setError("Pendaftaran belum berhasil. Silakan periksa kembali data Anda.");
           }
           return;
         }

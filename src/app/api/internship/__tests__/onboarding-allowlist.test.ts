@@ -2,14 +2,16 @@ import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getDb, internships, linkedAccounts, users } from "@/db";
+import { getDb, internships, linkedAccounts, syncStates, users } from "@/db";
 import { SESSION_COOKIE_NAME } from "@/lib/auth";
+import { encryptToken } from "@/lib/crypto";
 import { upsertGitHubLinkedAccount } from "@/lib/oauth/github";
 import { createSessionToken } from "@/lib/session-token";
 import { GET as githubStartGet } from "@/app/api/oauth/github/start/route";
 import { GET as githubReposGet } from "@/app/api/github/repos/route";
 import { GET as internshipGet, PUT as internshipPut } from "@/app/api/internship/route";
 import { PATCH as allowlistPatch } from "@/app/api/internship/allowlist/route";
+import { PATCH as linkedAccountsPatch } from "@/app/api/linked-accounts/route";
 import { DELETE as unlinkDelete } from "@/app/api/linked-accounts/[provider]/route";
 import {
   filterReposByAllowlist,
@@ -509,5 +511,136 @@ describe("Sprint 1D: Onboarding, Unlink, GitHub Repos & Allowlist (TC-S1-09..TC-
       if (prevGhSecret === undefined) delete process.env.GITHUB_CLIENT_SECRET;
       else process.env.GITHUB_CLIENT_SECRET = prevGhSecret;
     }
+  });
+
+  it("F3-03: updates Google sourceConfig (enabling Drive sync state) and unlinks individual multi-account entries safely", async () => {
+    const db = getDb();
+    const { user: userA, sessionCookie: cookieA } = await createAuthedUser();
+    const { sessionCookie: cookieB } = await createAuthedUser();
+
+    const [g1] = await db
+      .insert(linkedAccounts)
+      .values({
+        userId: userA.id,
+        provider: "google",
+        providerUserId: "google-multi-1",
+        accountLabel: "pribadi@gmail.com",
+        accessToken: encryptToken("ya29.multi1"),
+        status: "connected",
+        sourceConfig: {
+          calendar_enabled: true,
+          selected_calendar_ids: ["primary"],
+          drive_enabled: false,
+          selected_drive_folder_ids: [],
+        },
+      })
+      .returning();
+
+    const [g2] = await db
+      .insert(linkedAccounts)
+      .values({
+        userId: userA.id,
+        provider: "google",
+        providerUserId: "google-multi-2",
+        accountLabel: "kantor@instansi.id",
+        accessToken: encryptToken("ya29.multi2"),
+        status: "connected",
+        sourceConfig: {
+          calendar_enabled: true,
+          selected_calendar_ids: ["primary"],
+          drive_enabled: false,
+          selected_drive_folder_ids: [],
+        },
+      })
+      .returning();
+
+    // Cross-user isolation check on PATCH /api/linked-accounts
+    const crossPatch = await linkedAccountsPatch(
+      new NextRequest("http://localhost:3000/api/linked-accounts", {
+        method: "PATCH",
+        headers: {
+          cookie: cookieB,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          accountId: g1.id,
+          calendarEnabled: false,
+          driveEnabled: true,
+        }),
+      })
+    );
+    expect(crossPatch.status).toBe(404);
+
+    // Owner enables Google Drive on g2
+    const patchRes = await linkedAccountsPatch(
+      new NextRequest("http://localhost:3000/api/linked-accounts", {
+        method: "PATCH",
+        headers: {
+          cookie: cookieA,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          accountId: g2.id,
+          calendarEnabled: true,
+          selectedCalendarIds: ["primary", "team@group.calendar.google.com"],
+          driveEnabled: true,
+          selectedDriveFolderIds: ["folder-magang"],
+        }),
+      })
+    );
+    expect(patchRes.status).toBe(200);
+    const patchBody = (await patchRes.json()) as {
+      account: {
+        sourceConfig: {
+          calendar_enabled: boolean;
+          selected_calendar_ids: string[];
+          drive_enabled: boolean;
+          selected_drive_folder_ids: string[];
+        };
+      };
+    };
+    expect(patchBody.account.sourceConfig).toEqual({
+      calendar_enabled: true,
+      selected_calendar_ids: ["primary", "team@group.calendar.google.com"],
+      drive_enabled: true,
+      selected_drive_folder_ids: ["folder-magang"],
+    });
+
+    // Ensure "drive" sync_states row was provisioned for g2
+    const driveSyncRows = await db
+      .select()
+      .from(syncStates)
+      .where(
+        and(
+          eq(syncStates.userId, userA.id),
+          eq(syncStates.linkedAccountId, g2.id),
+          eq(syncStates.source, "drive")
+        )
+      );
+    expect(driveSyncRows).toHaveLength(1);
+
+    // Unlink only g1 via ?accountId=..., leaving g2 intact
+    const unlinkOne = await unlinkDelete(
+      new NextRequest(
+        `http://localhost:3000/api/linked-accounts/google?accountId=${g1.id}`,
+        {
+          method: "DELETE",
+          headers: { cookie: cookieA },
+        }
+      ),
+      { params: Promise.resolve({ provider: "google" }) }
+    );
+    expect(unlinkOne.status).toBe(200);
+
+    const remainingGoogle = await db
+      .select({ id: linkedAccounts.id })
+      .from(linkedAccounts)
+      .where(
+        and(
+          eq(linkedAccounts.userId, userA.id),
+          eq(linkedAccounts.provider, "google")
+        )
+      );
+    expect(remainingGoogle.map((r) => r.id)).toEqual([g2.id]);
   });
 });

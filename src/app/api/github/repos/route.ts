@@ -21,6 +21,9 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  const requestedAccountId =
+    request.nextUrl.searchParams.get("accountId")?.trim() || null;
+
   const db = getDb();
   const [account] = await db
     .select({
@@ -31,10 +34,16 @@ export async function GET(request: NextRequest) {
     })
     .from(linkedAccounts)
     .where(
-      and(
-        eq(linkedAccounts.userId, user.id),
-        eq(linkedAccounts.provider, "github")
-      )
+      requestedAccountId
+        ? and(
+            eq(linkedAccounts.id, requestedAccountId),
+            eq(linkedAccounts.userId, user.id),
+            eq(linkedAccounts.provider, "github")
+          )
+        : and(
+            eq(linkedAccounts.userId, user.id),
+            eq(linkedAccounts.provider, "github")
+          )
     )
     .limit(1);
 

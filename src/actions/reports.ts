@@ -7,6 +7,7 @@ import {
   resetExportTemplateForUser,
   saveCustomFieldsForUser,
   saveExportTemplateForUser,
+  saveProdiFormatForUser,
 } from "@/lib/reports/service";
 import type { ActionResult } from "@/types/contracts";
 
@@ -66,7 +67,26 @@ export async function saveCustomFieldsAction(input: {
   } catch (err) {
     return handleActionError(
       err,
-      "Gagal menyimpan variabel header custom prodi."
+      "Gagal menyimpan informasi header program studi."
     );
+  }
+}
+
+export async function saveProdiFormatAction(input: {
+  customFields: CustomFieldItem[];
+  template: ExportTemplateConfig;
+}): Promise<
+  ActionResult<{
+    customFields: CustomFieldItem[];
+    exportTemplate: ExportTemplateConfig;
+  }>
+> {
+  try {
+    const user = await requireAuthUser();
+    const saved = await saveProdiFormatForUser(user.id, input);
+    safeRevalidateReportsAndSettings();
+    return { ok: true, data: saved };
+  } catch (err) {
+    return handleActionError(err, "Gagal menyimpan format laporan prodi.");
   }
 }

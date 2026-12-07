@@ -5,6 +5,7 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
 import { GitHubIcon, GoogleIcon } from "@/components/provider-icons";
+import type { GoogleSourceConfig } from "@/db/schema";
 import { useUnlinkAccount } from "@/hooks/use-unlink-account";
 import { cn } from "@/lib/utils";
 
@@ -14,6 +15,14 @@ type LinkedAccountSummary = {
   accountLabel: string;
   status: "connected" | "needs_relink" | "disconnected";
   scopes: string[];
+  sourceConfig?: GoogleSourceConfig | null;
+};
+
+type GoogleConfigDraft = {
+  calendarEnabled: boolean;
+  calendarIdsText: string;
+  driveEnabled: boolean;
+  driveFolderIdsText: string;
 };
 
 type RepoItem = {
@@ -56,6 +65,26 @@ function defaultEndIsoDate(): string {
   return dt.toISOString().slice(0, 10);
 }
 
+function toGoogleConfigDraft(
+  config: GoogleSourceConfig | null | undefined
+): GoogleConfigDraft {
+  const calendarIds = config?.selected_calendar_ids ?? ["primary"];
+  const folderIds = config?.selected_drive_folder_ids ?? [];
+  return {
+    calendarEnabled: config?.calendar_enabled ?? true,
+    calendarIdsText: calendarIds.join(", "),
+    driveEnabled: config?.drive_enabled ?? false,
+    driveFolderIdsText: folderIds.join(", "),
+  };
+}
+
+function parseCsvIds(raw: string): string[] {
+  return raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 function SettingsContent() {
   const searchParams = useSearchParams();
   const githubNotice = searchParams.get("github");
@@ -70,7 +99,15 @@ function SettingsContent() {
   });
 
   const [accounts, setAccounts] = useState<LinkedAccountSummary[]>([]);
-  const [githubAccountId, setGithubAccountId] = useState<string | null>(null);
+  const [selectedGithubAccountId, setSelectedGithubAccountId] = useState<
+    string | null
+  >(null);
+  const [googleConfigDrafts, setGoogleConfigDrafts] = useState<
+    Record<string, GoogleConfigDraft>
+  >({});
+  const [savingGoogleAccountId, setSavingGoogleAccountId] = useState<
+    string | null
+  >(null);
 
   const [companyName, setCompanyName] = useState("");
   const [position, setPosition] = useState("");
@@ -85,21 +122,21 @@ function SettingsContent() {
   const [hasPrivateScope, setHasPrivateScope] = useState(false);
   const [selectedRepos, setSelectedRepos] = useState<Set<string>>(new Set());
   const [repoSearch, setRepoSearch] = useState("");
-  const [loadingRepos, setLoadingRepos] = useState(true);
+  const [loadingRepos, setLoadingRepos] = useState(false);
   const [reposError, setReposError] = useState<string | null>(null);
   const [savingAllowlist, setSavingAllowlist] = useState(false);
 
-  const { pendingUnlink, scheduleUnlink } = useUnlinkAccount();
+  const { pendingUnlink, pendingUnlinkById, scheduleUnlink } =
+    useUnlinkAccount();
 
   useEffect(() => {
     let cancelled = false;
 
-    async function loadAll() {
+    async function loadInitial() {
       try {
-        const [accRes, internRes, reposRes] = await Promise.all([
+        const [accRes, internRes] = await Promise.all([
           fetch("/api/linked-accounts", { cache: "no-store" }),
           fetch("/api/internship", { cache: "no-store" }),
-          fetch("/api/github/repos", { cache: "no-store" }),
         ]);
 
         if (cancelled) return;
@@ -108,7 +145,17 @@ function SettingsContent() {
           const accData = (await accRes.json()) as {
             accounts: LinkedAccountSummary[];
           };
-          if (!cancelled) setAccounts(accData.accounts ?? []);
+          if (!cancelled) {
+            const loaded = accData.accounts ?? [];
+            setAccounts(loaded);
+            const draftMap: Record<string, GoogleConfigDraft> = {};
+            for (const acc of loaded) {
+              if (acc.provider === "google") {
+                draftMap[acc.id] = toGoogleConfigDraft(acc.sourceConfig);
+              }
+            }
+            setGoogleConfigDrafts(draftMap);
+          }
         }
 
         if (internRes.ok) {
@@ -130,33 +177,101 @@ function SettingsContent() {
             }
           }
         }
-
-        if (reposRes.status === 404) {
-          if (!cancelled) {
-            setRepos([]);
-            setHasPrivateScope(false);
-          }
-        } else {
-          const repoData = (await reposRes.json().catch(() => ({}))) as {
-            accountId?: string;
-            repos?: RepoItem[];
-            hasPrivateScope?: boolean;
-            allowedRepos?: string[];
-            error?: string;
-          };
-          if (!cancelled) {
-            if (!reposRes.ok) {
-              setReposError(
-                repoData.error ?? "Gagal memuat daftar repository GitHub."
-              );
-            } else {
-              setGithubAccountId(repoData.accountId ?? null);
-              setRepos(repoData.repos ?? []);
-              setHasPrivateScope(Boolean(repoData.hasPrivateScope));
-              setSelectedRepos(new Set(repoData.allowedRepos ?? []));
-            }
-          }
+      } catch {
+        if (!cancelled) {
+          setReposError("Tidak dapat terhubung ke server.");
         }
+      }
+    }
+
+    void loadInitial();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const githubAccounts = useMemo(
+    () =>
+      accounts.filter(
+        (a) =>
+          a.provider === "github" &&
+          !pendingUnlink.github &&
+          !pendingUnlinkById[a.id]
+      ),
+    [accounts, pendingUnlink.github, pendingUnlinkById]
+  );
+
+  const googleAccounts = useMemo(
+    () =>
+      accounts.filter(
+        (a) =>
+          a.provider === "google" &&
+          !pendingUnlink.google &&
+          !pendingUnlinkById[a.id]
+      ),
+    [accounts, pendingUnlink.google, pendingUnlinkById]
+  );
+
+  const connectedGithubAccounts = useMemo(
+    () => githubAccounts.filter((a) => a.status === "connected"),
+    [githubAccounts]
+  );
+
+  const activeGithubAccount = useMemo(
+    () =>
+      connectedGithubAccounts.find((a) => a.id === selectedGithubAccountId) ??
+      connectedGithubAccounts[0] ??
+      null,
+    [connectedGithubAccounts, selectedGithubAccountId]
+  );
+
+  const activeGithubAccountId = activeGithubAccount?.id ?? null;
+
+  useEffect(() => {
+    if (!activeGithubAccountId) return;
+
+    let cancelled = false;
+
+    async function loadReposForAccount(accountId: string) {
+      await Promise.resolve();
+      if (cancelled) return;
+      setLoadingRepos(true);
+      setReposError(null);
+
+      try {
+        const res = await fetch(
+          `/api/github/repos?accountId=${encodeURIComponent(accountId)}`,
+          { cache: "no-store" }
+        );
+        if (cancelled) return;
+
+        if (res.status === 404) {
+          setRepos([]);
+          setHasPrivateScope(false);
+          setSelectedRepos(new Set());
+          return;
+        }
+
+        const repoData = (await res.json().catch(() => ({}))) as {
+          accountId?: string;
+          repos?: RepoItem[];
+          hasPrivateScope?: boolean;
+          allowedRepos?: string[];
+          error?: string;
+        };
+        if (cancelled) return;
+
+        if (!res.ok) {
+          setReposError(
+            repoData.error ?? "Gagal memuat daftar repository GitHub."
+          );
+          setRepos([]);
+          return;
+        }
+
+        setRepos(repoData.repos ?? []);
+        setHasPrivateScope(Boolean(repoData.hasPrivateScope));
+        setSelectedRepos(new Set(repoData.allowedRepos ?? []));
       } catch {
         if (!cancelled) {
           setReposError("Tidak dapat terhubung ke server.");
@@ -168,11 +283,11 @@ function SettingsContent() {
       }
     }
 
-    void loadAll();
+    void loadReposForAccount(activeGithubAccountId);
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [activeGithubAccountId]);
 
   const filteredRepos = useMemo(() => {
     const q = repoSearch.trim().toLowerCase();
@@ -194,6 +309,7 @@ function SettingsContent() {
   }
 
   async function handleSaveAllowlist() {
+    if (!activeGithubAccountId) return;
     setSavingAllowlist(true);
     try {
       const selectedList = Array.from(selectedRepos);
@@ -210,7 +326,7 @@ function SettingsContent() {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          ...(githubAccountId ? { accountId: githubAccountId } : {}),
+          accountId: activeGithubAccountId,
           allowedRepos: selectedList,
           repos: repoDetails,
           privateReposOptIn: hasPrivateScope,
@@ -221,17 +337,77 @@ function SettingsContent() {
         error?: string;
       };
       if (!res.ok) {
-        toast.error(data.error ?? "Gagal menyimpan allowlist repository.");
+        toast.error(data.error ?? "Gagal menyimpan pilihan repository.");
         return;
       }
       setSelectedRepos(new Set(data.allowedRepos ?? []));
-      toast(
-        `Allowlist tersimpan (${data.allowedRepos?.length ?? 0} repository aktif).`
+      toast.success(
+        `Pilihan repository tersimpan (${data.allowedRepos?.length ?? 0} aktif).`
       );
     } catch {
       toast.error("Tidak dapat terhubung ke server.");
     } finally {
       setSavingAllowlist(false);
+    }
+  }
+
+  function updateGoogleDraft(
+    accountId: string,
+    patch: Partial<GoogleConfigDraft>,
+    fallbackConfig?: GoogleSourceConfig | null
+  ) {
+    setGoogleConfigDrafts((prev) => {
+      const current = prev[accountId] ?? toGoogleConfigDraft(fallbackConfig);
+      return {
+        ...prev,
+        [accountId]: { ...current, ...patch },
+      };
+    });
+  }
+
+  async function handleSaveGoogleConfig(acc: LinkedAccountSummary) {
+    const draft =
+      googleConfigDrafts[acc.id] ?? toGoogleConfigDraft(acc.sourceConfig);
+    const parsedCalendars = parseCsvIds(draft.calendarIdsText);
+    const parsedFolders = parseCsvIds(draft.driveFolderIdsText);
+
+    setSavingGoogleAccountId(acc.id);
+    try {
+      const res = await fetch("/api/linked-accounts", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          accountId: acc.id,
+          calendarEnabled: draft.calendarEnabled,
+          selectedCalendarIds:
+            parsedCalendars.length > 0 ? parsedCalendars : ["primary"],
+          driveEnabled: draft.driveEnabled,
+          selectedDriveFolderIds: parsedFolders,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        account?: LinkedAccountSummary;
+        error?: string;
+      };
+      if (!res.ok || !data.account) {
+        toast.error(data.error ?? "Gagal menyimpan pengaturan sumber Google.");
+        return;
+      }
+
+      setAccounts((prev) =>
+        prev.map((item) => (item.id === acc.id ? data.account! : item))
+      );
+      setGoogleConfigDrafts((prev) => ({
+        ...prev,
+        [acc.id]: toGoogleConfigDraft(data.account!.sourceConfig),
+      }));
+      toast.success(
+        `Pengaturan Calendar & Drive untuk ${acc.accountLabel} tersimpan.`
+      );
+    } catch {
+      toast.error("Tidak dapat terhubung ke server.");
+    } finally {
+      setSavingGoogleAccountId(null);
     }
   }
 
@@ -257,7 +433,7 @@ function SettingsContent() {
         toast.error(data.error ?? "Gagal menyimpan profil magang.");
         return;
       }
-      toast("Profil magang dan zona waktu diperbarui.");
+      toast.success("Profil magang dan zona waktu diperbarui.");
     } catch {
       toast.error("Tidak dapat terhubung ke server.");
     } finally {
@@ -265,19 +441,9 @@ function SettingsContent() {
     }
   }
 
-  const githubAccount = accounts.find((a) => a.provider === "github");
-  const githubConnected =
-    githubAccount?.status === "connected" && !pendingUnlink.github;
-  const githubNeedsRelink =
-    githubAccount?.status === "needs_relink" && !pendingUnlink.github;
-
-  const googleAccount = accounts.find((a) => a.provider === "google");
-  const googleConnected =
-    googleAccount?.status === "connected" && !pendingUnlink.google;
-  const googleNeedsRelink =
-    googleAccount?.status === "needs_relink" && !pendingUnlink.google;
-
-  const anyNeedsRelink = githubNeedsRelink || googleNeedsRelink;
+  const anyNeedsRelink = accounts.some(
+    (a) => a.status === "needs_relink" && !pendingUnlinkById[a.id]
+  );
 
   return (
     <section className="mt-6 grid gap-6">
@@ -334,7 +500,6 @@ function SettingsContent() {
           aria-labelledby="tab-profile"
           className="grid gap-6"
         >
-          {/* Profil Magang & Zona Waktu */}
           <form
             onSubmit={handleSaveProfile}
             className="rounded-[var(--radius-card)] border border-border bg-card p-6 grid gap-4"
@@ -486,8 +651,8 @@ function SettingsContent() {
               role="status"
               className="rounded-[var(--radius-card)] border border-border bg-card px-5 py-4 text-sm text-foreground"
             >
-              Tautan GitHub diperbarui. Daftar repository di bawah telah
-              disinkronkan dengan izin terbaru Anda.
+              Akun GitHub berhasil diperbarui. Pilih repository magang yang
+              ingin dicatat di bawah.
             </div>
           )}
 
@@ -496,104 +661,135 @@ function SettingsContent() {
               role="status"
               className="rounded-[var(--radius-card)] border border-border bg-card px-5 py-4 text-sm text-foreground"
             >
-              Tautan Google Calendar berhasil diperbarui.
+              Akun Google berhasil ditautkan. Anda dapat mengatur Google
+              Calendar dan Google Drive per akun di bawah.
             </div>
           )}
 
-          {/* Unified GitHub Card (Status + Allowlist Repository) */}
+          {/* Multi-Account GitHub & Repository Allowlist Card */}
           <div className="rounded-[var(--radius-card)] border border-border bg-card p-6 grid gap-5">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
               <div className="flex items-start gap-3">
                 <GitHubIcon className="h-5 w-5 shrink-0 mt-0.5 text-foreground" />
                 <div>
                   <h2 className="text-lg font-semibold text-foreground">
-                    GitHub &amp; Allowlist Repository
+                    GitHub &amp; Daftar Repository Magang
                   </h2>
                   <p className="text-sm text-muted-foreground mt-1 max-w-2xl leading-relaxed">
-                    Hanya repository yang dicentang di sini yang akan dibaca
-                    metadatanya oleh connector GitHub. Repository lain tidak
-                    pernah disentuh.
+                    Anda dapat menautkan lebih dari satu akun GitHub (misalnya
+                    pribadi dan kantor/kampus). Hanya repository yang dicentang
+                    yang akan dicatat judul commit dan PR-nya, tanpa membaca isi
+                    kode.
                   </p>
-                  <div className="mt-2.5 text-xs">
-                    {pendingUnlink.github ? (
-                      <span className="text-muted-foreground">
-                        Memutuskan tautan dalam 5 detik...
-                      </span>
-                    ) : githubConnected ? (
-                      <span className="inline-flex items-center rounded-[var(--radius-pill)] border border-border bg-background px-2.5 py-0.5 font-medium text-foreground">
-                        Terhubung: {githubAccount.accountLabel}
-                      </span>
-                    ) : githubNeedsRelink ? (
-                      <span className="inline-flex items-center rounded-[var(--radius-pill)] bg-error-container px-2.5 py-0.5 font-medium text-on-error-container">
-                        Perlu taut ulang sebelum memuat repository
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground">
-                        Belum ditautkan
-                      </span>
-                    )}
-                  </div>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <a
-                  href={
-                    githubNeedsRelink
-                      ? "/api/oauth/github/connect?mode=relink&next=/settings/internship?tab=integrations"
-                      : "/api/oauth/github/connect?mode=add&next=/settings/internship?tab=integrations"
-                  }
-                  className={cn(
-                    "inline-flex items-center justify-center gap-2 rounded-[var(--radius-button)] px-4 min-h-[44px] text-xs font-medium transition-colors",
-                    githubConnected
-                      ? "border border-border bg-background text-foreground hover:bg-muted"
-                      : "bg-primary text-primary-foreground hover:opacity-90"
-                  )}
-                >
-                  <GitHubIcon className="h-4 w-4 shrink-0" />
-                  <span>
-                    {githubConnected
-                      ? "Taut Ulang"
-                      : githubNeedsRelink
-                        ? "Taut Ulang GitHub"
-                        : "Tautkan GitHub"}
-                  </span>
-                </a>
-                {(githubConnected || githubNeedsRelink) && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      scheduleUnlink("github", {
-                        onCommitted: () => {
-                          setAccounts((prev) =>
-                            prev.filter((a) => a.provider !== "github")
-                          );
-                          setRepos([]);
-                          setHasPrivateScope(false);
-                        },
-                      })
-                    }
-                    className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-4 min-h-[44px] text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
-                  >
-                    Putuskan tautan
-                  </button>
-                )}
-              </div>
+              <a
+                href="/api/oauth/github/connect?mode=add&next=/settings/internship?tab=integrations"
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-[var(--radius-button)] bg-primary px-4 min-h-[44px] text-xs font-medium text-primary-foreground hover:opacity-90 transition-opacity"
+              >
+                <GitHubIcon className="h-4 w-4 shrink-0" />
+                <span>
+                  {githubAccounts.length > 0
+                    ? "+ Tambah Akun GitHub"
+                    : "Tautkan GitHub"}
+                </span>
+              </a>
             </div>
 
-            {githubConnected && (
+            {githubAccounts.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                Belum ada akun GitHub yang ditautkan.
+              </p>
+            ) : (
+              <ul className="divide-y divide-border rounded-[var(--radius-button)] border border-border bg-background">
+                {githubAccounts.map((acc) => {
+                  const isRelink = acc.status === "needs_relink";
+                  const isActive = activeGithubAccountId === acc.id;
+                  return (
+                    <li
+                      key={acc.id}
+                      className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-medium text-foreground">
+                          {acc.accountLabel}
+                        </span>
+                        {isRelink ? (
+                          <span className="inline-flex items-center rounded-[var(--radius-pill)] bg-error-container px-2.5 py-0.5 text-[11px] font-medium text-on-error-container">
+                            Perlu taut ulang
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center rounded-[var(--radius-pill)] border border-border bg-card px-2.5 py-0.5 text-[11px] font-medium text-foreground">
+                            Terhubung
+                          </span>
+                        )}
+                        {connectedGithubAccounts.length > 1 &&
+                          acc.status === "connected" && (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedGithubAccountId(acc.id)}
+                              className={cn(
+                                "inline-flex min-h-[28px] items-center rounded-[var(--radius-pill)] border px-2.5 text-[11px] font-medium transition-colors cursor-pointer",
+                                isActive
+                                  ? "border-primary bg-primary text-primary-foreground"
+                                  : "border-border bg-card text-muted-foreground hover:text-foreground"
+                              )}
+                            >
+                              {isActive ? "Sedang diatur" : "Atur repository"}
+                            </button>
+                          )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <a
+                          href={`/api/oauth/github/connect?mode=${isRelink ? "relink" : "add"}&next=/settings/internship?tab=integrations`}
+                          className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-card px-3 min-h-[36px] text-xs font-medium text-foreground hover:bg-muted transition-colors"
+                        >
+                          {isRelink ? "Taut Ulang Sekarang" : "Perbarui Izin"}
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            scheduleUnlink("github", {
+                              accountId: acc.id,
+                              accountLabel: acc.accountLabel,
+                              onCommitted: () => {
+                                setAccounts((prev) =>
+                                  prev.filter((item) => item.id !== acc.id)
+                                );
+                                if (activeGithubAccountId === acc.id) {
+                                  setRepos([]);
+                                  setHasPrivateScope(false);
+                                  setSelectedRepos(new Set());
+                                }
+                              },
+                            })
+                          }
+                          className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-card px-3 min-h-[36px] text-xs font-medium text-muted-foreground hover:bg-muted hover:text-destructive transition-colors cursor-pointer"
+                        >
+                          Putuskan
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+
+            {activeGithubAccount && (
               <>
                 <div className="rounded-[var(--radius-button)] border border-border bg-background p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="max-w-xl">
                     <p className="text-xs font-semibold text-foreground">
                       {hasPrivateScope
-                        ? "Akses metadata repository privat aktif"
-                        : "Opt-in repository privat (opsional)"}
+                        ? `Repository privat aktif (${activeGithubAccount.accountLabel})`
+                        : `Sertakan repository privat untuk ${activeGithubAccount.accountLabel} (opsional)`}
                     </p>
                     <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
                       {hasPrivateScope
-                        ? "Repository privat kini tampil dengan badge Private. Prolog tetap hanya membaca metadata commit, PR, dan issue tanpa diff atau isi kode."
-                        : "Secara bawaan repository privat disembunyikan. Aktifkan izin repo jika ingin memilih repo privat; akses tetap metadata-only tanpa diff atau isi kode."}
+                        ? "Repository privat tampil dengan label Private. Prolog tetap hanya mencatat judul commit, PR, dan issue tanpa membaca isi kode."
+                        : "Secara bawaan hanya repository publik yang tampil. Aktifkan akses tambahan bila repository magang Anda bersifat privat."}
                     </p>
                   </div>
                   {!hasPrivateScope && (
@@ -634,7 +830,9 @@ function SettingsContent() {
                       onClick={handleSaveAllowlist}
                       className="inline-flex shrink-0 items-center justify-center rounded-[var(--radius-button)] bg-primary px-5 min-h-[44px] text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity disabled:opacity-50 cursor-pointer"
                     >
-                      {savingAllowlist ? "Menyimpan..." : "Simpan Allowlist"}
+                      {savingAllowlist
+                        ? "Menyimpan..."
+                        : "Simpan Pilihan Repository"}
                     </button>
                   </div>
                 </div>
@@ -687,75 +885,222 @@ function SettingsContent() {
             )}
           </div>
 
-          {/* Google Calendar Card */}
-          <div className="rounded-[var(--radius-card)] border border-border bg-card p-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-3">
-              <GoogleIcon className="h-5 w-5 shrink-0 mt-0.5" />
-              <div>
-                <h2 className="text-lg font-semibold text-foreground">
-                  Google Calendar
-                </h2>
-                <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
-                  Hanya membaca jadwal Calendar (tanpa isi dokumen dan nol
-                  akses Gmail).
-                </p>
-                <div className="mt-2.5 text-xs">
-                  {pendingUnlink.google ? (
-                    <span className="text-muted-foreground">
-                      Memutuskan tautan dalam 5 detik...
-                    </span>
-                  ) : googleConnected ? (
-                    <span className="inline-flex items-center rounded-[var(--radius-pill)] border border-border bg-background px-2.5 py-0.5 font-medium text-foreground">
-                      Terhubung: {googleAccount.accountLabel}
-                    </span>
-                  ) : googleNeedsRelink ? (
-                    <span className="inline-flex items-center rounded-[var(--radius-pill)] bg-error-container px-2.5 py-0.5 font-medium text-on-error-container">
-                      Perlu taut ulang
-                    </span>
-                  ) : (
-                    <span className="text-muted-foreground">Belum ditautkan</span>
-                  )}
+          {/* Multi-Account Google Calendar & Google Drive Card */}
+          <div className="rounded-[var(--radius-card)] border border-border bg-card p-6 grid gap-5">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+              <div className="flex items-start gap-3">
+                <GoogleIcon className="h-5 w-5 shrink-0 mt-0.5" />
+                <div>
+                  <h2 className="text-lg font-semibold text-foreground">
+                    Google Calendar &amp; Google Drive
+                  </h2>
+                  <p className="text-sm text-muted-foreground mt-1 max-w-2xl leading-relaxed">
+                    Anda dapat menautkan akun Google pribadi maupun akun kantor
+                    atau kampus, lalu memilih sumber Calendar dan Drive yang
+                    aktif per akun (tanpa mengunduh isi dokumen dan nol akses
+                    Gmail).
+                  </p>
                 </div>
               </div>
-            </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <a
                 href="/api/oauth/google/connect?mode=add&next=/settings/internship?tab=integrations"
-                className={cn(
-                  "inline-flex items-center justify-center gap-2 rounded-[var(--radius-button)] px-4 min-h-[44px] text-xs font-medium transition-colors",
-                  googleConnected
-                    ? "border border-border bg-background text-foreground hover:bg-muted"
-                    : "bg-primary text-primary-foreground hover:opacity-90"
-                )}
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-[var(--radius-button)] bg-primary px-4 min-h-[44px] text-xs font-medium text-primary-foreground hover:opacity-90 transition-opacity"
               >
                 <GoogleIcon className="h-4 w-4 shrink-0" />
                 <span>
-                  {googleConnected
-                    ? "Taut Ulang"
-                    : googleNeedsRelink
-                      ? "Taut Ulang Google"
-                      : "Tautkan Google"}
+                  {googleAccounts.length > 0
+                    ? "+ Tambah Akun Google"
+                    : "Tautkan Google"}
                 </span>
               </a>
-              {(googleConnected || googleNeedsRelink) && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    scheduleUnlink("google", {
-                      onCommitted: () => {
-                        setAccounts((prev) =>
-                          prev.filter((a) => a.provider !== "google")
-                        );
-                      },
-                    })
-                  }
-                  className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-4 min-h-[44px] text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
-                >
-                  Putuskan tautan
-                </button>
-              )}
             </div>
+
+            {googleAccounts.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                Belum ada akun Google yang ditautkan.
+              </p>
+            ) : (
+              <div className="space-y-4">
+                {googleAccounts.map((acc) => {
+                  const isRelink = acc.status === "needs_relink";
+                  const draft =
+                    googleConfigDrafts[acc.id] ??
+                    toGoogleConfigDraft(acc.sourceConfig);
+                  const isSavingThis = savingGoogleAccountId === acc.id;
+
+                  return (
+                    <div
+                      key={acc.id}
+                      className="rounded-[var(--radius-button)] border border-border bg-background p-4 space-y-4"
+                    >
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-medium text-foreground">
+                            {acc.accountLabel}
+                          </span>
+                          {isRelink ? (
+                            <span className="inline-flex items-center rounded-[var(--radius-pill)] bg-error-container px-2.5 py-0.5 text-[11px] font-medium text-on-error-container">
+                              Perlu taut ulang
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center rounded-[var(--radius-pill)] border border-border bg-card px-2.5 py-0.5 text-[11px] font-medium text-foreground">
+                              Terhubung
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <a
+                            href="/api/oauth/google/connect?mode=add&next=/settings/internship?tab=integrations"
+                            className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-card px-3 min-h-[36px] text-xs font-medium text-foreground hover:bg-muted transition-colors"
+                          >
+                            {isRelink ? "Taut Ulang Sekarang" : "Perbarui Izin"}
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              scheduleUnlink("google", {
+                                accountId: acc.id,
+                                accountLabel: acc.accountLabel,
+                                onCommitted: () => {
+                                  setAccounts((prev) =>
+                                    prev.filter((item) => item.id !== acc.id)
+                                  );
+                                },
+                              })
+                            }
+                            className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-card px-3 min-h-[36px] text-xs font-medium text-muted-foreground hover:bg-muted hover:text-destructive transition-colors cursor-pointer"
+                          >
+                            Putuskan
+                          </button>
+                        </div>
+                      </div>
+
+                      {acc.status === "connected" && (
+                        <div className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2">
+                          <div className="space-y-2 rounded-[var(--radius-button)] border border-border bg-card p-3">
+                            <label className="flex items-start gap-2.5 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={draft.calendarEnabled}
+                                onChange={(e) =>
+                                  updateGoogleDraft(
+                                    acc.id,
+                                    { calendarEnabled: e.target.checked },
+                                    acc.sourceConfig
+                                  )
+                                }
+                                className="mt-0.5 h-4 w-4 accent-primary"
+                              />
+                              <div>
+                                <span className="block text-xs font-semibold text-foreground">
+                                  Google Calendar (Jadwal Rapat)
+                                </span>
+                                <span className="block text-[11px] text-muted-foreground mt-0.5">
+                                  Mencatat jadwal pertemuan dan rapat kerja
+                                  harian.
+                                </span>
+                              </div>
+                            </label>
+
+                            {draft.calendarEnabled && (
+                              <div className="grid gap-1 pt-1">
+                                <label
+                                  htmlFor={`gcal-ids-${acc.id}`}
+                                  className="text-[11px] font-medium text-muted-foreground"
+                                >
+                                  ID Kalender (pisahkan koma, bawaan: primary)
+                                </label>
+                                <input
+                                  id={`gcal-ids-${acc.id}`}
+                                  type="text"
+                                  value={draft.calendarIdsText}
+                                  onChange={(e) =>
+                                    updateGoogleDraft(
+                                      acc.id,
+                                      { calendarIdsText: e.target.value },
+                                      acc.sourceConfig
+                                    )
+                                  }
+                                  placeholder="primary"
+                                  className="min-h-[36px] rounded-[var(--radius-button)] border border-input bg-background px-2.5 text-xs text-foreground"
+                                />
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="space-y-2 rounded-[var(--radius-button)] border border-border bg-card p-3">
+                            <label className="flex items-start gap-2.5 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={draft.driveEnabled}
+                                onChange={(e) =>
+                                  updateGoogleDraft(
+                                    acc.id,
+                                    { driveEnabled: e.target.checked },
+                                    acc.sourceConfig
+                                  )
+                                }
+                                className="mt-0.5 h-4 w-4 accent-primary"
+                              />
+                              <div>
+                                <span className="block text-xs font-semibold text-foreground">
+                                  Google Drive (Dokumen Kerja)
+                                </span>
+                                <span className="block text-[11px] text-muted-foreground mt-0.5">
+                                  Hanya mencatat nama file &amp; waktu perubahan
+                                  (tanpa mengunduh isi dokumen).
+                                </span>
+                              </div>
+                            </label>
+
+                            {draft.driveEnabled && (
+                              <div className="grid gap-1 pt-1">
+                                <label
+                                  htmlFor={`gdrive-ids-${acc.id}`}
+                                  className="text-[11px] font-medium text-muted-foreground"
+                                >
+                                  Filter ID Folder Drive (opsional, kosongkan
+                                  untuk semua)
+                                </label>
+                                <input
+                                  id={`gdrive-ids-${acc.id}`}
+                                  type="text"
+                                  value={draft.driveFolderIdsText}
+                                  onChange={(e) =>
+                                    updateGoogleDraft(
+                                      acc.id,
+                                      { driveFolderIdsText: e.target.value },
+                                      acc.sourceConfig
+                                    )
+                                  }
+                                  placeholder="Kosongkan untuk semua file kerja"
+                                  className="min-h-[36px] rounded-[var(--radius-button)] border border-input bg-background px-2.5 text-xs text-foreground"
+                                />
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="sm:col-span-2 flex justify-end">
+                            <button
+                              type="button"
+                              disabled={isSavingThis}
+                              onClick={() => handleSaveGoogleConfig(acc)}
+                              className="inline-flex min-h-[38px] items-center justify-center rounded-[var(--radius-button)] bg-primary px-4 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer"
+                            >
+                              {isSavingThis
+                                ? "Menyimpan..."
+                                : "Simpan Pengaturan Google"}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -773,7 +1118,7 @@ export default function SettingsInternshipPage() {
         </h1>
         <p className="text-sm text-muted-foreground mt-1.5">
           Kelola profil magang, zona waktu, serta tautan akun GitHub dan Google
-          Calendar.
+          (Calendar &amp; Drive).
         </p>
       </header>
 

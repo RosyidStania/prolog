@@ -23,7 +23,7 @@ Dokumen ini menjadi daftar pelacakan terpusat untuk membenahi kebingungan alur p
 | :--- | :--- | :---: | :---: | :--- | :--- |
 | **Fase 1** | Alur Masuk, Onboarding & Panduan Kontekstual | 5 | P0 (Kritis) | Hari 1–2 | Selesai (5/5) |
 | **Fase 2** | Penyederhanaan Alur Logbook & Kelengkapan Edit | 4 | P1 (Tinggi) | Hari 2–3 | Selesai (4/4) |
-| **Fase 3** | Bahasa Manusiawi, Format Prodi & Integrasi Lengkap | 3 | P1 (Menengah-Tinggi) | Hari 3–4 | Belum dimulai (0/3) |
+| **Fase 3** | Bahasa Manusiawi, Format Prodi & Integrasi Lengkap | 3 | P1 (Menengah-Tinggi) | Hari 3–4 | Selesai (3/3) |
 | **Fase 4** | Paket Kesiapan Penjurian Lomba (UN SDG 3) | 3 | P1 (Lomba) | Hari 4–5 | Belum dimulai (0/3) |
 
 ---
@@ -150,7 +150,7 @@ Fokus fase ini adalah memangkas klik ganda yang tidak perlu serta memastikan sel
 
 Fokus fase ini adalah menghapus istilah teknis programmer dari antarmuka, menyederhanakan kustomisasi format Excel Prodi, dan menuntaskan fitur integrasi yang masih tertinggal di UI.
 
-### - [ ] `F3-01` — Ganti Seluruh Istilah Teknis/Developer Menjadi Bahasa Mahasiswa
+### - [x] `F3-01` — Ganti Seluruh Istilah Teknis/Developer Menjadi Bahasa Mahasiswa
 - **Masalah Saat Ini:** Beberapa halaman masih menampilkan jargon teknis, antara lain:
   - *"Cari kata kunci terdekripsi..."* dan kode template `{{tanggal}}` / `{{durasi_menit}}` serta input `Key (a-z, 0-9, _)` di `src/components/reports/reports-client.tsx`.
   - *"sinkronisasi metadata"* dan `read:user public_repo` di `src/app/onboarding/page.tsx`.
@@ -166,7 +166,7 @@ Fokus fase ini adalah menghapus istilah teknis programmer dari antarmuka, menyed
   - `src/components/reports/reports-client.tsx`
 - **Kriteria Selesai:** Tidak ada jargon database, kriptografi, nama scope OAuth mentah, atau instruksi konfigurasi developer yang terlihat oleh mahasiswa di UI utama.
 
-### - [ ] `F3-02` — Satukan Tombol Simpan & Tambah Preview Kop Laporan di `Sesuaikan Format Prodi`
+### - [x] `F3-02` — Satukan Tombol Simpan & Tambah Preview Kop Laporan di `Sesuaikan Format Prodi`
 - **Masalah Saat Ini:** Panel `Sesuaikan Format Prodi` memiliki dua tombol simpan berbeda (`Simpan Variabel Prodi` di dalam editor variabel dan `Simpan Format Prodi` di header panel), memaksa mahasiswa mengisi `Key (a-z, 0-9, _)`, serta tidak menampilkan pratinjau kop laporan Excel yang akan tercetak.
 - **Solusi Perbaikan:**
   - Hilangkan kewajiban mengisi `Key` secara manual pada UI; bentuk `key` otomatis dari `Label Header` (slug aman `[a-z0-9_]+`) di balik layar.
@@ -178,7 +178,7 @@ Fokus fase ini adalah menghapus istilah teknis programmer dari antarmuka, menyed
   - `src/lib/reports/template.ts`
 - **Kriteria Selesai:** Pengguna cukup mengisi label + nilai variabel prodi, melihat pratinjau kop laporan secara langsung, dan menyimpan seluruh format dengan satu tombol.
 
-### - [ ] `F3-03` — Tuntaskan Integrasi Google Drive, Source Routing & Dukungan Multi-Akun di UI
+### - [x] `F3-03` — Tuntaskan Integrasi Google Drive, Source Routing & Dukungan Multi-Akun di UI
 - **Masalah Saat Ini:**
   - `DraftsTodayClient` meng-hardcode `sources: ["github", "calendar"]` sehingga connector Google Drive (`src/lib/connectors/drive.ts`) tidak pernah dipicu lewat sync manual.
   - `src/app/settings/internship/page.tsx` belum memiliki pengaturan `source_config` untuk memilih kalender Google atau mengaktifkan/menonaktifkan Google Drive.
@@ -241,13 +241,13 @@ Fokus fase ini adalah memastikan dewan juri langsung memahami nilai produk dan d
 | `F1-03` | 1 | Perjelas pemisahan login vs integrasi & aksi sync | `[x]` | 2026-12-07 | `d53448c` | Fase 1 selesai |
 | `F1-04` | 1 | Empty state `/drafts/today` kontekstual | `[x]` | 2026-12-07 | `d53448c` | Fase 1 selesai |
 | `F1-05` | 1 | Identitas mahasiswa & status integrasi di `AppShell` | `[x]` | 2026-12-07 | `d53448c` | Fase 1 selesai |
-| `F2-01` | 2 | Input manual langsung diterima + kategori & jam kerja | `[x]` | 2026-12-07 | — | Fase 2 selesai |
-| `F2-02` | 2 | Izinkan edit judul & ringkasan di `DraftCard` | `[x]` | 2026-12-07 | — | Fase 2 selesai |
-| `F2-03` | 2 | Edit, batal terima & hapus entri di `/reports` | `[x]` | 2026-12-07 | — | Fase 2 selesai |
-| `F2-04` | 2 | Tab status harian & CTA ke `/reports` di `/drafts/today` | `[x]` | 2026-12-07 | — | Fase 2 selesai |
-| `F3-01` | 3 | Ganti istilah teknis ke bahasa mahasiswa | `[ ]` | — | — | — |
-| `F3-02` | 3 | Satu tombol simpan & preview kop di Format Prodi | `[ ]` | — | — | — |
-| `F3-03` | 3 | Sinkronisasi Drive, `source_config` & multi-akun UI | `[ ]` | — | — | — |
+| `F2-01` | 2 | Input manual langsung diterima + kategori & jam kerja | `[x]` | 2026-12-07 | `41b934f` | Fase 2 selesai |
+| `F2-02` | 2 | Izinkan edit judul & ringkasan di `DraftCard` | `[x]` | 2026-12-07 | `41b934f` | Fase 2 selesai |
+| `F2-03` | 2 | Edit, batal terima & hapus entri di `/reports` | `[x]` | 2026-12-07 | `41b934f` | Fase 2 selesai |
+| `F2-04` | 2 | Tab status harian & CTA ke `/reports` di `/drafts/today` | `[x]` | 2026-12-07 | `41b934f` | Fase 2 selesai |
+| `F3-01` | 3 | Ganti istilah teknis ke bahasa mahasiswa | `[x]` | 2026-12-07 | — | Fase 3 selesai |
+| `F3-02` | 3 | Satu tombol simpan & preview kop di Format Prodi | `[x]` | 2026-12-07 | — | Fase 3 selesai |
+| `F3-03` | 3 | Sinkronisasi Drive, `source_config` & multi-akun UI | `[x]` | 2026-12-07 | — | Fase 3 selesai |
 | `F4-01` | 4 | Landing page publik di `/` | `[ ]` | — | — | — |
 | `F4-02` | 4 | Tombol 1-klik Coba Akun Demo | `[ ]` | — | — | — |
 | `F4-03` | 4 | Indikator ritme jam kerja harian SDG 3 di `/drafts/today` | `[ ]` | — | — | — |

@@ -48,14 +48,10 @@ function LoginForm() {
           const msg = signInError.message || "";
           if (/email not confirmed/i.test(msg)) {
             setError(
-              "Email belum dikonfirmasi. Cek kotak masuk Anda atau matikan 'Confirm email' di Supabase Auth untuk mode dev."
+              "Email Anda belum terverifikasi. Periksa kotak masuk atau folder spam email Anda untuk tautan konfirmasi."
             );
           } else {
-            setError(
-              msg
-                ? `Gagal masuk: ${msg}`
-                : "Email atau kata sandi tidak valid."
-            );
+            setError("Email atau kata sandi tidak sesuai. Silakan periksa kembali.");
           }
           return;
         }

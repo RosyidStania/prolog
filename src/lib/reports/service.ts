@@ -48,6 +48,7 @@ export interface ReportsScreenData {
   periodStart: string;
   periodEnd: string;
   timezone: string;
+  studentName: string;
   entries: LogbookEntryRow[];
   totalMinutes: number;
   internship: InternshipDTO | null;
@@ -129,11 +130,12 @@ export async function getReportsScreenDataForUser(
   const now = opts.now ?? new Date();
 
   const [userRow] = await db
-    .select({ timezone: users.timezone })
+    .select({ name: users.name, timezone: users.timezone })
     .from(users)
     .where(eq(users.id, opts.userId))
     .limit(1);
 
+  const studentName = userRow?.name ?? "Mahasiswa";
   const timezone = userRow?.timezone ?? "Asia/Jakarta";
   const todayLocal = formatLocalWorkDate(now, timezone);
   const defaultStart = shiftIsoDate(todayLocal, -29);
@@ -198,6 +200,7 @@ export async function getReportsScreenDataForUser(
       return await buildReportsResponseWithEntries(
         db,
         opts.userId,
+        studentName,
         timezone,
         periodStart,
         periodEnd,
@@ -340,6 +343,7 @@ export async function getReportsScreenDataForUser(
   return buildReportsResponseWithEntries(
     db,
     opts.userId,
+    studentName,
     timezone,
     periodStart,
     periodEnd,
@@ -358,6 +362,7 @@ export async function getReportsScreenDataForUser(
 async function buildReportsResponseWithEntries(
   db: DbInstance,
   userId: string,
+  studentName: string,
   timezone: string,
   periodStart: string,
   periodEnd: string,
@@ -412,6 +417,7 @@ async function buildReportsResponseWithEntries(
     periodStart,
     periodEnd,
     timezone,
+    studentName,
     entries,
     totalMinutes,
     internship: internshipRow
@@ -538,4 +544,61 @@ export async function saveCustomFieldsForUser(
     .where(and(eq(internships.id, existing.id), eq(internships.userId, userId)));
 
   return parsed.data;
+}
+
+export async function saveProdiFormatForUser(
+  userId: string,
+  input: { customFields: unknown; template: unknown },
+  dbOverride?: DbInstance
+): Promise<{
+  customFields: CustomFieldItem[];
+  exportTemplate: ExportTemplateConfig;
+}> {
+  const parsedCustom = customFieldsArraySchema.safeParse(input.customFields);
+  if (!parsedCustom.success) {
+    throw new Error(
+      parsedCustom.error.issues[0]?.message ??
+        "Informasi kop program studi tidak valid."
+    );
+  }
+
+  const parsedTemplate = exportTemplateSchema.safeParse(input.template);
+  if (!parsedTemplate.success) {
+    throw new Error(
+      parsedTemplate.error.issues[0]?.message ??
+        "Pengaturan kolom laporan prodi tidak valid."
+    );
+  }
+
+  const db = dbOverride ?? getDb();
+  const [existing] = await db
+    .select({ id: internships.id })
+    .from(internships)
+    .where(eq(internships.userId, userId))
+    .limit(1);
+
+  if (!existing) {
+    throw new Error(
+      "Lengkapi dan simpan profil magang terlebih dahulu sebelum menyesuaikan format laporan prodi."
+    );
+  }
+
+  const normalizedTemplate = normalizeExportTemplate(
+    parsedTemplate.data,
+    parsedCustom.data
+  );
+
+  await db
+    .update(internships)
+    .set({
+      customFields: parsedCustom.data,
+      exportTemplate: normalizedTemplate,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(internships.id, existing.id), eq(internships.userId, userId)));
+
+  return {
+    customFields: parsedCustom.data,
+    exportTemplate: normalizedTemplate,
+  };
 }
