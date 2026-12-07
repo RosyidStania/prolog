@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   Calendar,
   Check,
+  ExternalLink,
   FileText,
   GitBranch,
   PenLine,
@@ -17,6 +18,7 @@ import { cn } from "@/lib/utils";
 
 interface DraftCardProps {
   draft: RichDraftEntryDTO;
+  showWorkDate?: boolean;
   focused: boolean;
   editing: boolean;
   justAccepted: boolean;
@@ -243,8 +245,20 @@ function DraftInlineEditor({
   );
 }
 
+function formatShortCardDate(isoDate: string): string {
+  const dt = new Date(`${isoDate}T12:00:00Z`);
+  return new Intl.DateTimeFormat("id-ID", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(dt);
+}
+
 export function DraftCard({
   draft,
+  showWorkDate = false,
   focused,
   editing,
   justAccepted,
@@ -270,6 +284,11 @@ export function DraftCard({
   const isManual = draft.source === "manual";
   const isFlagged = draft.hasDensityFlag;
   const isAccepted = draft.status === "accepted";
+  const showLinkedItemsList =
+    draft.linkedItems.length > 0 &&
+    (draft.linkedItems.length > 1 ||
+      draft.source === "github" ||
+      draft.linkedItems[0]?.title !== draft.title);
 
   return (
     <motion.article
@@ -316,6 +335,12 @@ export function DraftCard({
               {sourceLabel}
             </span>
 
+            {showWorkDate ? (
+              <span className="inline-flex items-center rounded-[var(--radius-pill)] border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-foreground tabular-nums">
+                {formatShortCardDate(draft.workDate)}
+              </span>
+            ) : null}
+
             {draft.accountLabels.map((label) => (
               <span
                 key={label}
@@ -360,15 +385,72 @@ export function DraftCard({
               : null}
           </div>
 
-          {/* Title & Concise 1-line Summary */}
+          {/* Title & Summary */}
           <div>
             <h3 className="text-base font-semibold text-foreground leading-snug break-words">
               {draft.title}
             </h3>
-            <p className="text-sm text-muted-foreground mt-0.5 leading-relaxed line-clamp-2 break-words">
+            <p className="text-sm text-muted-foreground mt-0.5 leading-relaxed break-words">
               {draft.summary}
             </p>
           </div>
+
+          {/* All Linked Commit / Activity Titles */}
+          {showLinkedItemsList ? (
+            <div className="rounded-[var(--radius-button)] border border-border/80 bg-background/60 px-3 py-2.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
+                  {draft.source === "github"
+                    ? `Daftar penamaan commit / aktivitas (${draft.linkedItems.length})`
+                    : `Rincian aktivitas tercatat (${draft.linkedItems.length})`}
+                </span>
+              </div>
+
+              <ul
+                className={cn(
+                  "space-y-1.5",
+                  draft.linkedItems.length > 12 &&
+                    "max-h-80 overflow-y-auto pr-1"
+                )}
+              >
+                {draft.linkedItems.map((item) => (
+                  <li
+                    key={item.id}
+                    className="flex items-start justify-between gap-2 text-xs leading-snug"
+                  >
+                    <div className="min-w-0 flex-1 flex items-start gap-2">
+                      <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums pt-0.5">
+                        {item.timeLabel}
+                      </span>
+                      {item.refShort ? (
+                        <span className="shrink-0 rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-foreground tabular-nums">
+                          {item.refShort}
+                        </span>
+                      ) : null}
+                      <span className="text-foreground break-words">
+                        {item.title}
+                      </span>
+                    </div>
+                    {item.externalUrl ? (
+                      <a
+                        href={item.externalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        aria-label={`Buka tautan ${item.title}`}
+                        className="shrink-0 inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground underline underline-offset-2"
+                      >
+                        <ExternalLink
+                          className="h-3 w-3"
+                          aria-hidden="true"
+                        />
+                      </a>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
 
           {/* Saved Impact Note or Inline Editor */}
           {editing ? (

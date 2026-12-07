@@ -270,6 +270,7 @@ export async function getReportsScreenDataForUser(
   const actMap = new Map<
     string,
     Array<{
+      titlePlain: string;
       startedAt: Date;
       endedAt: Date | null;
       linkedAccountId: string | null;
@@ -282,6 +283,7 @@ export async function getReportsScreenDataForUser(
     const actRows = await db
       .select({
         draftEntryId: activities.draftEntryId,
+        title: activities.title,
         startedAt: activities.startedAt,
         endedAt: activities.endedAt,
         linkedAccountId: activities.linkedAccountId,
@@ -304,7 +306,14 @@ export async function getReportsScreenDataForUser(
     for (const act of actRows) {
       if (!act.draftEntryId) continue;
       const list = actMap.get(act.draftEntryId) ?? [];
-      list.push(act);
+      list.push({
+        titlePlain: decryptSafe(act.title).trim(),
+        startedAt: act.startedAt,
+        endedAt: act.endedAt,
+        linkedAccountId: act.linkedAccountId,
+        rawMetadata: act.rawMetadata ?? null,
+        accountLabel: act.accountLabel ?? null,
+      });
       actMap.set(act.draftEntryId, list);
     }
   }
@@ -329,6 +338,7 @@ export async function getReportsScreenDataForUser(
     let evidenceUrl: string | null = null;
     const labelSet = new Set<string>();
     const accountIdSet = new Set<string>();
+    const itemTitles: string[] = [];
 
     for (const item of linked) {
       if (!evidenceUrl) {
@@ -341,6 +351,7 @@ export async function getReportsScreenDataForUser(
           ? item.rawMetadata.account_label.trim()
           : "");
       if (label) labelSet.add(label);
+      if (item.titlePlain) itemTitles.push(item.titlePlain);
     }
 
     return {
@@ -357,10 +368,11 @@ export async function getReportsScreenDataForUser(
       evidenceUrl,
       accountLabels: Array.from(labelSet),
       linkedAccountIds: Array.from(accountIdSet),
+      ...(itemTitles.length > 0 ? { itemTitles } : {}),
     };
   });
 
-  // Post-decryption keyword search across title, summary, impactNote, and account labels (AC-6.1)
+  // Post-decryption keyword search across title, summary, impactNote, commit titles, and account labels (AC-6.1)
   if (keywordQuery) {
     const needle = keywordQuery.toLowerCase();
     entries = entries.filter(
@@ -368,6 +380,7 @@ export async function getReportsScreenDataForUser(
         entry.title.toLowerCase().includes(needle) ||
         entry.summary.toLowerCase().includes(needle) ||
         (entry.impactNote ?? "").toLowerCase().includes(needle) ||
+        (entry.itemTitles ?? []).some((t) => t.toLowerCase().includes(needle)) ||
         entry.accountLabels.some((lbl) => lbl.toLowerCase().includes(needle))
     );
   }

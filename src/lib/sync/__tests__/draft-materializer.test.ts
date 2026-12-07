@@ -132,7 +132,10 @@ describe("Draft Materializer (Aggregated vs 1:1, Immutability, Encryption)", () 
     expect(drafts1[0].isDurationEstimated).toBe(true);
     expect(isEncryptedPayload(drafts1[0].title)).toBe(true);
     expect(isEncryptedPayload(drafts1[0].summary)).toBe(true);
-    expect(decryptSensitiveText(drafts1[0].summary)).toContain("4 commit");
+    const decryptedSummary = decryptSensitiveText(drafts1[0].summary);
+    expect(decryptedSummary).toContain("4 commit");
+    expect(decryptedSummary).toContain("feat: setup routing");
+    expect(decryptedSummary).toContain("fix: edge case");
 
     // Incremental commit in afternoon session (14:20) updates pending draft (70 -> 90m, count 5)
     await db.insert(activities).values({

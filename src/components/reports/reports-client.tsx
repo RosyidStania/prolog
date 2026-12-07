@@ -154,6 +154,9 @@ export function ReportsClient({ data }: ReportsClientProps) {
             entry.title.toLowerCase().includes(needle) ||
             entry.summary.toLowerCase().includes(needle) ||
             (entry.impactNote ?? "").toLowerCase().includes(needle) ||
+            (entry.itemTitles ?? []).some((t) =>
+              t.toLowerCase().includes(needle)
+            ) ||
             entry.accountLabels.some((lbl) =>
               lbl.toLowerCase().includes(needle)
             )
@@ -1372,6 +1375,21 @@ export function ReportsClient({ data }: ReportsClientProps) {
                             ) : (
                               <span className="text-muted-foreground">—</span>
                             )
+                          ) : col.variable === "{{ringkasan}}" &&
+                            entry.itemTitles &&
+                            entry.itemTitles.length > 1 ? (
+                            <div className="space-y-1">
+                              <p>{entry.summary}</p>
+                              {!entry.summary.includes(entry.itemTitles[0]) ? (
+                                <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-foreground/85">
+                                  {entry.itemTitles.map((title, idx) => (
+                                    <li key={`${entry.id}-item-${idx}`}>
+                                      {title}
+                                    </li>
+                                  ))}
+                                </ul>
+                              ) : null}
+                            </div>
                           ) : (
                             val || "—"
                           )}

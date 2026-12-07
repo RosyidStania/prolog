@@ -27,6 +27,7 @@ import {
   Loader2,
   Plus,
   RefreshCw,
+  Search,
 } from "lucide-react";
 import {
   acceptAllDraftsAction,
@@ -149,6 +150,8 @@ export function DraftsTodayClient({
   const [switchingMode, setSwitchingMode] = useState(false);
   const [acceptingAll, setAcceptingAll] = useState(false);
   const [acceptingHistory, setAcceptingHistory] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [showAllPendingDates, setShowAllPendingDates] = useState(false);
   const [activeStatusTab, setActiveStatusTab] = useState<"pending" | "accepted">(
     () =>
       initialData.drafts.some((d) => d.status === "pending") ||
@@ -165,12 +168,26 @@ export function DraftsTodayClient({
   );
   const [triggeringSync, setTriggeringSync] = useState(false);
 
+  const isAllDatesView = initialData.viewScope === "all";
+
   // Adjust local mirror during render when server props refresh (React 19 idiomatic pattern)
   if (prevInitialData !== initialData) {
+    const scopeOrDateChanged =
+      prevInitialData.workDate !== initialData.workDate ||
+      prevInitialData.viewScope !== initialData.viewScope;
     setPrevInitialData(initialData);
     setDrafts(initialData.drafts);
     setGroupingMode(initialData.groupingMode);
     setSyncCooldown(initialData.syncStatus.cooldownRemainingSeconds);
+    if (scopeOrDateChanged) {
+      setSearchQuery("");
+      setActiveStatusTab(
+        initialData.drafts.some((d) => d.status === "pending") ||
+          !initialData.drafts.some((d) => d.status === "accepted")
+          ? "pending"
+          : "accepted"
+      );
+    }
   }
 
   // Client-side cooldown countdown (60s anti-spam)
@@ -214,7 +231,26 @@ export function DraftsTodayClient({
     return () => window.clearInterval(timer);
   }, [isSyncPolling, router]);
 
-  const pendingDrafts = useMemo(
+  const matchesSearch = useCallback(
+    (d: RichDraftEntryDTO) => {
+      const needle = searchQuery.trim().toLowerCase();
+      if (!needle) return true;
+      return (
+        d.title.toLowerCase().includes(needle) ||
+        d.summary.toLowerCase().includes(needle) ||
+        d.workDate.includes(needle) ||
+        d.accountLabels.some((lbl) => lbl.toLowerCase().includes(needle)) ||
+        d.linkedItems.some(
+          (item) =>
+            item.title.toLowerCase().includes(needle) ||
+            (item.refShort ?? "").toLowerCase().includes(needle)
+        )
+      );
+    },
+    [searchQuery]
+  );
+
+  const rawPendingDrafts = useMemo(
     () =>
       optimisticDrafts.filter(
         (d) => d.status === "pending" || d.id === justAcceptedId
@@ -222,12 +258,22 @@ export function DraftsTodayClient({
     [optimisticDrafts, justAcceptedId]
   );
 
-  const acceptedDrafts = useMemo(
+  const rawAcceptedDrafts = useMemo(
     () =>
       optimisticDrafts.filter(
         (d) => d.status === "accepted" && d.id !== justAcceptedId
       ),
     [optimisticDrafts, justAcceptedId]
+  );
+
+  const pendingDrafts = useMemo(
+    () => rawPendingDrafts.filter(matchesSearch),
+    [rawPendingDrafts, matchesSearch]
+  );
+
+  const acceptedDrafts = useMemo(
+    () => rawAcceptedDrafts.filter(matchesSearch),
+    [rawAcceptedDrafts, matchesSearch]
   );
 
   const groupedPending = useMemo(() => {
@@ -326,10 +372,12 @@ export function DraftsTodayClient({
   );
 
   const handleAcceptAll = useCallback(async () => {
-    if (acceptingAll || pendingDrafts.length === 0) return;
+    if (acceptingAll || rawPendingDrafts.length === 0) return;
     setAcceptingAll(true);
     try {
-      const res = await acceptAllDraftsAction({ workDate: initialData.workDate });
+      const res = isAllDatesView
+        ? await acceptAllHistoryDraftsAction()
+        : await acceptAllDraftsAction({ workDate: initialData.workDate });
       if (!res.ok) {
         toast.error(res.error);
         return;
@@ -346,7 +394,13 @@ export function DraftsTodayClient({
     } finally {
       setAcceptingAll(false);
     }
-  }, [acceptingAll, initialData.workDate, pendingDrafts.length, router]);
+  }, [
+    acceptingAll,
+    initialData.workDate,
+    isAllDatesView,
+    rawPendingDrafts.length,
+    router,
+  ]);
 
   const handleAcceptAllHistory = useCallback(async () => {
     if (
@@ -766,7 +820,10 @@ export function DraftsTodayClient({
     navigableDraftIds,
   ]);
 
-  const hasAnyDrafts = pendingDrafts.length > 0 || acceptedDrafts.length > 0;
+  const hasAnyDrafts = rawPendingDrafts.length > 0 || rawAcceptedDrafts.length > 0;
+  const visiblePendingDates = showAllPendingDates
+    ? initialData.pendingBacklog.otherDates
+    : initialData.pendingBacklog.otherDates.slice(0, 10);
 
   return (
     <>
@@ -820,46 +877,58 @@ export function DraftsTodayClient({
         {/* Date Switcher & Daily Summary Counters */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() =>
-                navigateToDate(shiftIsoDate(initialData.workDate, -1))
-              }
-              aria-label="Hari sebelumnya"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-button)] border border-border bg-card text-foreground hover:bg-muted transition-colors duration-150 cursor-pointer"
-            >
-              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-            </button>
+            {!isAllDatesView ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigateToDate(shiftIsoDate(initialData.workDate, -1))
+                  }
+                  aria-label="Hari sebelumnya"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-button)] border border-border bg-card text-foreground hover:bg-muted transition-colors duration-150 cursor-pointer"
+                >
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                </button>
 
-            <label className="relative inline-flex items-center gap-2 rounded-[var(--radius-button)] border border-border bg-card px-3 min-h-[36px] text-xs font-medium text-foreground cursor-pointer hover:bg-muted focus-within:ring-2 focus-within:ring-ring transition-colors duration-150">
-              <CalendarDays
-                className="h-3.5 w-3.5 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <span className="tabular-nums">
-                {formatWorkDateHeading(initialData.workDate)}
+                <label className="relative inline-flex items-center gap-2 rounded-[var(--radius-button)] border border-border bg-card px-3 min-h-[36px] text-xs font-medium text-foreground cursor-pointer hover:bg-muted focus-within:ring-2 focus-within:ring-ring transition-colors duration-150">
+                  <CalendarDays
+                    className="h-3.5 w-3.5 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <span className="tabular-nums">
+                    {formatWorkDateHeading(initialData.workDate)}
+                  </span>
+                  <input
+                    type="date"
+                    aria-label="Pilih tanggal draf"
+                    value={initialData.workDate}
+                    onChange={(e) => navigateToDate(e.target.value)}
+                    className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigateToDate(shiftIsoDate(initialData.workDate, 1))
+                  }
+                  aria-label="Hari berikutnya"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-button)] border border-border bg-card text-foreground hover:bg-muted transition-colors duration-150 cursor-pointer"
+                >
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </>
+            ) : (
+              <span className="inline-flex items-center gap-2 rounded-[var(--radius-button)] border border-primary/40 bg-primary/5 px-3 min-h-[36px] text-xs font-semibold text-foreground">
+                <CalendarRange
+                  className="h-3.5 w-3.5 text-foreground"
+                  aria-hidden="true"
+                />
+                <span>Semua Tanggal &amp; Commit</span>
               </span>
-              <input
-                type="date"
-                aria-label="Pilih tanggal draf"
-                value={initialData.workDate}
-                onChange={(e) => navigateToDate(e.target.value)}
-                className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
-              />
-            </label>
+            )}
 
-            <button
-              type="button"
-              onClick={() =>
-                navigateToDate(shiftIsoDate(initialData.workDate, 1))
-              }
-              aria-label="Hari berikutnya"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-button)] border border-border bg-card text-foreground hover:bg-muted transition-colors duration-150 cursor-pointer"
-            >
-              <ChevronRight className="h-4 w-4" aria-hidden="true" />
-            </button>
-
-            {initialData.workDate !== todayWorkDate ? (
+            {isAllDatesView || initialData.workDate !== todayWorkDate ? (
               <button
                 type="button"
                 onClick={() => navigateToDate(todayWorkDate)}
@@ -868,6 +937,25 @@ export function DraftsTodayClient({
                 Hari ini
               </button>
             ) : null}
+
+            <button
+              type="button"
+              onClick={() =>
+                isAllDatesView
+                  ? navigateToDate(todayWorkDate)
+                  : navigateToDate("all")
+              }
+              aria-pressed={isAllDatesView}
+              className={cn(
+                "inline-flex min-h-[36px] items-center gap-1.5 rounded-[var(--radius-button)] border px-2.5 text-xs font-medium transition-colors duration-150 cursor-pointer",
+                isAllDatesView
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-card text-foreground hover:bg-muted"
+              )}
+            >
+              <CalendarRange className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{isAllDatesView ? "Kembali Per Hari" : "Semua Tanggal"}</span>
+            </button>
 
             {hasAnyDrafts ? (
               <div
@@ -948,87 +1036,89 @@ export function DraftsTodayClient({
       </header>
 
       {/* Daily Work Rhythm Indicator (UN SDG 3) */}
-      <section
-        aria-label="Ritme jam kerja hari ini"
-        className={cn(
-          "mt-5 rounded-[var(--radius-card)] border px-4 py-3.5 sm:px-5 space-y-2.5",
-          hasDailyDensitySignal
-            ? "border-[var(--signal-border)] bg-[var(--signal-bg)]/45"
-            : "border-border bg-card"
-        )}
-      >
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
-              {hasDailyDensitySignal ? (
-                <AlertTriangle
-                  className="h-3.5 w-3.5 text-[var(--signal-fg)]"
-                  aria-hidden="true"
-                />
-              ) : (
-                <CheckCircle2
-                  className="h-3.5 w-3.5 text-muted-foreground"
-                  aria-hidden="true"
-                />
-              )}
-              <span>Ritme Kerja Hari Ini · UN SDG 3</span>
-            </span>
-            <span className="text-muted-foreground">
-              {hasDailyDensitySignal
-                ? "Pola waktu kerja hari ini cukup padat"
-                : "Ritme kerja hari ini terjaga tenang"}
-            </span>
-            {activeFlagBadges.map((badge) => (
-              <span
-                key={badge}
-                className="inline-flex items-center rounded-[var(--radius-pill)] border border-[var(--signal-border)] bg-[var(--signal-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--signal-fg)]"
-              >
-                {badge}
-              </span>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums">
-            <span className="text-muted-foreground">
-              <strong className="font-semibold text-foreground">
-                {formatDurationLabel(totalDayMinutes, false)}
-              </strong>{" "}
-              dari batas sehat harian{" "}
-              <strong className="font-semibold text-foreground">
-                {formatDurationLabel(
-                  dailyWellbeing.dailyHealthyLimitMinutes,
-                  false
-                )}
-              </strong>
-            </span>
-            <Link
-              href="/summary/weekly"
-              className="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-4 hover:opacity-80"
-            >
-              <CalendarRange className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Ringkasan 7 Hari</span>
-            </Link>
-          </div>
-        </div>
-
-        <div
-          aria-hidden="true"
-          className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+      {!isAllDatesView ? (
+        <section
+          aria-label="Ritme jam kerja hari ini"
+          className={cn(
+            "mt-5 rounded-[var(--radius-card)] border px-4 py-3.5 sm:px-5 space-y-2.5",
+            hasDailyDensitySignal
+              ? "border-[var(--signal-border)] bg-[var(--signal-bg)]/45"
+              : "border-border bg-card"
+          )}
         >
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                {hasDailyDensitySignal ? (
+                  <AlertTriangle
+                    className="h-3.5 w-3.5 text-[var(--signal-fg)]"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <CheckCircle2
+                    className="h-3.5 w-3.5 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                )}
+                <span>Ritme Kerja Hari Ini · UN SDG 3</span>
+              </span>
+              <span className="text-muted-foreground">
+                {hasDailyDensitySignal
+                  ? "Pola waktu kerja hari ini cukup padat"
+                  : "Ritme kerja hari ini terjaga tenang"}
+              </span>
+              {activeFlagBadges.map((badge) => (
+                <span
+                  key={badge}
+                  className="inline-flex items-center rounded-[var(--radius-pill)] border border-[var(--signal-border)] bg-[var(--signal-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--signal-fg)]"
+                >
+                  {badge}
+                </span>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums">
+              <span className="text-muted-foreground">
+                <strong className="font-semibold text-foreground">
+                  {formatDurationLabel(totalDayMinutes, false)}
+                </strong>{" "}
+                dari batas sehat harian{" "}
+                <strong className="font-semibold text-foreground">
+                  {formatDurationLabel(
+                    dailyWellbeing.dailyHealthyLimitMinutes,
+                    false
+                  )}
+                </strong>
+              </span>
+              <Link
+                href="/summary/weekly"
+                className="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-4 hover:opacity-80"
+              >
+                <CalendarRange className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Ringkasan 7 Hari</span>
+              </Link>
+            </div>
+          </div>
+
           <div
-            className={cn(
-              "h-full rounded-full transition-all duration-200",
-              hasDailyDensitySignal
-                ? "bg-[var(--signal-border)]"
-                : "bg-primary/75"
-            )}
-            style={{ width: `${dailyProgressPercent}%` }}
-          />
-        </div>
-      </section>
+            aria-hidden="true"
+            className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+          >
+            <div
+              className={cn(
+                "h-full rounded-full transition-all duration-200",
+                hasDailyDensitySignal
+                  ? "bg-[var(--signal-border)]"
+                  : "bg-primary/75"
+              )}
+              style={{ width: `${dailyProgressPercent}%` }}
+            />
+          </div>
+        </section>
+      ) : null}
 
       {/* Cross-date Historical Pending Drafts Banner */}
-      {initialData.pendingBacklog.otherDates.length > 0 ? (
+      {!isAllDatesView && initialData.pendingBacklog.otherDates.length > 0 ? (
         <section
           aria-label="Riwayat draf pada tanggal lain"
           className="mt-5 rounded-[var(--radius-card)] border border-border bg-card px-4 py-4 sm:px-5 space-y-3"
@@ -1049,21 +1139,30 @@ export function DraftsTodayClient({
                 tanggal.
               </p>
             </div>
-            <button
-              type="button"
-              disabled={acceptingHistory}
-              onClick={handleAcceptAllHistory}
-              className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-[var(--radius-button)] bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer tabular-nums"
-            >
-              <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              {acceptingHistory
-                ? "Menyetujui semua..."
-                : `Terima Semua Riwayat (${initialData.pendingBacklog.totalPendingDrafts})`}
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => navigateToDate("all")}
+                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
+              >
+                Tampilkan Semua Commit
+              </button>
+              <button
+                type="button"
+                disabled={acceptingHistory}
+                onClick={handleAcceptAllHistory}
+                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-[var(--radius-button)] bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer tabular-nums"
+              >
+                <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                {acceptingHistory
+                  ? "Menyetujui semua..."
+                  : `Terima Semua Riwayat (${initialData.pendingBacklog.totalPendingDrafts})`}
+              </button>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {initialData.pendingBacklog.otherDates.slice(0, 10).map((item) => (
+            {visiblePendingDates.map((item) => (
               <button
                 key={item.workDate}
                 type="button"
@@ -1079,10 +1178,15 @@ export function DraftsTodayClient({
               </button>
             ))}
             {initialData.pendingBacklog.otherDates.length > 10 ? (
-              <span className="px-2 text-xs text-muted-foreground tabular-nums">
-                +{initialData.pendingBacklog.otherDates.length - 10} tanggal
-                lainnya
-              </span>
+              <button
+                type="button"
+                onClick={() => setShowAllPendingDates((v) => !v)}
+                className="inline-flex min-h-[32px] items-center rounded-[var(--radius-pill)] border border-border bg-muted px-2.5 text-xs font-medium text-foreground hover:bg-muted/80 transition-colors cursor-pointer tabular-nums"
+              >
+                {showAllPendingDates
+                  ? "Tampilkan lebih sedikit"
+                  : `Lihat semua ${initialData.pendingBacklog.otherDates.length} tanggal`}
+              </button>
             ) : null}
           </div>
         </section>
@@ -1302,44 +1406,61 @@ export function DraftsTodayClient({
         </section>
       ) : (
         <div className="mt-6 space-y-6">
-          <div
-            role="tablist"
-            aria-label="Status aktivitas hari ini"
-            className="inline-flex w-full sm:w-auto rounded-[var(--radius-button)] border border-border bg-muted p-1 gap-1"
-          >
-            <button
-              type="button"
-              role="tab"
-              id="tab-status-pending"
-              aria-selected={activeStatusTab === "pending"}
-              aria-controls="panel-status-pending"
-              onClick={() => setActiveStatusTab("pending")}
-              className={cn(
-                "flex-1 sm:flex-initial inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-[6px] px-4 text-xs sm:text-sm font-medium transition-colors duration-150 cursor-pointer tabular-nums",
-                activeStatusTab === "pending"
-                  ? "bg-card text-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div
+              role="tablist"
+              aria-label="Status aktivitas hari ini"
+              className="inline-flex w-full sm:w-auto rounded-[var(--radius-button)] border border-border bg-muted p-1 gap-1"
             >
-              <span>Perlu Ditinjau ({pendingDrafts.length})</span>
-            </button>
+              <button
+                type="button"
+                role="tab"
+                id="tab-status-pending"
+                aria-selected={activeStatusTab === "pending"}
+                aria-controls="panel-status-pending"
+                onClick={() => setActiveStatusTab("pending")}
+                className={cn(
+                  "flex-1 sm:flex-initial inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-[6px] px-4 text-xs sm:text-sm font-medium transition-colors duration-150 cursor-pointer tabular-nums",
+                  activeStatusTab === "pending"
+                    ? "bg-card text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <span>Perlu Ditinjau ({pendingDrafts.length})</span>
+              </button>
 
-            <button
-              type="button"
-              role="tab"
-              id="tab-status-accepted"
-              aria-selected={activeStatusTab === "accepted"}
-              aria-controls="panel-status-accepted"
-              onClick={() => setActiveStatusTab("accepted")}
-              className={cn(
-                "flex-1 sm:flex-initial inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-[6px] px-4 text-xs sm:text-sm font-medium transition-colors duration-150 cursor-pointer tabular-nums",
-                activeStatusTab === "accepted"
-                  ? "bg-card text-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              <span>Sudah Masuk Logbook ({acceptedDrafts.length})</span>
-            </button>
+              <button
+                type="button"
+                role="tab"
+                id="tab-status-accepted"
+                aria-selected={activeStatusTab === "accepted"}
+                aria-controls="panel-status-accepted"
+                onClick={() => setActiveStatusTab("accepted")}
+                className={cn(
+                  "flex-1 sm:flex-initial inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-[6px] px-4 text-xs sm:text-sm font-medium transition-colors duration-150 cursor-pointer tabular-nums",
+                  activeStatusTab === "accepted"
+                    ? "bg-card text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <span>Sudah Masuk Logbook ({acceptedDrafts.length})</span>
+              </button>
+            </div>
+
+            <div className="relative w-full sm:w-72">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                aria-label="Cari commit atau nama repository"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari judul commit atau repo..."
+                className="min-h-[38px] w-full rounded-[var(--radius-button)] border border-input bg-card pl-8 pr-3 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            </div>
           </div>
 
           {activeStatusTab === "pending" ? (
@@ -1352,28 +1473,44 @@ export function DraftsTodayClient({
               {pendingDrafts.length === 0 ? (
                 <section className="rounded-[var(--radius-card)] border border-border bg-card p-6 sm:p-8 text-center">
                   <p className="text-base font-medium text-foreground">
-                    Semua aktivitas hari ini sudah masuk ke Logbook (
-                    {acceptedDrafts.length} entri).
+                    {searchQuery.trim()
+                      ? `Tidak ada aktivitas menunggu yang cocok dengan "${searchQuery.trim()}".`
+                      : isAllDatesView
+                        ? `Semua aktivitas yang tercatat sudah masuk ke Logbook (${acceptedDrafts.length} entri).`
+                        : `Semua aktivitas pada tanggal ini sudah masuk ke Logbook (${acceptedDrafts.length} entri).`}
                   </p>
                   <p className="text-xs sm:text-sm text-muted-foreground mt-1.5 max-w-lg mx-auto">
-                    Anda dapat melihat atau mengedit entri yang sudah diterima,
-                    atau langsung membuka halaman Logbook &amp; Export Excel.
+                    {searchQuery.trim()
+                      ? "Hapus kata kunci pencarian untuk menampilkan kembali seluruh aktivitas."
+                      : "Anda dapat melihat atau mengedit entri yang sudah diterima, atau langsung membuka halaman Logbook & Export Excel."}
                   </p>
                   <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-                    <Link
-                      href="/reports"
-                      className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-[var(--radius-button)] bg-primary px-4 text-xs sm:text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity"
-                    >
-                      <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
-                      Buka Logbook &amp; Export Excel
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() => setActiveStatusTab("accepted")}
-                      className="inline-flex min-h-[42px] items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-4 text-xs sm:text-sm font-medium text-foreground hover:bg-muted transition-colors cursor-pointer tabular-nums"
-                    >
-                      Lihat Entri Diterima ({acceptedDrafts.length})
-                    </button>
+                    {searchQuery.trim() ? (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery("")}
+                        className="inline-flex min-h-[42px] items-center justify-center rounded-[var(--radius-button)] bg-primary px-4 text-xs sm:text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer"
+                      >
+                        Reset Pencarian
+                      </button>
+                    ) : (
+                      <>
+                        <Link
+                          href="/reports"
+                          className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-[var(--radius-button)] bg-primary px-4 text-xs sm:text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity"
+                        >
+                          <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+                          Buka Logbook &amp; Export Excel
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => setActiveStatusTab("accepted")}
+                          className="inline-flex min-h-[42px] items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-4 text-xs sm:text-sm font-medium text-foreground hover:bg-muted transition-colors cursor-pointer tabular-nums"
+                        >
+                          Lihat Entri Diterima ({acceptedDrafts.length})
+                        </button>
+                      </>
+                    )}
                   </div>
                 </section>
               ) : (
@@ -1405,6 +1542,7 @@ export function DraftsTodayClient({
                         <DraftCard
                           key={draft.id}
                           draft={draft}
+                          showWorkDate={isAllDatesView}
                           focused={focusedDraftId === draft.id}
                           editing={editingDraftId === draft.id}
                           justAccepted={justAcceptedId === draft.id}
@@ -1434,8 +1572,9 @@ export function DraftsTodayClient({
                   <strong className="font-semibold text-foreground">
                     {acceptedDrafts.length}
                   </strong>{" "}
-                  entri sudah masuk ke Logbook hari ini dan siap diekspor ke
-                  Excel.
+                  {isAllDatesView
+                    ? "entri sudah masuk ke Logbook dari seluruh tanggal dan siap diekspor ke Excel."
+                    : "entri sudah masuk ke Logbook pada tanggal ini dan siap diekspor ke Excel."}
                 </p>
                 <Link
                   href="/reports"
@@ -1449,7 +1588,11 @@ export function DraftsTodayClient({
               {acceptedDrafts.length === 0 ? (
                 <section className="rounded-[var(--radius-card)] border border-border bg-card p-6 text-center">
                   <p className="text-sm font-medium text-foreground">
-                    Belum ada entri yang masuk Logbook hari ini.
+                    {searchQuery.trim()
+                      ? `Tidak ada entri logbook yang cocok dengan "${searchQuery.trim()}".`
+                      : isAllDatesView
+                        ? "Belum ada entri yang masuk Logbook dari seluruh tanggal."
+                        : "Belum ada entri yang masuk Logbook pada tanggal ini."}
                   </p>
                   <p className="text-xs text-muted-foreground mt-1">
                     Tinjau draf yang menunggu atau tambahkan aktivitas baru.
@@ -1478,6 +1621,7 @@ export function DraftsTodayClient({
                     <DraftCard
                       key={draft.id}
                       draft={draft}
+                      showWorkDate={isAllDatesView}
                       focused={focusedDraftId === draft.id}
                       editing={editingDraftId === draft.id}
                       justAccepted={justAcceptedId === draft.id}

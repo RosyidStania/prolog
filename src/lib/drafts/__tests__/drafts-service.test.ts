@@ -273,8 +273,13 @@ describe("Sprint 2C: Drafts Service, Manual Activity, Undo & Mode Toggle (TC-S2-
       db,
     });
     expect(aggregatedView.groupingMode).toBe("aggregated");
+    expect(aggregatedView.viewScope).toBe("day");
     expect(aggregatedView.drafts).toHaveLength(1);
     expect(aggregatedView.drafts[0].sourceItemCount).toBe(2);
+    expect(aggregatedView.drafts[0].linkedItems.map((i) => i.title)).toEqual([
+      "feat: card ui",
+      "test: keyboard guard",
+    ]);
 
     await toggleDraftGroupingModeForUser(user.id, "individual", db);
 
@@ -545,6 +550,17 @@ describe("Sprint 2C: Drafts Service, Manual Activity, Undo & Mode Toggle (TC-S2-
     expect(todayView.pendingBacklog.totalPendingSourceItems).toBe(46);
     expect(todayView.pendingBacklog.totalPendingDates).toBe(2);
     expect(todayView.pendingBacklog.otherDates.map((d) => d.workDate)).toEqual([
+      "2026-12-02",
+      "2026-12-01",
+    ]);
+
+    const allDatesView = await getDraftsDayDataForUser({
+      userId: userA.id,
+      workDate: "all",
+      db,
+    });
+    expect(allDatesView.viewScope).toBe("all");
+    expect(allDatesView.drafts.map((d) => d.workDate)).toEqual([
       "2026-12-02",
       "2026-12-01",
     ]);

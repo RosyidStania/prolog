@@ -211,6 +211,7 @@ export interface LogbookEntryRow {
   evidenceUrl: string | null;
   accountLabels: string[];
   linkedAccountIds: string[];
+  itemTitles?: string[];
 }
 
 const CATEGORY_DISPLAY: Record<ActivityCategory, string> = {
@@ -238,7 +239,19 @@ const SYSTEM_RESOLVER_MAP = new Map<
   ["{{kategori}}", (e) => CATEGORY_DISPLAY[e.category] ?? e.category],
   ["{{sumber}}", (e) => SOURCE_DISPLAY[e.source] ?? e.source],
   ["{{judul}}", (e) => e.title],
-  ["{{ringkasan}}", (e) => e.summary],
+  [
+    "{{ringkasan}}",
+    (e) => {
+      if (
+        e.itemTitles &&
+        e.itemTitles.length > 1 &&
+        !e.summary.includes(e.itemTitles[0])
+      ) {
+        return `${e.summary}: ${e.itemTitles.join("; ")}`;
+      }
+      return e.summary;
+    },
+  ],
   ["{{dampak}}", (e) => e.impactNote ?? "—"],
   ["{{tautan_bukti}}", (e) => e.evidenceUrl ?? ""],
 ]);

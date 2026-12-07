@@ -297,9 +297,10 @@ Fokus fase ini adalah memastikan seluruh commit, PR, dan issue sejak awal reposi
 | `F4-01` | 4 | Landing page publik di `/` | `[x]` | 2026-12-07 | `7cd3b99` | Fase 4 selesai |
 | `F4-02` | 4 | Tombol 1-klik Coba Akun Demo | `[x]` | 2026-12-07 | `7cd3b99` | Fase 4 selesai |
 | `F4-03` | 4 | Indikator ritme jam kerja harian SDG 3 di `/drafts/today` | `[x]` | 2026-12-07 | `7cd3b99` | Fase 4 selesai |
-| `F5-01` | 5 | Tarik riwayat penuh commit sejak awal repo & normalisasi lock | `[x]` | 2026-12-07 | — | Fase 5 selesai |
-| `F5-02` | 5 | Reset kursor & auto-sync saat simpan allowlist repo | `[x]` | 2026-12-07 | — | Fase 5 selesai |
-| `F5-03` | 5 | Pintasan riwayat lintas tanggal, sync mingguan & preset Logbook | `[x]` | 2026-12-07 | — | Fase 5 selesai |
+| `F5-01` | 5 | Tarik riwayat penuh commit sejak awal repo & normalisasi lock | `[x]` | 2026-12-07 | `84e9a01` | Fase 5 selesai |
+| `F5-02` | 5 | Reset kursor & auto-sync saat simpan allowlist repo | `[x]` | 2026-12-07 | `84e9a01` | Fase 5 selesai |
+| `F5-03` | 5 | Pintasan riwayat lintas tanggal, sync mingguan & preset Logbook | `[x]` | 2026-12-07 | `84e9a01` | Fase 5 selesai |
+| `F5-04` | 5 | Tampilkan penamaan semua commit di kartu draf, tampilan Semua Tanggal & Logbook | `[x]` | 2026-12-07 | — | Selesai |
 
 ---
 

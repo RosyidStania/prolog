@@ -82,20 +82,39 @@ function buildAggregatedDraftCopy(
     let commits = 0;
     let prs = 0;
     let issues = 0;
+    const itemTitles: string[] = [];
     for (const item of items) {
       const kind = item.rawMetadata?.kind;
       if (kind === "pr") prs += 1;
       else if (kind === "issue") issues += 1;
       else commits += 1;
+
+      const t = decryptTitleSafe(item.titleCipherOrPlain).trim();
+      if (t) itemTitles.push(t);
     }
     const parts: string[] = [];
     if (commits > 0) parts.push(`${commits} commit`);
     if (prs > 0) parts.push(`${prs} PR`);
     if (issues > 0) parts.push(`${issues} issue`);
 
+    const prefix = `${parts.join(", ")} pada ${repo}`;
+    if (itemTitles.length === 0) {
+      return {
+        title: repo.slice(0, 140),
+        summary: prefix,
+      };
+    }
+
+    const joinedTitles = itemTitles.join("; ");
+    const fullSummary = `${prefix}: ${joinedTitles}`;
+    const trimmedSummary =
+      fullSummary.length <= 495
+        ? fullSummary
+        : `${fullSummary.slice(0, 494).trimEnd()}…`;
+
     return {
       title: repo.slice(0, 140),
-      summary: `${parts.join(", ")} pada ${repo}`,
+      summary: trimmedSummary,
     };
   }
 

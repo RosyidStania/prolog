@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import { z } from "zod";
 import {
   activities,
@@ -10,6 +10,7 @@ import {
   users,
   wellbeingSignals,
   type ActivityCategory,
+  type ActivitySource,
   type DraftGroupingMode,
   type OAuthProvider,
 } from "@/db";
@@ -152,12 +153,25 @@ export const workDateSchema = z.object({
     .regex(ISO_DATE_RE, "Format tanggal harus YYYY-MM-DD."),
 });
 
+export interface DraftLinkedItemDTO {
+  id: string;
+  title: string;
+  timeLabel: string;
+  startedAtIso: string;
+  source: ActivitySource;
+  kind: string | null;
+  repo: string | null;
+  refShort: string | null;
+  externalUrl: string | null;
+}
+
 export interface RichDraftEntryDTO extends DraftEntryDTO {
   startedAtIso: string | null;
   endedAtIso: string | null;
   timeRangeLabel: string | null;
   accountLabels: string[];
   isAllDay: boolean;
+  linkedItems: DraftLinkedItemDTO[];
 }
 
 export interface RelinkAlertAccount {
@@ -199,6 +213,7 @@ export interface DraftPendingBacklog {
 
 export interface DraftsDayData {
   workDate: string;
+  viewScope: "day" | "all";
   timezone: string;
   groupingMode: DraftGroupingMode;
   drafts: RichDraftEntryDTO[];
@@ -268,6 +283,34 @@ function mapDraftRowToDTO(
   };
 }
 
+function extractLinkedExternalUrl(
+  rawMetadata: Record<string, unknown> | null
+): string | null {
+  if (!rawMetadata) return null;
+  const candidate =
+    rawMetadata.html_url ??
+    rawMetadata.html_link ??
+    rawMetadata.web_view_link ??
+    rawMetadata.external_url;
+  return typeof candidate === "string" && candidate.startsWith("http")
+    ? candidate
+    : null;
+}
+
+function extractRefShort(
+  rawMetadata: Record<string, unknown> | null
+): string | null {
+  if (!rawMetadata) return null;
+  const kind = typeof rawMetadata.kind === "string" ? rawMetadata.kind : null;
+  const refId =
+    typeof rawMetadata.ref_id === "string" ? rawMetadata.ref_id.trim() : "";
+  if (!refId) return null;
+  if (kind === "pr" || kind === "issue") {
+    return `#${refId}`;
+  }
+  return refId.slice(0, 7);
+}
+
 export async function getDraftsDayDataForUser(opts: {
   userId: string;
   workDate?: string;
@@ -286,26 +329,37 @@ export async function getDraftsDayDataForUser(opts: {
 
   const timezone = userRow?.timezone ?? "Asia/Jakarta";
   const groupingMode = userRow?.draftGroupingMode ?? "aggregated";
+  const todayLocal = formatLocalWorkDate(new Date(), timezone);
+  const viewScope: "day" | "all" =
+    opts.workDate === "all" ? "all" : "day";
   const activeWorkDate =
-    opts.workDate && ISO_DATE_RE.test(opts.workDate)
+    viewScope === "day" && opts.workDate && ISO_DATE_RE.test(opts.workDate)
       ? opts.workDate
-      : formatLocalWorkDate(new Date(), timezone);
+      : todayLocal;
 
   const rawDrafts = await db
     .select()
     .from(draftEntries)
     .where(
-      and(
-        eq(draftEntries.userId, opts.userId),
-        eq(draftEntries.workDate, activeWorkDate)
-      )
+      viewScope === "all"
+        ? and(
+            eq(draftEntries.userId, opts.userId),
+            ne(draftEntries.status, "dismissed")
+          )
+        : and(
+            eq(draftEntries.userId, opts.userId),
+            eq(draftEntries.workDate, activeWorkDate)
+          )
     )
-    .orderBy(asc(draftEntries.createdAt));
+    .orderBy(desc(draftEntries.workDate), asc(draftEntries.createdAt));
 
   const draftIds = rawDrafts.map((d) => d.id);
   const linkedActMap = new Map<
     string,
     Array<{
+      id: string;
+      source: ActivitySource;
+      titlePlain: string;
       startedAt: Date;
       endedAt: Date | null;
       rawMetadata: Record<string, unknown> | null;
@@ -316,7 +370,10 @@ export async function getDraftsDayDataForUser(opts: {
   if (draftIds.length > 0) {
     const actRows = await db
       .select({
+        id: activities.id,
         draftEntryId: activities.draftEntryId,
+        source: activities.source,
+        title: activities.title,
         startedAt: activities.startedAt,
         endedAt: activities.endedAt,
         rawMetadata: activities.rawMetadata,
@@ -339,6 +396,9 @@ export async function getDraftsDayDataForUser(opts: {
       if (!act.draftEntryId) continue;
       const list = linkedActMap.get(act.draftEntryId) ?? [];
       list.push({
+        id: act.id,
+        source: act.source,
+        titlePlain: decryptSafe(act.title).trim() || "Aktivitas",
         startedAt: act.startedAt,
         endedAt: act.endedAt,
         rawMetadata: act.rawMetadata ?? null,
@@ -356,6 +416,7 @@ export async function getDraftsDayDataForUser(opts: {
     const isAllDay = items.some((i) => i.rawMetadata?.is_all_day === true);
 
     const labelSet = new Set<string>();
+    const linkedItems: DraftLinkedItemDTO[] = [];
     for (const item of items) {
       const fromCol = item.accountLabel?.trim();
       const fromMeta =
@@ -364,6 +425,27 @@ export async function getDraftsDayDataForUser(opts: {
           : "";
       if (fromCol) labelSet.add(fromCol);
       else if (fromMeta) labelSet.add(fromMeta);
+
+      const itemIsAllDay = item.rawMetadata?.is_all_day === true;
+      linkedItems.push({
+        id: item.id,
+        title: item.titlePlain,
+        timeLabel: itemIsAllDay
+          ? "Sepanjang hari"
+          : formatTimeHm(item.startedAt, timezone),
+        startedAtIso: item.startedAt.toISOString(),
+        source: item.source,
+        kind:
+          typeof item.rawMetadata?.kind === "string"
+            ? item.rawMetadata.kind
+            : null,
+        repo:
+          typeof item.rawMetadata?.repo === "string"
+            ? item.rawMetadata.repo
+            : null,
+        refShort: extractRefShort(item.rawMetadata),
+        externalUrl: extractLinkedExternalUrl(item.rawMetadata),
+      });
     }
 
     const start = first?.startedAt ?? null;
@@ -384,11 +466,15 @@ export async function getDraftsDayDataForUser(opts: {
       timeRangeLabel,
       accountLabels: Array.from(labelSet),
       isAllDay,
+      linkedItems,
     };
   });
 
-  // Sort pending drafts by earliest activity start time when available
+  // Sort pending drafts by date (desc in all-dates view) then earliest activity start time
   drafts.sort((a, b) => {
+    if (viewScope === "all" && a.workDate !== b.workDate) {
+      return b.workDate.localeCompare(a.workDate);
+    }
     if (a.startedAtIso && b.startedAtIso) {
       return a.startedAtIso.localeCompare(b.startedAtIso);
     }
@@ -513,12 +599,14 @@ export async function getDraftsDayDataForUser(opts: {
   const allPendingDates = Array.from(backlogByDate.values()).sort((a, b) =>
     b.workDate.localeCompare(a.workDate)
   );
-  const otherDates = allPendingDates.filter(
-    (item) => item.workDate !== activeWorkDate
-  );
+  const otherDates =
+    viewScope === "all"
+      ? allPendingDates
+      : allPendingDates.filter((item) => item.workDate !== activeWorkDate);
 
   return {
     workDate: activeWorkDate,
+    viewScope,
     timezone,
     groupingMode,
     drafts,
@@ -788,7 +876,7 @@ export async function createManualActivityForUser(
   const encryptedSummary = encryptSensitiveText(summaryPlain);
   const encryptedImpact = encryptNullableText(cleanImpact);
 
-  const createdDraft = await db.transaction(async (tx) => {
+  const created = await db.transaction(async (tx) => {
     const [insertedDraft] = await tx
       .insert(draftEntries)
       .values({
@@ -807,23 +895,26 @@ export async function createManualActivityForUser(
       })
       .returning();
 
-    await tx.insert(activities).values({
-      userId,
-      draftEntryId: insertedDraft.id,
-      source: "manual",
-      externalId: randomUUID(),
-      category,
-      title: encryptedTitle,
-      startedAt,
-      endedAt,
-      durationMinutes,
-      isDurationEstimated: false,
-      rawMetadata: input.startTime
-        ? { created_via: "quick_modal", custom_time_range: true }
-        : { created_via: "quick_modal" },
-    });
+    const [insertedActivity] = await tx
+      .insert(activities)
+      .values({
+        userId,
+        draftEntryId: insertedDraft.id,
+        source: "manual",
+        externalId: randomUUID(),
+        category,
+        title: encryptedTitle,
+        startedAt,
+        endedAt,
+        durationMinutes,
+        isDurationEstimated: false,
+        rawMetadata: input.startTime
+          ? { created_via: "quick_modal", custom_time_range: true }
+          : { created_via: "quick_modal" },
+      })
+      .returning({ id: activities.id });
 
-    return insertedDraft;
+    return { insertedDraft, insertedActivityId: insertedActivity.id };
   });
 
   await recomputeDensitySignalsForUser({
@@ -835,19 +926,37 @@ export async function createManualActivityForUser(
   const [refreshedDraft] = await db
     .select()
     .from(draftEntries)
-    .where(and(eq(draftEntries.id, createdDraft.id), eq(draftEntries.userId, userId)))
+    .where(
+      and(
+        eq(draftEntries.id, created.insertedDraft.id),
+        eq(draftEntries.userId, userId)
+      )
+    )
     .limit(1);
 
   const startHm = formatTimeHm(startedAt, timezone);
   const endHm = formatTimeHm(endedAt, timezone);
 
   return {
-    ...mapDraftRowToDTO(refreshedDraft ?? createdDraft),
+    ...mapDraftRowToDTO(refreshedDraft ?? created.insertedDraft),
     startedAtIso: startedAt.toISOString(),
     endedAtIso: endedAt.toISOString(),
     timeRangeLabel: startHm === endHm ? startHm : `${startHm}–${endHm}`,
     accountLabels: [],
     isAllDay: false,
+    linkedItems: [
+      {
+        id: created.insertedActivityId,
+        title: input.title,
+        timeLabel: startHm,
+        startedAtIso: startedAt.toISOString(),
+        source: "manual",
+        kind: "manual",
+        repo: null,
+        refShort: null,
+        externalUrl: null,
+      },
+    ],
   };
 }
 

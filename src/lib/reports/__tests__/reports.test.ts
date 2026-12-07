@@ -136,6 +136,16 @@ describe("Sprint 3C: Template Whitelist & Custom Fields Validation", () => {
     expect(resolveTemplateCellValue("{{dampak}}", entry, customMap)).toBe(
       "Login GitHub berjalan lancar"
     );
+    expect(resolveTemplateCellValue("{{ringkasan}}", entry, customMap)).toBe(
+      "2 commit pada prolog"
+    );
+    expect(
+      resolveTemplateCellValue(
+        "{{ringkasan}}",
+        { ...entry, itemTitles: ["feat: auth flow", "fix: token expiry"] },
+        customMap
+      )
+    ).toBe("2 commit pada prolog: feat: auth flow; fix: token expiry");
     expect(resolveTemplateCellValue("{{custom.nim}}", entry, customMap)).toBe(
       "L0123045"
     );
@@ -439,6 +449,8 @@ describe("Sprint 3C: Reports DataTable Post-Decryption Search & Format Persisten
       "nim",
       "prodi",
     ]);
+    const authEntry = screenAfterSave.entries.find((e) => e.id === acceptedAuth.id);
+    expect(authEntry?.itemTitles).toEqual(["Perbaikan modul autentikasi OAuth"]);
     expect(screenAfterSave.historyBounds).toMatchObject({
       earliestAcceptedDate: "2026-12-03",
       latestAcceptedDate: "2026-12-04",
