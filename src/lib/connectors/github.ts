@@ -14,6 +14,7 @@ const DEFAULT_MAX_RATE_LIMIT_RETRIES = 2;
 const BASE_BACKOFF_MS = 60_000;
 const MAX_WAIT_MS = 60_000;
 const GITHUB_API_ORIGIN = "https://api.github.com";
+export const DEFAULT_MAX_PAGES_PER_REPO = 30;
 
 export function truncateCommitMessage(raw: string): string {
   const firstLine = raw.split(/\r?\n/, 1)[0]?.trim() ?? "";
@@ -206,6 +207,7 @@ export async function fetchGitHubActivities(opts: {
   sleepImpl?: (ms: number) => Promise<void>;
   nowMs?: () => number;
   maxRateLimitRetries?: number;
+  maxPagesPerRepo?: number;
 }): Promise<ConnectorResult> {
   const repos = normalizeAllowedRepos(opts.allowedRepos);
   if (repos.length === 0) {
@@ -217,6 +219,10 @@ export async function fetchGitHubActivities(opts: {
   const nowMs = opts.nowMs ?? Date.now;
   const maxRateLimitRetries =
     opts.maxRateLimitRetries ?? DEFAULT_MAX_RATE_LIMIT_RETRIES;
+  const maxPages = Math.max(
+    1,
+    opts.maxPagesPerRepo ?? DEFAULT_MAX_PAGES_PER_REPO
+  );
 
   const accountLogin = opts.accountLogin.trim();
   if (!accountLogin) throw new Error("Login akun GitHub belum tersedia.");
@@ -243,7 +249,9 @@ export async function fetchGitHubActivities(opts: {
     if (sinceIso) commitsUrl.searchParams.set("since", sinceIso);
 
     let nextCommitsUrl: string | null = commitsUrl.toString();
-    while (nextCommitsUrl) {
+    let commitPages = 0;
+    while (nextCommitsUrl && commitPages < maxPages) {
+      commitPages += 1;
       const page = await fetchGitHubJsonPage({
         url: nextCommitsUrl,
         accessToken: opts.accessToken,
@@ -299,7 +307,9 @@ export async function fetchGitHubActivities(opts: {
     if (sinceIso) issuesUrl.searchParams.set("since", sinceIso);
 
     let nextIssuesUrl: string | null = issuesUrl.toString();
-    while (nextIssuesUrl) {
+    let issuePages = 0;
+    while (nextIssuesUrl && issuePages < maxPages) {
+      issuePages += 1;
       const page = await fetchGitHubJsonPage({
         url: nextIssuesUrl,
         accessToken: opts.accessToken,

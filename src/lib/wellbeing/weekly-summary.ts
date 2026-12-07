@@ -9,6 +9,10 @@ import {
   type DensityRuleCode,
 } from "@/db";
 import { formatLocalWorkDate } from "@/lib/sync/duration-estimator";
+import {
+  getUserSyncStatusPayload,
+  type SyncStatusPayload,
+} from "@/lib/sync/status";
 
 type DbInstance = ReturnType<typeof getDb>;
 
@@ -49,6 +53,17 @@ export interface WeeklyTriggeredSummaryItem {
   dates: string[];
 }
 
+export interface WeeklyAllTimeSummary {
+  totalDrafts: number;
+  acceptedCount: number;
+  pendingCount: number;
+  totalSourceItems: number;
+  totalMinutes: number;
+  earliestWorkDate: string | null;
+  latestWorkDate: string | null;
+  latestActiveWeekStart: string | null;
+}
+
 export interface WeeklySummaryData {
   weekStart: string;
   weekEnd: string;
@@ -65,6 +80,8 @@ export interface WeeklySummaryData {
   triggeredSummary: WeeklyTriggeredSummaryItem[];
   undismissedSignalDates: string[];
   nudgeVisible: boolean;
+  allTimeSummary: WeeklyAllTimeSummary;
+  syncStatus: SyncStatusPayload;
 }
 
 function shiftIsoDate(isoDate: string, deltaDays: number): string {
@@ -274,6 +291,51 @@ export async function getWeeklySummaryForUser(opts: {
     }
   }
 
+  const allTimeDraftRows = await db
+    .select({
+      workDate: draftEntries.workDate,
+      status: draftEntries.status,
+      durationMinutes: draftEntries.durationMinutes,
+      sourceItemCount: draftEntries.sourceItemCount,
+    })
+    .from(draftEntries)
+    .where(
+      and(
+        eq(draftEntries.userId, opts.userId),
+        ne(draftEntries.status, "dismissed")
+      )
+    );
+
+  let allTimeAcceptedCount = 0;
+  let allTimePendingCount = 0;
+  let allTimeSourceItems = 0;
+  let allTimeMinutes = 0;
+  let earliestWorkDate: string | null = null;
+  let latestWorkDate: string | null = null;
+
+  for (const row of allTimeDraftRows) {
+    if (row.status === "accepted") allTimeAcceptedCount += 1;
+    else if (row.status === "pending") allTimePendingCount += 1;
+
+    allTimeSourceItems += Math.max(1, row.sourceItemCount ?? 1);
+    allTimeMinutes += Math.max(0, row.durationMinutes);
+
+    if (!earliestWorkDate || row.workDate < earliestWorkDate) {
+      earliestWorkDate = row.workDate;
+    }
+    if (!latestWorkDate || row.workDate > latestWorkDate) {
+      latestWorkDate = row.workDate;
+    }
+  }
+
+  const latestActiveWeekStart = latestWorkDate
+    ? getMondayOfIsoWeek(latestWorkDate)
+    : null;
+  const syncStatus = await getUserSyncStatusPayload(opts.userId, {
+    db,
+    nowMs: now.getTime(),
+  });
+
   const days = dateList.map((date) => {
     const bucket = dayMap.get(date)!;
     return {
@@ -302,6 +364,17 @@ export async function getWeeklySummaryForUser(opts: {
     triggeredSummary: Array.from(triggeredAgg.values()),
     undismissedSignalDates,
     nudgeVisible: peakScore >= 1 && undismissedSignalDates.length > 0,
+    allTimeSummary: {
+      totalDrafts: allTimeDraftRows.length,
+      acceptedCount: allTimeAcceptedCount,
+      pendingCount: allTimePendingCount,
+      totalSourceItems: allTimeSourceItems,
+      totalMinutes: allTimeMinutes,
+      earliestWorkDate,
+      latestWorkDate,
+      latestActiveWeekStart,
+    },
+    syncStatus,
   };
 }
 

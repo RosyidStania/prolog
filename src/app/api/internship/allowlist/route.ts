@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull, lt, ne, or } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import {
@@ -6,6 +6,8 @@ import {
   type AllowlistedReposConfig,
   getDb,
   linkedAccounts,
+  syncStates,
+  users,
 } from "@/db";
 import { getRequestAuthUser } from "@/lib/auth/guard";
 import {
@@ -13,6 +15,7 @@ import {
   isValidRepoFullName,
   normalizeAllowedRepos,
 } from "@/lib/github/repos";
+import { ensureSyncStatesForUser } from "@/lib/sync/orchestrator";
 
 const repoDetailSchema = z.object({
   id: z.number().int().nonnegative(),
@@ -31,6 +34,7 @@ const allowlistSchema = z.object({
     }),
   repos: z.array(repoDetailSchema).max(200).optional(),
   privateReposOptIn: z.boolean().optional(),
+  resyncFullHistory: z.boolean().optional(),
 });
 
 export async function PATCH(request: NextRequest) {
@@ -117,11 +121,19 @@ export async function PATCH(request: NextRequest) {
     repos,
   };
 
+  const prevRepoSet = new Set(
+    (account.allowlistedRepos?.repos ?? []).map((r) => r.full_name.toLowerCase())
+  );
+  const addedRepos = normalizedNames.filter(
+    (name) => !prevRepoSet.has(name.toLowerCase())
+  );
+
+  const now = new Date();
   const [updated] = await db
     .update(linkedAccounts)
     .set({
       allowlistedRepos: nextAllowlistedRepos,
-      updatedAt: new Date(),
+      updatedAt: now,
     })
     .where(
       and(eq(linkedAccounts.id, account.id), eq(linkedAccounts.userId, user.id))
@@ -130,12 +142,65 @@ export async function PATCH(request: NextRequest) {
       allowlistedRepos: linkedAccounts.allowlistedRepos,
     });
 
+  await ensureSyncStatesForUser(db, user.id);
+
+  const shouldResetHistory =
+    normalizedNames.length > 0 &&
+    (addedRepos.length > 0 || parsed.data.resyncFullHistory === true);
+
+  if (shouldResetHistory) {
+    await db
+      .update(syncStates)
+      .set({
+        cursorToken: null,
+        errorMessage: null,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(syncStates.userId, user.id),
+          eq(syncStates.linkedAccountId, account.id),
+          eq(syncStates.source, "github")
+        )
+      );
+
+    await db
+      .update(syncStates)
+      .set({
+        status: "idle",
+        lockedUntil: null,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(syncStates.userId, user.id),
+          eq(syncStates.linkedAccountId, account.id),
+          eq(syncStates.source, "github"),
+          or(
+            ne(syncStates.status, "running"),
+            isNull(syncStates.lockedUntil),
+            lt(syncStates.lockedUntil, now)
+          )
+        )
+      );
+
+    await db
+      .update(users)
+      .set({
+        lastManualSyncAt: null,
+        updatedAt: now,
+      })
+      .where(eq(users.id, user.id));
+  }
+
   const savedConfig = updated.allowlistedRepos ?? nextAllowlistedRepos;
   return NextResponse.json(
     {
       allowedRepos: savedConfig.repos.map((r) => r.full_name),
       allowlistedRepos: savedConfig,
       privateReposOptIn: savedConfig.has_private_scope,
+      addedRepos,
+      historyReset: shouldResetHistory,
     },
     { status: 200, headers: { "Cache-Control": "no-store" } }
   );

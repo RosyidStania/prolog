@@ -371,4 +371,44 @@ describe("GitHub Metadata Connector (TC-S1-11, TC-S2-01..TC-S2-03)", () => {
     expect(result.activities).toHaveLength(TOTAL_PAGES);
     expect(result.activities.every((a) => a.metadata.unit_key === "octo/big")).toBe(true);
   });
+
+  it("omits since query param for full-history backfill and enforces maxPagesPerRepo cap", async () => {
+    const requestedUrls: string[] = [];
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input));
+      requestedUrls.push(url.toString());
+      if (!url.pathname.endsWith("/commits")) {
+        return new Response("[]", { status: 200 });
+      }
+      const page = Number(url.searchParams.get("page") ?? "1");
+      return new Response(
+        JSON.stringify([
+          {
+            sha: `sha-cap-${page}`,
+            commit: { message: `Commit ${page}`, author: { date: "2026-10-01T10:00:00Z" } },
+            author: { login: "octo" },
+          },
+        ]),
+        {
+          status: 200,
+          headers: {
+            link: `<https://api.github.com/repositories/1/commits?page=${page + 1}>; rel="next"`,
+          },
+        }
+      );
+    });
+
+    const result = await fetchGitHubActivities({
+      accessToken: "gho_testToken123",
+      allowedRepos: ["octo/history"],
+      accountLogin: "octo",
+      since: null,
+      maxPagesPerRepo: 2,
+      fetchImpl: fetchMock,
+    });
+
+    const firstCommitUrl = new URL(requestedUrls[0]);
+    expect(firstCommitUrl.searchParams.has("since")).toBe(false);
+    expect(result.activities).toHaveLength(2);
+  });
 });

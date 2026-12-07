@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireAuthUser, UnauthorizedError } from "@/lib/auth/guard";
 import {
   acceptAllPendingDraftsForDate,
+  acceptAllPendingDraftsForUser,
   acceptDraftForUser,
   createManualActivityForUser,
   createManualActivitySchema,
@@ -88,6 +89,19 @@ export async function acceptAllDraftsAction(input: {
     return { ok: true, data };
   } catch (err) {
     return handleActionError(err, "Gagal menerima semua draf.");
+  }
+}
+
+export async function acceptAllHistoryDraftsAction(): Promise<
+  ActionResult<{ acceptedIds: string[]; count: number; dateCount: number }>
+> {
+  try {
+    const user = await requireAuthUser();
+    const data = await acceptAllPendingDraftsForUser(user.id);
+    safeRevalidateDraftRoutes();
+    return { ok: true, data };
+  } catch (err) {
+    return handleActionError(err, "Gagal menerima semua draf riwayat.");
   }
 }
 

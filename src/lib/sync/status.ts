@@ -47,14 +47,22 @@ export async function getUserSyncStatusPayload(
   }
 
   return {
-    syncStates: rows.map((row) => ({
-      linkedAccountId: row.linkedAccountId,
-      source: row.source,
-      status: row.status,
-      lastSyncedAt: row.lastSyncedAt ? row.lastSyncedAt.toISOString() : null,
-      errorMessage: row.errorMessage ?? null,
-      lockedUntil: row.lockedUntil ? row.lockedUntil.toISOString() : null,
-    })),
+    syncStates: rows.map((row) => {
+      const lockExpired =
+        row.status === "running" &&
+        (!row.lockedUntil || row.lockedUntil.getTime() < nowMs);
+      return {
+        linkedAccountId: row.linkedAccountId,
+        source: row.source,
+        status: lockExpired ? "idle" : row.status,
+        lastSyncedAt: row.lastSyncedAt ? row.lastSyncedAt.toISOString() : null,
+        errorMessage: row.errorMessage ?? null,
+        lockedUntil:
+          lockExpired || !row.lockedUntil
+            ? null
+            : row.lockedUntil.toISOString(),
+      };
+    }),
     lastManualSyncAt: lastManualSyncAt ? lastManualSyncAt.toISOString() : null,
     cooldownRemainingSeconds,
   };

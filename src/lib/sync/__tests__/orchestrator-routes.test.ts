@@ -446,4 +446,114 @@ describe("Sprint 2B: Sync Orchestrator, Cron Security & Manual Throttle (TC-S2-0
     );
     expect(triggerBRes.status).toBe(202);
   });
+
+  it("F5-01: pulls full GitHub commit history when cursorToken is null, preserves cursor when allowlist is empty, and normalizes expired sync locks", async () => {
+    expect(orchestrator.resolveGitHubSince(null)).toBeNull();
+    expect(
+      orchestrator.resolveGitHubSince("2026-12-04T09:30:00.000Z")?.toISOString()
+    ).toBe("2026-12-04T09:25:00.000Z");
+
+    const { user, account, state, cookie } = await seedGitHubSyncAccount({
+      cursorToken: null,
+    });
+
+    // Empty allowlist must NOT advance cursorToken to nowIso
+    await db
+      .update(linkedAccounts)
+      .set({ allowlistedRepos: { has_private_scope: false, repos: [] } })
+      .where(eq(linkedAccounts.id, account.id));
+
+    await runCronSyncBatch({
+      db,
+      userIds: [user.id],
+      nowMs: () => Date.parse("2026-12-07T10:00:00Z"),
+      fetchImpl: async () => new Response("[]", { status: 200 }),
+    });
+
+    const [stateAfterEmpty] = await db
+      .select()
+      .from(syncStates)
+      .where(eq(syncStates.id, state.id));
+    expect(stateAfterEmpty.cursorToken).toBeNull();
+
+    // Re-add repo and sync commits from months ago without since query param
+    await db
+      .update(linkedAccounts)
+      .set({
+        allowlistedRepos: {
+          has_private_scope: false,
+          repos: [
+            {
+              id: 101,
+              full_name: "octostudent/prolog",
+              is_private: false,
+              owner_type: "User",
+            },
+          ],
+        },
+      })
+      .where(eq(linkedAccounts.id, account.id));
+
+    let sawSinceParam = true;
+    const batchResult = await runCronSyncBatch({
+      db,
+      userIds: [user.id],
+      nowMs: () => Date.parse("2026-12-07T10:05:00Z"),
+      fetchImpl: async (input) => {
+        const url = new URL(String(input));
+        if (url.pathname.endsWith("/commits")) {
+          sawSinceParam = url.searchParams.has("since");
+          return new Response(
+            JSON.stringify([
+              {
+                sha: "old1",
+                html_url: "https://github.com/octostudent/prolog/commit/old1",
+                commit: {
+                  message: "feat: initial setup",
+                  author: { date: "2026-06-15T09:00:00Z" },
+                },
+                author: { login: "octostudent" },
+              },
+              {
+                sha: "old2",
+                html_url: "https://github.com/octostudent/prolog/commit/old2",
+                commit: {
+                  message: "feat: add schema",
+                  author: { date: "2026-06-15T09:20:00Z" },
+                },
+                author: { login: "octostudent" },
+              },
+            ]),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        return new Response("[]", { status: 200 });
+      },
+    });
+
+    expect(batchResult.processed).toBe(1);
+    expect(sawSinceParam).toBe(false);
+    expect(batchResult.results[0]?.activitiesUpserted).toBe(2);
+
+    // Expired "running" lock is surfaced as "idle" to prevent UI freeze
+    await db
+      .update(syncStates)
+      .set({
+        status: "running",
+        lockedUntil: new Date(Date.now() - 60_000),
+      })
+      .where(eq(syncStates.id, state.id));
+
+    const statusRes = await syncStatusGet(
+      new NextRequest("http://localhost:3000/api/sync/status", {
+        headers: { cookie },
+      })
+    );
+    expect(statusRes.status).toBe(200);
+    const statusBody = (await statusRes.json()) as {
+      syncStates: Array<{ status: string; lockedUntil: string | null }>;
+    };
+    expect(statusBody.syncStates[0]?.status).toBe("idle");
+    expect(statusBody.syncStates[0]?.lockedUntil).toBeNull();
+  });
 });

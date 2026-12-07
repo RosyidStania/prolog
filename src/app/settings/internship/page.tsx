@@ -330,6 +330,7 @@ function SettingsContent() {
           allowedRepos: selectedList,
           repos: repoDetails,
           privateReposOptIn: hasPrivateScope,
+          resyncFullHistory: true,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -340,10 +341,20 @@ function SettingsContent() {
         toast.error(data.error ?? "Gagal menyimpan pilihan repository.");
         return;
       }
+      const savedCount = data.allowedRepos?.length ?? 0;
       setSelectedRepos(new Set(data.allowedRepos ?? []));
-      toast.success(
-        `Pilihan repository tersimpan (${data.allowedRepos?.length ?? 0} aktif).`
-      );
+      if (savedCount > 0) {
+        await fetch("/api/sync", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ sources: ["github"] }),
+        }).catch(() => null);
+        toast.success(
+          `Pilihan repository tersimpan (${savedCount} aktif). Menarik seluruh riwayat commit di latar belakang.`
+        );
+      } else {
+        toast.success("Pilihan repository tersimpan (0 aktif).");
+      }
     } catch {
       toast.error("Tidak dapat terhubung ke server.");
     } finally {

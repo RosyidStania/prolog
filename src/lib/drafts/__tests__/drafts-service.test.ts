@@ -30,6 +30,7 @@ import {
 import { materializeDraftsForUser } from "@/lib/sync/draft-materializer";
 import {
   acceptAllPendingDraftsForDate,
+  acceptAllPendingDraftsForUser,
   acceptDraftForUser,
   createManualActivityForUser,
   createManualActivitySchema,
@@ -493,5 +494,79 @@ describe("Sprint 2C: Drafts Service, Manual Activity, Undo & Mode Toggle (TC-S2-
     expect(decryptSensitiveText(rawRow.summary)).toBe(
       "Meninjau alur onboarding bersama mentor desain"
     );
+  });
+
+  it("F5-03: reports cross-date pendingBacklog and supports acceptAllPendingDraftsForUser across all dates", async () => {
+    const userA = await createStudent();
+    const userB = await createStudent();
+
+    await db.insert(draftEntries).values([
+      {
+        userId: userA.id,
+        workDate: "2026-12-01",
+        source: "github",
+        category: "coding",
+        title: encryptSensitiveText("RosyidStania/prolog"),
+        summary: encryptSensitiveText("8 commit pada RosyidStania/prolog"),
+        durationMinutes: 120,
+        sourceItemCount: 8,
+        status: "pending",
+      },
+      {
+        userId: userA.id,
+        workDate: "2026-12-02",
+        source: "github",
+        category: "coding",
+        title: encryptSensitiveText("RosyidStania/prolog"),
+        summary: encryptSensitiveText("38 commit pada RosyidStania/prolog"),
+        durationMinutes: 300,
+        sourceItemCount: 38,
+        status: "pending",
+      },
+      {
+        userId: userB.id,
+        workDate: "2026-12-01",
+        source: "github",
+        category: "coding",
+        title: encryptSensitiveText("other/repo"),
+        summary: encryptSensitiveText("5 commit"),
+        durationMinutes: 60,
+        sourceItemCount: 5,
+        status: "pending",
+      },
+    ]);
+
+    const todayView = await getDraftsDayDataForUser({
+      userId: userA.id,
+      workDate: "2026-12-07",
+      db,
+    });
+    expect(todayView.pendingBacklog.totalPendingDrafts).toBe(2);
+    expect(todayView.pendingBacklog.totalPendingSourceItems).toBe(46);
+    expect(todayView.pendingBacklog.totalPendingDates).toBe(2);
+    expect(todayView.pendingBacklog.otherDates.map((d) => d.workDate)).toEqual([
+      "2026-12-02",
+      "2026-12-01",
+    ]);
+
+    const bulk = await acceptAllPendingDraftsForUser(userA.id, db);
+    expect(bulk.count).toBe(2);
+    expect(bulk.dateCount).toBe(2);
+
+    const afterBulk = await getDraftsDayDataForUser({
+      userId: userA.id,
+      workDate: "2026-12-07",
+      db,
+    });
+    expect(afterBulk.pendingBacklog.totalPendingDrafts).toBe(0);
+    expect(afterBulk.pendingBacklog.otherDates).toHaveLength(0);
+
+    // User B remains untouched
+    const userBView = await getDraftsDayDataForUser({
+      userId: userB.id,
+      workDate: "2026-12-07",
+      db,
+    });
+    expect(userBView.pendingBacklog.totalPendingDrafts).toBe(1);
   });
 });

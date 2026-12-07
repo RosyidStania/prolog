@@ -122,6 +122,20 @@ export function resolveOverlapSince(
   return new Date(nowMs - DEFAULT_LOOKBACK_MS);
 }
 
+/**
+ * GitHub uses full-history ingestion (`since: null`) until an initial cursor
+ * is recorded from a non-empty allowlist, then resumes with 5-minute overlap.
+ */
+export function resolveGitHubSince(cursorToken: string | null): Date | null {
+  if (cursorToken) {
+    const parsed = Date.parse(cursorToken);
+    if (Number.isFinite(parsed)) {
+      return new Date(Math.max(0, parsed - CURSOR_OVERLAP_MS));
+    }
+  }
+  return null;
+}
+
 function isRelinkError(err: unknown): boolean {
   return (
     err instanceof GitHubRelinkRequiredError ||
@@ -350,7 +364,7 @@ async function executeSourceConnector(
     });
 
     const accountLogin = target.accountLabel.replace(/^@/, "").trim();
-    const since = resolveOverlapSince(target.cursorToken, opts.nowMs);
+    const since = resolveGitHubSince(target.cursorToken);
 
     const res = await fetchGitHubActivities({
       accessToken,
@@ -366,7 +380,10 @@ async function executeSourceConnector(
 
     return {
       ...res,
-      nextCursorToStore: res.nextCursor ?? nowIso,
+      nextCursorToStore:
+        target.allowlistedRepos.length === 0
+          ? target.cursorToken
+          : (res.nextCursor ?? nowIso),
     };
   }
 
@@ -502,42 +519,53 @@ export async function processLockedSyncTarget(
       });
     }
 
-    // Idempotent upsert into activities (never stores raw diff/content)
+    // Idempotent batch upsert into activities (never stores raw diff/content)
+    const dedupedByKey = new Map<
+      string,
+      (typeof connectorResult.activities)[number]
+    >();
     for (const act of connectorResult.activities) {
-      const encryptedTitle = encryptSensitiveText(act.title);
-      const cleanMetadata = sanitizeRawMetadata({
-        ...act.metadata,
-        ...(act.externalUrl && !act.metadata?.html_url && !act.metadata?.html_link
-          ? { external_url: act.externalUrl }
-          : {}),
-      });
+      dedupedByKey.set(`${act.source}::${act.externalId}`, act);
+    }
+    const dedupedActivities = Array.from(dedupedByKey.values());
+    const UPSERT_CHUNK_SIZE = 100;
+
+    for (let i = 0; i < dedupedActivities.length; i += UPSERT_CHUNK_SIZE) {
+      const chunk = dedupedActivities.slice(i, i + UPSERT_CHUNK_SIZE);
+      const rows = chunk.map((act) => ({
+        userId: target.userId,
+        linkedAccountId: target.linkedAccountId,
+        source: act.source,
+        externalId: act.externalId,
+        category: act.category,
+        title: encryptSensitiveText(act.title),
+        startedAt: act.occurredAt,
+        endedAt: act.endedAt,
+        durationMinutes: act.durationMinutes,
+        isDurationEstimated: act.source === "github" || act.source === "drive",
+        rawMetadata: sanitizeRawMetadata({
+          ...act.metadata,
+          ...(act.externalUrl &&
+          !act.metadata?.html_url &&
+          !act.metadata?.html_link
+            ? { external_url: act.externalUrl }
+            : {}),
+        }),
+        updatedAt: now,
+      }));
 
       await db
         .insert(activities)
-        .values({
-          userId: target.userId,
-          linkedAccountId: target.linkedAccountId,
-          source: act.source,
-          externalId: act.externalId,
-          category: act.category,
-          title: encryptedTitle,
-          startedAt: act.occurredAt,
-          endedAt: act.endedAt,
-          durationMinutes: act.durationMinutes,
-          isDurationEstimated:
-            act.source === "github" || act.source === "drive",
-          rawMetadata: cleanMetadata,
-          updatedAt: now,
-        })
+        .values(rows)
         .onConflictDoUpdate({
           target: [activities.userId, activities.source, activities.externalId],
           set: {
-            linkedAccountId: target.linkedAccountId,
-            category: act.category,
-            title: encryptedTitle,
-            startedAt: act.occurredAt,
-            endedAt: act.endedAt,
-            rawMetadata: cleanMetadata,
+            linkedAccountId: sql`excluded.linked_account_id`,
+            category: sql`excluded.category`,
+            title: sql`excluded.title`,
+            startedAt: sql`excluded.started_at`,
+            endedAt: sql`excluded.ended_at`,
+            rawMetadata: sql`excluded.raw_metadata`,
             updatedAt: now,
           },
         });

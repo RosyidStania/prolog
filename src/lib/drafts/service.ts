@@ -183,6 +183,20 @@ export interface DraftDailyWellbeing {
   triggeredReasons: string[];
 }
 
+export interface DraftPendingDateItem {
+  workDate: string;
+  draftCount: number;
+  sourceItemCount: number;
+  totalMinutes: number;
+}
+
+export interface DraftPendingBacklog {
+  totalPendingDrafts: number;
+  totalPendingSourceItems: number;
+  totalPendingDates: number;
+  otherDates: DraftPendingDateItem[];
+}
+
 export interface DraftsDayData {
   workDate: string;
   timezone: string;
@@ -192,6 +206,7 @@ export interface DraftsDayData {
   syncStatus: SyncStatusPayload;
   setupReadiness: DraftSetupReadiness;
   dailyWellbeing: DraftDailyWellbeing;
+  pendingBacklog: DraftPendingBacklog;
 }
 
 function decryptSafe(value: string): string {
@@ -457,6 +472,51 @@ export async function getDraftsDayDataForUser(opts: {
 
   const syncStatus = await getUserSyncStatusPayload(opts.userId, { db });
 
+  const allPendingRows = await db
+    .select({
+      workDate: draftEntries.workDate,
+      sourceItemCount: draftEntries.sourceItemCount,
+      durationMinutes: draftEntries.durationMinutes,
+    })
+    .from(draftEntries)
+    .where(
+      and(
+        eq(draftEntries.userId, opts.userId),
+        eq(draftEntries.status, "pending")
+      )
+    );
+
+  const backlogByDate = new Map<string, DraftPendingDateItem>();
+  let totalPendingDrafts = 0;
+  let totalPendingSourceItems = 0;
+
+  for (const row of allPendingRows) {
+    totalPendingDrafts += 1;
+    const itemCount = Math.max(1, row.sourceItemCount ?? 1);
+    totalPendingSourceItems += itemCount;
+
+    const existing = backlogByDate.get(row.workDate);
+    if (existing) {
+      existing.draftCount += 1;
+      existing.sourceItemCount += itemCount;
+      existing.totalMinutes += Math.max(0, row.durationMinutes);
+    } else {
+      backlogByDate.set(row.workDate, {
+        workDate: row.workDate,
+        draftCount: 1,
+        sourceItemCount: itemCount,
+        totalMinutes: Math.max(0, row.durationMinutes),
+      });
+    }
+  }
+
+  const allPendingDates = Array.from(backlogByDate.values()).sort((a, b) =>
+    b.workDate.localeCompare(a.workDate)
+  );
+  const otherDates = allPendingDates.filter(
+    (item) => item.workDate !== activeWorkDate
+  );
+
   return {
     workDate: activeWorkDate,
     timezone,
@@ -479,6 +539,12 @@ export async function getDraftsDayDataForUser(opts: {
       triggeredReasons: (signalRow?.triggeredRules ?? []).map(
         (rule) => rule.reason
       ),
+    },
+    pendingBacklog: {
+      totalPendingDrafts,
+      totalPendingSourceItems,
+      totalPendingDates: allPendingDates.length,
+      otherDates,
     },
   };
 }
@@ -531,6 +597,33 @@ export async function acceptAllPendingDraftsForDate(
   return {
     acceptedIds: rows.map((r) => r.id),
     count: rows.length,
+  };
+}
+
+export async function acceptAllPendingDraftsForUser(
+  userId: string,
+  dbOverride?: DbInstance
+): Promise<{ acceptedIds: string[]; count: number; dateCount: number }> {
+  const db = dbOverride ?? getDb();
+  const now = new Date();
+
+  const rows = await db
+    .update(draftEntries)
+    .set({
+      status: "accepted",
+      acceptedAt: now,
+      updatedAt: now,
+    })
+    .where(
+      and(eq(draftEntries.userId, userId), eq(draftEntries.status, "pending"))
+    )
+    .returning({ id: draftEntries.id, workDate: draftEntries.workDate });
+
+  const dateCount = new Set(rows.map((r) => r.workDate)).size;
+  return {
+    acceptedIds: rows.map((r) => r.id),
+    count: rows.length,
+    dateCount,
   };
 }
 

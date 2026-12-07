@@ -54,6 +54,12 @@ interface ReportsClientProps {
   data: ReportsScreenData;
 }
 
+function shiftIsoDate(isoDate: string, deltaDays: number): string {
+  const dt = new Date(`${isoDate}T12:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  return dt.toISOString().slice(0, 10);
+}
+
 function formatMinutesReadable(minutes: number): string {
   if (minutes === 0) return "0 mnt";
   if (minutes < 60) return `${minutes} mnt`;
@@ -76,17 +82,6 @@ export function ReportsClient({ data }: ReportsClientProps) {
   const [keyword, setKeyword] = useState(data.filters.query);
   const [sortBy, setSortBy] = useState<LogbookSortField>(data.filters.sortBy);
   const [sortDir, setSortDir] = useState<LogbookSortDir>(data.filters.sortDir);
-
-  if (prevData !== data) {
-    setPrevData(data);
-    setEntries(data.entries);
-    setTemplate(data.exportTemplate);
-    setCustomFields(data.customFields);
-    setKeyword(data.filters.query);
-    setSortBy(data.filters.sortBy);
-    setSortDir(data.filters.sortDir);
-  }
-
   const [periodStart, setPeriodStart] = useState(data.periodStart);
   const [periodEnd, setPeriodEnd] = useState(data.periodEnd);
   const [category, setCategory] = useState<ActivityCategory | "all">(
@@ -98,6 +93,21 @@ export function ReportsClient({ data }: ReportsClientProps) {
   const [accountId, setAccountId] = useState<string | "all">(
     data.filters.accountId
   );
+
+  if (prevData !== data) {
+    setPrevData(data);
+    setEntries(data.entries);
+    setTemplate(data.exportTemplate);
+    setCustomFields(data.customFields);
+    setKeyword(data.filters.query);
+    setSortBy(data.filters.sortBy);
+    setSortDir(data.filters.sortDir);
+    setPeriodStart(data.periodStart);
+    setPeriodEnd(data.periodEnd);
+    setCategory(data.filters.category);
+    setSource(data.filters.source);
+    setAccountId(data.filters.accountId);
+  }
 
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [formatPanelOpen, setFormatPanelOpen] = useState(false);
@@ -1087,6 +1097,45 @@ export function ReportsClient({ data }: ReportsClientProps) {
 
             <button
               type="button"
+              onClick={() => {
+                const allStart =
+                  data.historyBounds.earliestAcceptedDate ??
+                  data.internship?.startDate ??
+                  "2020-01-01";
+                const allEnd =
+                  data.historyBounds.latestAcceptedDate &&
+                  data.historyBounds.latestAcceptedDate >
+                    data.historyBounds.todayDate
+                    ? data.historyBounds.latestAcceptedDate
+                    : data.historyBounds.todayDate;
+                setPeriodStart(allStart);
+                setPeriodEnd(allEnd);
+                applySqlFilters({ start: allStart, end: allEnd });
+              }}
+              className="inline-flex min-h-[42px] items-center rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
+            >
+              Semua Riwayat
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const recentStart = shiftIsoDate(
+                  data.historyBounds.todayDate,
+                  -29
+                );
+                const recentEnd = data.historyBounds.todayDate;
+                setPeriodStart(recentStart);
+                setPeriodEnd(recentEnd);
+                applySqlFilters({ start: recentStart, end: recentEnd });
+              }}
+              className="inline-flex min-h-[42px] items-center rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+            >
+              30 Hari Terakhir
+            </button>
+
+            <button
+              type="button"
               aria-expanded={filtersOpen}
               onClick={() => setFiltersOpen((v) => !v)}
               className={cn(
@@ -1239,14 +1288,17 @@ export function ReportsClient({ data }: ReportsClientProps) {
               Belum ada draf yang diterima pada rentang tanggal ini.
             </p>
             <p className="text-xs text-muted-foreground mt-1.5 max-w-md mx-auto">
-              Tinjau dan terima draf aktivitas harian agar masuk ke tabel ini
-              dan siap diekspor ke Excel (.xlsx).
+              {data.historyBounds.totalPendingAllTime > 0
+                ? `${data.historyBounds.totalPendingAllTime} draf aktivitas masih berstatus menunggu tinjauan. Setujui di halaman Draf Hari Ini agar masuk ke tabel Logbook dan siap diekspor ke Excel (.xlsx).`
+                : "Tinjau dan terima draf aktivitas harian agar masuk ke tabel ini dan siap diekspor ke Excel (.xlsx)."}
             </p>
             <Link
               href="/drafts/today"
               className="mt-5 inline-flex min-h-[42px] items-center justify-center rounded-[var(--radius-button)] bg-primary px-4 text-xs sm:text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity"
             >
-              Ke Draf Hari Ini
+              {data.historyBounds.totalPendingAllTime > 0
+                ? `Tinjau ${data.historyBounds.totalPendingAllTime} Draf Menunggu`
+                : "Ke Draf Hari Ini"}
             </Link>
           </div>
         ) : (

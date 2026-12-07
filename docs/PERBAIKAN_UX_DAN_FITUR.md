@@ -25,6 +25,7 @@ Dokumen ini menjadi daftar pelacakan terpusat untuk membenahi kebingungan alur p
 | **Fase 2** | Penyederhanaan Alur Logbook & Kelengkapan Edit | 4 | P1 (Tinggi) | Hari 2–3 | Selesai (4/4) |
 | **Fase 3** | Bahasa Manusiawi, Format Prodi & Integrasi Lengkap | 3 | P1 (Menengah-Tinggi) | Hari 3–4 | Selesai (3/3) |
 | **Fase 4** | Paket Kesiapan Penjurian Lomba (UN SDG 3) | 3 | P1 (Lomba) | Hari 4–5 | Selesai (3/3) |
+| **Fase 5** | Sinkronisasi Penuh Riwayat Repository & Navigasi Lintas Tanggal | 3 | P0 (Integrasi) | 2026-12-07 | Selesai (3/3) |
 
 ---
 
@@ -232,6 +233,51 @@ Fokus fase ini adalah memastikan dewan juri langsung memahami nilai produk dan d
 
 ---
 
+## Fase 5 — Sinkronisasi Penuh Riwayat Repository & Navigasi Lintas Tanggal (P0)
+
+Fokus fase ini adalah memastikan seluruh commit, PR, dan issue sejak awal repository dibuat benar-benar ditarik dan mudah ditemukan oleh mahasiswa.
+
+### - [x] `F5-01` — Tarik Riwayat Penuh Commit Sejak Awal Repository (`since: null`) & Normalisasi Lock Kedaluwarsa
+- **Masalah Saat Ini:** Sinkronisasi awal GitHub memakai batas 7 hari (`DEFAULT_LOOKBACK_MS`), memajukan `cursor_token` meski `allowlisted_repos` kosong, dan status `"running"` dengan `lockedUntil` kedaluwarsa membuat tombol sync tetap terkunci.
+- **Solusi Perbaikan:**
+  - Gunakan `resolveGitHubSince(cursorToken)` (`null` ketika `cursorToken` kosong) dengan pengaman pagination `DEFAULT_MAX_PAGES_PER_REPO = 30` (hingga 3.000 item per repo) dan batch upsert di `orchestrator.ts` / `draft-materializer.ts`.
+  - Jangan memajukan `cursor_token` saat allowlist masih kosong, dan normalisasi `status: "idle"` pada `getUserSyncStatusPayload` bila `lockedUntil` sudah lewat.
+- **File Terkait:**
+  - `src/lib/connectors/github.ts`
+  - `src/lib/sync/orchestrator.ts`
+  - `src/lib/sync/draft-materializer.ts`
+  - `src/lib/sync/status.ts`
+- **Kriteria Selesai:** Seluruh commit mahasiswa sejak awal pembuatan repository tertarik utuh secara idempoten.
+
+### - [x] `F5-02` — Reset Kursor & Auto-Sync Otomatis Saat Menyimpan Pilihan Repository
+- **Masalah Saat Ini:** Mengklik **Simpan Pilihan Repository** tidak mereset `cursor_token` GitHub maupun menjalankan sinkronisasi otomatis, sehingga commit lama sebelum allowlist disimpan terus terlewati.
+- **Solusi Perbaikan:**
+  - Reset `sync_states.cursor_token` GitHub ke `null` dan reset cooldown manual di `PATCH /api/internship/allowlist` saat ada repo baru atau `resyncFullHistory: true`.
+  - Panggil `POST /api/sync` (`sources: ["github"]`) otomatis dari `/settings/internship` dan `/onboarding` setelah allowlist berhasil disimpan.
+- **File Terkait:**
+  - `src/app/api/internship/allowlist/route.ts`
+  - `src/app/settings/internship/page.tsx`
+  - `src/app/onboarding/page.tsx`
+- **Kriteria Selesai:** Begitu pengguna mencentang repository lalu klik simpan, seluruh riwayat commit langsung ditarik di latar belakang tanpa klik sync manual terpisah.
+
+### - [x] `F5-03` — Pintasan Riwayat Lintas Tanggal, Sinkronisasi di Ringkasan Mingguan & Preset "Semua Riwayat" Logbook
+- **Masalah Saat Ini:** Halaman `/drafts/today`, `/summary/weekly`, dan `/reports` default hanya menampilkan hari ini / pekan berjalan / 30 hari terakhir sehingga commit minggu atau bulan sebelumnya tampak "kosong".
+- **Solusi Perbaikan:**
+  - Tampilkan banner daftar tanggal beraktivitas lain + tombol `Terima Semua Riwayat` di `/drafts/today`.
+  - Tambahkan kartu **Total Riwayat Tercatat (Sejak Awal Repository)**, tombol `Sync sekarang`, dan pintasan `Lihat Pekan Beraktivitas Terakhir` di `/summary/weekly`.
+  - Perluas rentang default `/reports` mencakup tanggal entri diterima paling awal dan tambahkan preset tombol `Semua Riwayat` serta `30 Hari Terakhir`.
+- **File Terkait:**
+  - `src/lib/drafts/service.ts`
+  - `src/actions/drafts.ts`
+  - `src/components/drafts/drafts-today-client.tsx`
+  - `src/lib/wellbeing/weekly-summary.ts`
+  - `src/components/summary/weekly-summary-client.tsx`
+  - `src/lib/reports/service.ts`
+  - `src/components/reports/reports-client.tsx`
+- **Kriteria Selesai:** Seluruh riwayat commit historis mudah ditemukan, disetujui massal, dilihat lintas pekan, dan diekspor ke `.xlsx`.
+
+---
+
 ## Tabel Log Tracking Eksekusi
 
 | ID | Fase | Judul Singkat | Status | Tanggal Selesai | Commit | Catatan |
@@ -248,9 +294,12 @@ Fokus fase ini adalah memastikan dewan juri langsung memahami nilai produk dan d
 | `F3-01` | 3 | Ganti istilah teknis ke bahasa mahasiswa | `[x]` | 2026-12-07 | `5b6555f` | Fase 3 selesai |
 | `F3-02` | 3 | Satu tombol simpan & preview kop di Format Prodi | `[x]` | 2026-12-07 | `5b6555f` | Fase 3 selesai |
 | `F3-03` | 3 | Sinkronisasi Drive, `source_config` & multi-akun UI | `[x]` | 2026-12-07 | `5b6555f` | Fase 3 selesai |
-| `F4-01` | 4 | Landing page publik di `/` | `[x]` | 2026-12-07 | — | Fase 4 selesai (15/15 tuntas) |
-| `F4-02` | 4 | Tombol 1-klik Coba Akun Demo | `[x]` | 2026-12-07 | — | Fase 4 selesai (15/15 tuntas) |
-| `F4-03` | 4 | Indikator ritme jam kerja harian SDG 3 di `/drafts/today` | `[x]` | 2026-12-07 | — | Fase 4 selesai (15/15 tuntas) |
+| `F4-01` | 4 | Landing page publik di `/` | `[x]` | 2026-12-07 | `7cd3b99` | Fase 4 selesai |
+| `F4-02` | 4 | Tombol 1-klik Coba Akun Demo | `[x]` | 2026-12-07 | `7cd3b99` | Fase 4 selesai |
+| `F4-03` | 4 | Indikator ritme jam kerja harian SDG 3 di `/drafts/today` | `[x]` | 2026-12-07 | `7cd3b99` | Fase 4 selesai |
+| `F5-01` | 5 | Tarik riwayat penuh commit sejak awal repo & normalisasi lock | `[x]` | 2026-12-07 | — | Fase 5 selesai |
+| `F5-02` | 5 | Reset kursor & auto-sync saat simpan allowlist repo | `[x]` | 2026-12-07 | — | Fase 5 selesai |
+| `F5-03` | 5 | Pintasan riwayat lintas tanggal, sync mingguan & preset Logbook | `[x]` | 2026-12-07 | — | Fase 5 selesai |
 
 ---
 

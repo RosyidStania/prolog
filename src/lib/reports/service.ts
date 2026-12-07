@@ -44,6 +44,14 @@ export interface AcceptedLogbookQuery {
   now?: Date;
 }
 
+export interface ReportsHistoryBounds {
+  earliestAcceptedDate: string | null;
+  latestAcceptedDate: string | null;
+  totalAcceptedAllTime: number;
+  totalPendingAllTime: number;
+  todayDate: string;
+}
+
 export interface ReportsScreenData {
   periodStart: string;
   periodEnd: string;
@@ -56,6 +64,7 @@ export interface ReportsScreenData {
   exportTemplate: ExportTemplateConfig;
   accounts: Pick<LinkedAccountDTO, "id" | "provider" | "accountLabel" | "status">[];
   reportHistory: ReportDTO[];
+  historyBounds: ReportsHistoryBounds;
   filters: {
     category: ActivityCategory | "all";
     source: ActivitySource | "all";
@@ -140,14 +149,53 @@ export async function getReportsScreenDataForUser(
   const todayLocal = formatLocalWorkDate(now, timezone);
   const defaultStart = shiftIsoDate(todayLocal, -29);
 
+  const boundRows = await db
+    .select({
+      workDate: draftEntries.workDate,
+      status: draftEntries.status,
+    })
+    .from(draftEntries)
+    .where(eq(draftEntries.userId, opts.userId));
+
+  let earliestAcceptedDate: string | null = null;
+  let latestAcceptedDate: string | null = null;
+  let totalAcceptedAllTime = 0;
+  let totalPendingAllTime = 0;
+
+  for (const row of boundRows) {
+    if (row.status === "accepted") {
+      totalAcceptedAllTime += 1;
+      if (!earliestAcceptedDate || row.workDate < earliestAcceptedDate) {
+        earliestAcceptedDate = row.workDate;
+      }
+      if (!latestAcceptedDate || row.workDate > latestAcceptedDate) {
+        latestAcceptedDate = row.workDate;
+      }
+    } else if (row.status === "pending") {
+      totalPendingAllTime += 1;
+    }
+  }
+
+  const historyBounds: ReportsHistoryBounds = {
+    earliestAcceptedDate,
+    latestAcceptedDate,
+    totalAcceptedAllTime,
+    totalPendingAllTime,
+    todayDate: todayLocal,
+  };
+
   let periodStart =
     opts.periodStart && ISO_DATE_RE.test(opts.periodStart)
       ? opts.periodStart
-      : defaultStart;
+      : earliestAcceptedDate && earliestAcceptedDate < defaultStart
+        ? earliestAcceptedDate
+        : defaultStart;
   let periodEnd =
     opts.periodEnd && ISO_DATE_RE.test(opts.periodEnd)
       ? opts.periodEnd
-      : todayLocal;
+      : latestAcceptedDate && latestAcceptedDate > todayLocal
+        ? latestAcceptedDate
+        : todayLocal;
 
   if (periodStart > periodEnd) {
     const tmp = periodStart;
@@ -205,6 +253,7 @@ export async function getReportsScreenDataForUser(
         periodStart,
         periodEnd,
         [],
+        historyBounds,
         { category: categoryFilter, source: sourceFilter, accountId: accountIdFilter, query: keywordQuery, sortBy, sortDir }
       );
     }
@@ -348,6 +397,7 @@ export async function getReportsScreenDataForUser(
     periodStart,
     periodEnd,
     entries,
+    historyBounds,
     {
       category: categoryFilter,
       source: sourceFilter,
@@ -367,6 +417,7 @@ async function buildReportsResponseWithEntries(
   periodStart: string,
   periodEnd: string,
   entries: LogbookEntryRow[],
+  historyBounds: ReportsHistoryBounds,
   filters: ReportsScreenData["filters"]
 ): Promise<ReportsScreenData> {
   const [internshipRow] = await db
@@ -437,6 +488,7 @@ async function buildReportsResponseWithEntries(
     exportTemplate,
     accounts,
     reportHistory,
+    historyBounds,
     filters,
   };
 }

@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import {
   acceptAllDraftsAction,
+  acceptAllHistoryDraftsAction,
   acceptDraftAction,
   createManualActivityAction,
   dismissDraftAction,
@@ -147,6 +148,7 @@ export function DraftsTodayClient({
   const [submittingManual, setSubmittingManual] = useState(false);
   const [switchingMode, setSwitchingMode] = useState(false);
   const [acceptingAll, setAcceptingAll] = useState(false);
+  const [acceptingHistory, setAcceptingHistory] = useState(false);
   const [activeStatusTab, setActiveStatusTab] = useState<"pending" | "accepted">(
     () =>
       initialData.drafts.some((d) => d.status === "pending") ||
@@ -345,6 +347,40 @@ export function DraftsTodayClient({
       setAcceptingAll(false);
     }
   }, [acceptingAll, initialData.workDate, pendingDrafts.length, router]);
+
+  const handleAcceptAllHistory = useCallback(async () => {
+    if (
+      acceptingHistory ||
+      initialData.pendingBacklog.totalPendingDrafts === 0
+    ) {
+      return;
+    }
+    setAcceptingHistory(true);
+    try {
+      const res = await acceptAllHistoryDraftsAction();
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      const acceptedSet = new Set(res.data.acceptedIds);
+      setDrafts((prev) =>
+        prev.map((d) =>
+          acceptedSet.has(d.id) ? { ...d, status: "accepted" } : d
+        )
+      );
+      setEditingDraftId(null);
+      toast.success(
+        `${res.data.count} draf dari ${res.data.dateCount} tanggal masuk ke Logbook.`
+      );
+      router.refresh();
+    } finally {
+      setAcceptingHistory(false);
+    }
+  }, [
+    acceptingHistory,
+    initialData.pendingBacklog.totalPendingDrafts,
+    router,
+  ]);
 
   const handleDismiss = useCallback(
     (draftId: string) => {
@@ -990,6 +1026,67 @@ export function DraftsTodayClient({
           />
         </div>
       </section>
+
+      {/* Cross-date Historical Pending Drafts Banner */}
+      {initialData.pendingBacklog.otherDates.length > 0 ? (
+        <section
+          aria-label="Riwayat draf pada tanggal lain"
+          className="mt-5 rounded-[var(--radius-card)] border border-border bg-card px-4 py-4 sm:px-5 space-y-3"
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-sm font-semibold text-foreground">
+                Riwayat aktivitas di tanggal lain (
+                {initialData.pendingBacklog.otherDates.length} tanggal)
+              </h2>
+              <p className="text-xs text-muted-foreground mt-0.5 tabular-nums">
+                Total{" "}
+                <strong className="font-semibold text-foreground">
+                  {initialData.pendingBacklog.totalPendingDrafts}
+                </strong>{" "}
+                draf ({initialData.pendingBacklog.totalPendingSourceItems}{" "}
+                commit/aktivitas sejak awal repo) menunggu ditinjau di berbagai
+                tanggal.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={acceptingHistory}
+              onClick={handleAcceptAllHistory}
+              className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-[var(--radius-button)] bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer tabular-nums"
+            >
+              <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              {acceptingHistory
+                ? "Menyetujui semua..."
+                : `Terima Semua Riwayat (${initialData.pendingBacklog.totalPendingDrafts})`}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {initialData.pendingBacklog.otherDates.slice(0, 10).map((item) => (
+              <button
+                key={item.workDate}
+                type="button"
+                onClick={() => navigateToDate(item.workDate)}
+                className="inline-flex min-h-[32px] items-center gap-1.5 rounded-[var(--radius-pill)] border border-border bg-background px-2.5 text-xs text-foreground hover:bg-muted transition-colors cursor-pointer tabular-nums"
+              >
+                <span className="font-medium">
+                  {formatWorkDateHeading(item.workDate)}
+                </span>
+                <span className="text-muted-foreground">
+                  · {item.sourceItemCount} item
+                </span>
+              </button>
+            ))}
+            {initialData.pendingBacklog.otherDates.length > 10 ? (
+              <span className="px-2 text-xs text-muted-foreground tabular-nums">
+                +{initialData.pendingBacklog.otherDates.length - 10} tanggal
+                lainnya
+              </span>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
 
       {/* Needs-relink Warning Banner (PRD §6 Error State) */}
       {relinkAccounts.length > 0 ? (

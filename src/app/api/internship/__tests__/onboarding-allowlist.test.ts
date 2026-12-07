@@ -643,4 +643,92 @@ describe("Sprint 1D: Onboarding, Unlink, GitHub Repos & Allowlist (TC-S1-09..TC-
       );
     expect(remainingGoogle.map((r) => r.id)).toEqual([g2.id]);
   });
+
+  it("F5-02: resets GitHub sync cursorToken and manual cooldown when adding repos or saving with resyncFullHistory", async () => {
+    const db = getDb();
+    const { user, sessionCookie } = await createAuthedUser();
+
+    await db.insert(internships).values({
+      userId: user.id,
+      companyName: "PT Prolog Full History",
+      position: "Software Engineer Intern",
+      startDate: "2026-06-07",
+      endDate: "2027-01-01",
+      targetHoursPerWeek: 40,
+    });
+
+    await db
+      .update(users)
+      .set({ lastManualSyncAt: new Date() })
+      .where(eq(users.id, user.id));
+
+    const ghAcc = await upsertGitHubLinkedAccount(
+      {
+        userId: user.id,
+        providerUserId: "gh-f5-reset",
+        accountLabel: "@f5student",
+        accessToken: "gho_f5Token",
+        scopes: ["read:user", "repo"],
+      },
+      db
+    );
+
+    await db
+      .update(syncStates)
+      .set({
+        cursorToken: "2026-12-04T16:38:18.775Z",
+        errorMessage: "old error",
+      })
+      .where(
+        and(
+          eq(syncStates.userId, user.id),
+          eq(syncStates.linkedAccountId, ghAcc.id),
+          eq(syncStates.source, "github")
+        )
+      );
+
+    const patchRes = await allowlistPatch(
+      new NextRequest("http://localhost:3000/api/internship/allowlist", {
+        method: "PATCH",
+        headers: {
+          cookie: sessionCookie,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          accountId: ghAcc.id,
+          allowedRepos: ["f5student/prolog"],
+          resyncFullHistory: true,
+        }),
+      })
+    );
+
+    expect(patchRes.status).toBe(200);
+    const patchBody = (await patchRes.json()) as {
+      allowedRepos: string[];
+      addedRepos: string[];
+      historyReset: boolean;
+    };
+    expect(patchBody.allowedRepos).toEqual(["f5student/prolog"]);
+    expect(patchBody.addedRepos).toEqual(["f5student/prolog"]);
+    expect(patchBody.historyReset).toBe(true);
+
+    const [updatedState] = await db
+      .select()
+      .from(syncStates)
+      .where(
+        and(
+          eq(syncStates.userId, user.id),
+          eq(syncStates.linkedAccountId, ghAcc.id),
+          eq(syncStates.source, "github")
+        )
+      );
+    expect(updatedState.cursorToken).toBeNull();
+    expect(updatedState.errorMessage).toBeNull();
+
+    const [updatedUser] = await db
+      .select({ lastManualSyncAt: users.lastManualSyncAt })
+      .from(users)
+      .where(eq(users.id, user.id));
+    expect(updatedUser.lastManualSyncAt).toBeNull();
+  });
 });

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useOptimistic, useState, useTransition } from "react";
+import { useEffect, useOptimistic, useState, useTransition } from "react";
 import { toast } from "sonner";
 import {
   AlertTriangle,
@@ -11,6 +11,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Coffee,
+  Loader2,
+  RefreshCw,
   X,
 } from "lucide-react";
 import { dismissNudgeAction } from "@/actions/wellbeing";
@@ -65,10 +67,102 @@ export function WeeklySummaryClient({ data }: WeeklySummaryClientProps) {
   const [dismissedPersisted, setDismissedPersisted] = useState(
     !data.nudgeVisible
   );
+  const [syncCooldown, setSyncCooldown] = useState<number>(
+    data.syncStatus.cooldownRemainingSeconds
+  );
+  const [isSyncPolling, setIsSyncPolling] = useState<boolean>(() =>
+    data.syncStatus.syncStates.some((s) => s.status === "running")
+  );
+  const [triggeringSync, setTriggeringSync] = useState(false);
+
   const [prevData, setPrevData] = useState(data);
   if (prevData !== data) {
     setPrevData(data);
     setDismissedPersisted(!data.nudgeVisible);
+    setSyncCooldown(data.syncStatus.cooldownRemainingSeconds);
+  }
+
+  useEffect(() => {
+    if (syncCooldown <= 0) return undefined;
+    const timer = window.setInterval(() => {
+      setSyncCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1_000);
+    return () => window.clearInterval(timer);
+  }, [syncCooldown]);
+
+  useEffect(() => {
+    if (!isSyncPolling) return undefined;
+    const timer = window.setInterval(async () => {
+      try {
+        const res = await fetch("/api/sync/status", { cache: "no-store" });
+        if (!res.ok) return;
+        const body = (await res.json()) as {
+          syncStates: Array<{ status: string }>;
+          cooldownRemainingSeconds: number;
+        };
+        setSyncCooldown(body.cooldownRemainingSeconds ?? 0);
+        const stillRunning = body.syncStates.some((s) => s.status === "running");
+        if (!stillRunning) {
+          setIsSyncPolling(false);
+          router.refresh();
+          toast.success("Sinkronisasi aktivitas selesai.");
+        }
+      } catch {
+        // Retry on next poll interval
+      }
+    }, 2_500);
+    return () => window.clearInterval(timer);
+  }, [isSyncPolling, router]);
+
+  async function handleManualSync() {
+    if (triggeringSync || syncCooldown > 0 || isSyncPolling) return;
+    setTriggeringSync(true);
+    try {
+      const res = await fetch("/api/sync", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ sources: ["github", "calendar", "drive"] }),
+      });
+
+      if (res.status === 429) {
+        const body = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          retryAfterSeconds?: number;
+        };
+        setSyncCooldown(body.retryAfterSeconds ?? 60);
+        toast.message(
+          body.error ??
+            "Sinkronisasi baru saja dijalankan. Tunggu sebentar sebelum mencoba lagi."
+        );
+        return;
+      }
+
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        toast.error(body.error ?? "Gagal memulai sinkronisasi.");
+        return;
+      }
+
+      const body = (await res.json()) as {
+        syncStates: Array<{ status: string }>;
+      };
+      setSyncCooldown(60);
+      if (body.syncStates.some((s) => s.status === "running")) {
+        setIsSyncPolling(true);
+        toast.message("Sinkronisasi dimulai di latar belakang.");
+      } else {
+        toast.message("Tidak ada akun terhubung yang perlu disinkronkan.", {
+          action: {
+            label: "Atur Integrasi",
+            onClick: () =>
+              router.push("/settings/internship?tab=integrations"),
+          },
+        });
+      }
+      router.refresh();
+    } finally {
+      setTriggeringSync(false);
+    }
   }
 
   const [optimisticDismissed, setOptimisticDismissed] = useOptimistic(
@@ -163,11 +257,112 @@ export function WeeklySummaryClient({ data }: WeeklySummaryClientProps) {
             ) : null}
           </div>
 
-          <span className="text-xs text-muted-foreground">
-            Zona waktu: <span className="font-mono">{data.timezone}</span>
-          </span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleManualSync}
+              disabled={triggeringSync || syncCooldown > 0 || isSyncPolling}
+              className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-[var(--radius-button)] border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-60 transition-colors duration-150 cursor-pointer tabular-nums"
+            >
+              {isSyncPolling || triggeringSync ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              {isSyncPolling
+                ? "Menyinkronkan..."
+                : syncCooldown > 0
+                  ? `Sync lagi (${syncCooldown}d)`
+                  : "Sync sekarang"}
+            </button>
+            <span className="text-xs text-muted-foreground">
+              Zona waktu: <span className="font-mono">{data.timezone}</span>
+            </span>
+          </div>
         </div>
       </header>
+
+      {/* All-time Repo & Activity History Summary + Empty-Week Shortcut */}
+      <section
+        aria-label="Total riwayat tercatat sejak awal repository"
+        className="mt-5 rounded-[var(--radius-card)] border border-border bg-card px-5 py-4"
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-xs font-medium text-muted-foreground">
+              Total Riwayat Tercatat (Sejak Awal Repository)
+            </p>
+            {data.allTimeSummary.totalDrafts > 0 ? (
+              <p className="mt-1 text-xs sm:text-sm text-foreground tabular-nums">
+                <strong className="font-semibold">
+                  {data.allTimeSummary.totalSourceItems}
+                </strong>{" "}
+                aktivitas / commit ·{" "}
+                <strong className="font-semibold">
+                  {data.allTimeSummary.acceptedCount}
+                </strong>{" "}
+                diterima ·{" "}
+                <strong className="font-semibold">
+                  {data.allTimeSummary.pendingCount}
+                </strong>{" "}
+                menunggu tinjauan ·{" "}
+                <strong className="font-semibold">
+                  {formatMinutesReadable(data.allTimeSummary.totalMinutes)}
+                </strong>
+                {data.allTimeSummary.earliestWorkDate &&
+                data.allTimeSummary.latestWorkDate ? (
+                  <span className="text-muted-foreground">
+                    {" "}
+                    ({data.allTimeSummary.earliestWorkDate} s/d{" "}
+                    {data.allTimeSummary.latestWorkDate})
+                  </span>
+                ) : null}
+              </p>
+            ) : (
+              <p className="mt-1 text-xs text-muted-foreground">
+                Belum ada riwayat aktivitas yang tersinkronkan. Klik{" "}
+                <strong className="font-medium text-foreground">
+                  Sync sekarang
+                </strong>{" "}
+                di atas atau periksa repository yang dipilih di Pengaturan.
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {data.totalMinutes === 0 &&
+            data.acceptedCount === 0 &&
+            data.pendingCount === 0 &&
+            data.allTimeSummary.latestActiveWeekStart &&
+            data.allTimeSummary.latestActiveWeekStart !== data.weekStart ? (
+              <button
+                type="button"
+                onClick={() =>
+                  navigateWeek(data.allTimeSummary.latestActiveWeekStart!)
+                }
+                className="inline-flex min-h-[36px] items-center justify-center rounded-[var(--radius-button)] bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer"
+              >
+                Lihat Pekan Beraktivitas Terakhir
+              </button>
+            ) : null}
+            {data.allTimeSummary.totalDrafts === 0 ? (
+              <Link
+                href="/settings/internship?tab=integrations"
+                className="inline-flex min-h-[36px] items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted transition-colors"
+              >
+                Cek Repository
+              </Link>
+            ) : (
+              <Link
+                href="/drafts/today"
+                className="inline-flex min-h-[36px] items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted transition-colors"
+              >
+                Tinjau Draf
+              </Link>
+            )}
+          </div>
+        </div>
+      </section>
 
       {/* Top Weekly Summary Metrics */}
       <section

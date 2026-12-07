@@ -209,6 +209,16 @@ describe("Sprint 3B: Weekly Summary Service & Nudge Dismissal (AC-5.2 / TC-S3-05
     expect(summaryBefore.activeSignalDays).toBe(1);
     expect(summaryBefore.nudgeVisible).toBe(true);
     expect(summaryBefore.undismissedSignalDates).toEqual(["2026-12-01"]);
+    expect(summaryBefore.allTimeSummary).toEqual({
+      totalDrafts: 4,
+      acceptedCount: 2,
+      pendingCount: 2,
+      totalSourceItems: 4,
+      totalMinutes: 225,
+      earliestWorkDate: "2026-12-01",
+      latestWorkDate: "2026-12-03",
+      latestActiveWeekStart: "2026-11-30",
+    });
 
     const dec01 = summaryBefore.days.find((d) => d.date === "2026-12-01");
     expect(dec01?.githubHours).toBe(1.5);

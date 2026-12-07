@@ -482,17 +482,43 @@ export async function materializeDraftsForUser(opts: {
     }
 
     const allocationById = new Map(allocations.map((a) => [a.id, a]));
+    const batchGroups = new Map<
+      string,
+      { durationMinutes: number; isDurationEstimated: boolean; ids: string[] }
+    >();
     for (const item of allItems) {
       const alloc = allocationById.get(item.id);
+      const nextDuration = alloc?.durationMinutes ?? item.durationMinutes;
+      const nextEstimated = alloc?.isDurationEstimated ?? isDurationEstimated;
+      const key = `${nextDuration}::${nextEstimated ? "1" : "0"}`;
+      const existing = batchGroups.get(key);
+      if (existing) {
+        existing.ids.push(item.id);
+      } else {
+        batchGroups.set(key, {
+          durationMinutes: nextDuration,
+          isDurationEstimated: nextEstimated,
+          ids: [item.id],
+        });
+      }
+    }
+
+    const updatedAtNow = new Date();
+    for (const group of batchGroups.values()) {
       await db
         .update(activities)
         .set({
           draftEntryId: targetDraftId,
-          durationMinutes: alloc?.durationMinutes ?? item.durationMinutes,
-          isDurationEstimated: alloc?.isDurationEstimated ?? isDurationEstimated,
-          updatedAt: new Date(),
+          durationMinutes: group.durationMinutes,
+          isDurationEstimated: group.isDurationEstimated,
+          updatedAt: updatedAtNow,
         })
-        .where(and(eq(activities.id, item.id), eq(activities.userId, opts.userId)));
+        .where(
+          and(
+            eq(activities.userId, opts.userId),
+            inArray(activities.id, group.ids)
+          )
+        );
     }
   }
 

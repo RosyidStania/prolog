@@ -439,5 +439,32 @@ describe("Sprint 3C: Reports DataTable Post-Decryption Search & Format Persisten
       "nim",
       "prodi",
     ]);
+    expect(screenAfterSave.historyBounds).toMatchObject({
+      earliestAcceptedDate: "2026-12-03",
+      latestAcceptedDate: "2026-12-04",
+      totalAcceptedAllTime: 2,
+      totalPendingAllTime: 1,
+    });
+
+    // When periodStart is omitted and older accepted entries exist (>30 days ago), include them automatically
+    await db.insert(draftEntries).values({
+      userId: userA.id,
+      workDate: "2026-09-10",
+      source: "github",
+      category: "coding",
+      title: encryptSensitiveText("Initial repo commit from September"),
+      summary: encryptSensitiveText("3 commit pada org/prolog"),
+      durationMinutes: 60,
+      status: "accepted",
+      acceptedAt: new Date("2026-09-10T10:00:00Z"),
+    });
+
+    const autoRangeScreen = await getReportsScreenDataForUser({
+      userId: userA.id,
+      now: new Date("2026-12-07T05:00:00Z"),
+      db,
+    });
+    expect(autoRangeScreen.periodStart).toBe("2026-09-10");
+    expect(autoRangeScreen.entries).toHaveLength(3);
   });
 });
