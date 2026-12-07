@@ -279,7 +279,7 @@ export function DraftCard({
       onClick={onFocusCard}
       animate={
         justAccepted && !prefersReducedMotion
-          ? { scale: [1, 1.02, 0.99, 1] }
+          ? { scale: 1.02 }
           : { scale: 1 }
       }
       transition={
