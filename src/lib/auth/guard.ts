@@ -82,18 +82,25 @@ export async function getAuthenticatedUser(
     dbOverride?: ReturnType<typeof getDb>;
   }
 ): Promise<SafeUser | null> {
-  if (!options?.tokenOverride) {
-    const supabase = await createSupabaseServerClient();
-    if (supabase) {
-      // Strictly use getUser() (verifies JWT with Supabase Auth), never getSession().
-      const { data, error } = await supabase.auth.getUser();
-      if (!error && data.user) {
-        return syncPublicUserFromSupabase(data.user, options?.dbOverride);
-      }
+  if (options?.tokenOverride) {
+    return getSessionUser(options.tokenOverride, options?.dbOverride);
+  }
+
+  const localUser = await getSessionUser(undefined, options?.dbOverride);
+  if (localUser) {
+    return localUser;
+  }
+
+  const supabase = await createSupabaseServerClient();
+  if (supabase) {
+    // Strictly use getUser() (verifies JWT with Supabase Auth), never getSession().
+    const { data, error } = await supabase.auth.getUser();
+    if (!error && data.user) {
+      return syncPublicUserFromSupabase(data.user, options?.dbOverride);
     }
   }
 
-  return getSessionUser(options?.tokenOverride, options?.dbOverride);
+  return null;
 }
 
 export async function requireAuthUser(

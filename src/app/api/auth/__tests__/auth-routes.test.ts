@@ -11,6 +11,7 @@ import {
   getSessionUser,
   SESSION_COOKIE_NAME,
 } from "@/lib/auth";
+import { POST as demoPost } from "@/app/api/auth/demo/route";
 import { POST as loginPost } from "@/app/api/auth/login/route";
 import { POST as logoutPost } from "@/app/api/auth/logout/route";
 import { GET as meGet } from "@/app/api/auth/me/route";
@@ -33,6 +34,8 @@ describe("TC-S1-01: student auth route handlers & Supabase Auth guard", () => {
   const prevEnv = {
     DATABASE_URL: process.env.DATABASE_URL,
     AUTH_SECRET: process.env.AUTH_SECRET,
+    TOKEN_ENCRYPTION_KEY: process.env.TOKEN_ENCRYPTION_KEY,
+    ENABLE_DEMO_LOGIN: process.env.ENABLE_DEMO_LOGIN,
     NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
     NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:
@@ -47,12 +50,19 @@ describe("TC-S1-01: student auth route handlers & Supabase Auth guard", () => {
       process.env.AUTH_SECRET =
         "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     }
+    if (
+      !process.env.TOKEN_ENCRYPTION_KEY ||
+      !/^[0-9a-fA-F]{64}$/.test(process.env.TOKEN_ENCRYPTION_KEY)
+    ) {
+      process.env.TOKEN_ENCRYPTION_KEY = "a".repeat(64);
+    }
     await migrate(db, {
       migrationsFolder: path.resolve(process.cwd(), "drizzle"),
     });
   });
 
   afterEach(async () => {
+    delete process.env.ENABLE_DEMO_LOGIN;
     delete process.env.NEXT_PUBLIC_SUPABASE_URL;
     delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -176,5 +186,27 @@ describe("TC-S1-01: student auth route handlers & Supabase Auth guard", () => {
       })
       .returning();
     expect(intern.position).toBe("Intern");
+  });
+
+  it("F4-02: issues a demo session cookie on POST /api/auth/demo and respects ENABLE_DEMO_LOGIN=false", async () => {
+    process.env.ENABLE_DEMO_LOGIN = "false";
+    const disabledRes = await demoPost();
+    expect(disabledRes.status).toBe(403);
+
+    delete process.env.ENABLE_DEMO_LOGIN;
+    const demoRes = await demoPost();
+    expect(demoRes.status).toBe(200);
+    const body = (await demoRes.json()) as {
+      ok: boolean;
+      redirectTo: string;
+      email: string;
+    };
+    expect(body.ok).toBe(true);
+    expect(body.redirectTo).toBe("/drafts/today");
+    expect(body.email).toBe("demo.magang@student.uns.ac.id");
+
+    const setCookie = (demoRes.headers.get("set-cookie") ?? "").toLowerCase();
+    expect(setCookie).toContain(`${SESSION_COOKIE_NAME}=`);
+    expect(setCookie).toContain("httponly");
   });
 });

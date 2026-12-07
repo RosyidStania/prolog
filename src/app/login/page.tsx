@@ -3,6 +3,7 @@
 import { Suspense, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { DemoLoginButton } from "@/components/demo-login-button";
 import { OAuthLoginButtons } from "@/components/oauth-login-buttons";
 import { PrologLogo } from "@/components/prolog-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -228,6 +229,21 @@ export default function LoginPage() {
           >
             <LoginForm />
           </Suspense>
+
+          <div className="mt-6 rounded-[var(--radius-button)] border border-border bg-background p-4 space-y-2.5">
+            <p className="text-xs font-medium text-foreground">
+              Ingin mencoba fitur tanpa mendaftar?
+            </p>
+            <DemoLoginButton
+              variant="outline"
+              label="Coba Akun Demo (Data 2 Minggu)"
+              className="w-full"
+            />
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              Memuat contoh aktivitas GitHub, Calendar, sinyal kepadatan SDG 3,
+              dan laporan Excel Prodi.
+            </p>
+          </div>
 
           <p className="mt-6 text-center text-sm text-muted-foreground">
             Belum punya akun?{" "}

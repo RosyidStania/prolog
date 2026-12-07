@@ -13,9 +13,12 @@ import {
 import { toast } from "sonner";
 import {
   AlertCircle,
+  AlertTriangle,
   CalendarDays,
+  CalendarRange,
   Check,
   CheckCheck,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   FileSpreadsheet,
@@ -98,7 +101,7 @@ export function DraftsTodayClient({
     initialData.groupingMode
   );
   const [relinkAccounts] = useState(initialData.relinkAccounts);
-  const { setupReadiness } = initialData;
+  const { setupReadiness, dailyWellbeing } = initialData;
 
   const [optimisticDrafts, dispatchOptimistic] = useOptimistic(
     drafts,
@@ -251,6 +254,42 @@ export function DraftsTodayClient({
       ),
     [pendingDrafts, acceptedDrafts]
   );
+
+  const activeFlagBadges = useMemo(() => {
+    const badges = Array.from(
+      new Set(
+        [...pendingDrafts, ...acceptedDrafts].flatMap(
+          (d) => d.densityFlagReasons
+        )
+      )
+    );
+    if (
+      totalDayMinutes > dailyWellbeing.dailyHealthyLimitMinutes &&
+      !badges.includes("Durasi harian")
+    ) {
+      badges.push("Durasi harian");
+    }
+    return badges;
+  }, [
+    pendingDrafts,
+    acceptedDrafts,
+    totalDayMinutes,
+    dailyWellbeing.dailyHealthyLimitMinutes,
+  ]);
+
+  const hasDailyDensitySignal =
+    activeFlagBadges.length > 0 ||
+    totalDayMinutes > dailyWellbeing.dailyHealthyLimitMinutes;
+
+  const dailyProgressPercent =
+    dailyWellbeing.dailyHealthyLimitMinutes > 0
+      ? Math.min(
+          100,
+          Math.round(
+            (totalDayMinutes / dailyWellbeing.dailyHealthyLimitMinutes) * 100
+          )
+        )
+      : 0;
 
   const handleAccept = useCallback(
     (draftId: string) => {
@@ -871,6 +910,86 @@ export function DraftsTodayClient({
           </div>
         </div>
       </header>
+
+      {/* Daily Work Rhythm Indicator (UN SDG 3) */}
+      <section
+        aria-label="Ritme jam kerja hari ini"
+        className={cn(
+          "mt-5 rounded-[var(--radius-card)] border px-4 py-3.5 sm:px-5 space-y-2.5",
+          hasDailyDensitySignal
+            ? "border-[var(--signal-border)] bg-[var(--signal-bg)]/45"
+            : "border-border bg-card"
+        )}
+      >
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+              {hasDailyDensitySignal ? (
+                <AlertTriangle
+                  className="h-3.5 w-3.5 text-[var(--signal-fg)]"
+                  aria-hidden="true"
+                />
+              ) : (
+                <CheckCircle2
+                  className="h-3.5 w-3.5 text-muted-foreground"
+                  aria-hidden="true"
+                />
+              )}
+              <span>Ritme Kerja Hari Ini · UN SDG 3</span>
+            </span>
+            <span className="text-muted-foreground">
+              {hasDailyDensitySignal
+                ? "Pola waktu kerja hari ini cukup padat"
+                : "Ritme kerja hari ini terjaga tenang"}
+            </span>
+            {activeFlagBadges.map((badge) => (
+              <span
+                key={badge}
+                className="inline-flex items-center rounded-[var(--radius-pill)] border border-[var(--signal-border)] bg-[var(--signal-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--signal-fg)]"
+              >
+                {badge}
+              </span>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums">
+            <span className="text-muted-foreground">
+              <strong className="font-semibold text-foreground">
+                {formatDurationLabel(totalDayMinutes, false)}
+              </strong>{" "}
+              dari batas sehat harian{" "}
+              <strong className="font-semibold text-foreground">
+                {formatDurationLabel(
+                  dailyWellbeing.dailyHealthyLimitMinutes,
+                  false
+                )}
+              </strong>
+            </span>
+            <Link
+              href="/summary/weekly"
+              className="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-4 hover:opacity-80"
+            >
+              <CalendarRange className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Ringkasan 7 Hari</span>
+            </Link>
+          </div>
+        </div>
+
+        <div
+          aria-hidden="true"
+          className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+        >
+          <div
+            className={cn(
+              "h-full rounded-full transition-all duration-200",
+              hasDailyDensitySignal
+                ? "bg-[var(--signal-border)]"
+                : "bg-primary/75"
+            )}
+            style={{ width: `${dailyProgressPercent}%` }}
+          />
+        </div>
+      </section>
 
       {/* Needs-relink Warning Banner (PRD §6 Error State) */}
       {relinkAccounts.length > 0 ? (

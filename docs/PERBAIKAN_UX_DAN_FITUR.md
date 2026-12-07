@@ -24,7 +24,7 @@ Dokumen ini menjadi daftar pelacakan terpusat untuk membenahi kebingungan alur p
 | **Fase 1** | Alur Masuk, Onboarding & Panduan Kontekstual | 5 | P0 (Kritis) | Hari 1–2 | Selesai (5/5) |
 | **Fase 2** | Penyederhanaan Alur Logbook & Kelengkapan Edit | 4 | P1 (Tinggi) | Hari 2–3 | Selesai (4/4) |
 | **Fase 3** | Bahasa Manusiawi, Format Prodi & Integrasi Lengkap | 3 | P1 (Menengah-Tinggi) | Hari 3–4 | Selesai (3/3) |
-| **Fase 4** | Paket Kesiapan Penjurian Lomba (UN SDG 3) | 3 | P1 (Lomba) | Hari 4–5 | Belum dimulai (0/3) |
+| **Fase 4** | Paket Kesiapan Penjurian Lomba (UN SDG 3) | 3 | P1 (Lomba) | Hari 4–5 | Selesai (3/3) |
 
 ---
 
@@ -199,7 +199,7 @@ Fokus fase ini adalah menghapus istilah teknis programmer dari antarmuka, menyed
 
 Fokus fase ini adalah memastikan dewan juri langsung memahami nilai produk dan dapat menguji seluruh fitur dalam 90 detik tanpa hambatan.
 
-### - [ ] `F4-01` — Landing Page Publik di `/` untuk Pengunjung & Dewan Juri
+### - [x] `F4-01` — Landing Page Publik di `/` untuk Pengunjung & Dewan Juri
 - **Masalah Saat Ini:** `src/app/page.tsx` langsung melakukan `redirect("/drafts/today")` yang berujung melempar pengunjung ke halaman `/login` tanpa penjelasan konteks produk, masalah yang diselesaikan, maupun keterkaitannya dengan UN SDG 3.
 - **Solusi Perbaikan:**
   - Jadikan `/` sebagai halaman pengantar publik (tambahkan `/` ke pengecualian redirect auth di `src/proxy.ts`).
@@ -209,7 +209,7 @@ Fokus fase ini adalah memastikan dewan juri langsung memahami nilai produk dan d
   - `src/proxy.ts`
 - **Kriteria Selesai:** Pengunjung baru yang membuka domain utama langsung memahami tujuan, cara kerja, dan nilai SDG 3 Prolog sebelum masuk ke aplikasi.
 
-### - [ ] `F4-02` — Akses "Coba Akun Demo (1-Klik)" dengan Skenario 2 Minggu
+### - [x] `F4-02` — Akses "Coba Akun Demo (1-Klik)" dengan Skenario 2 Minggu
 - **Masalah Saat Ini:** Walaupun `src/db/seed.ts` sudah menyediakan skenario data 2 minggu (`demo.magang@student.uns.ac.id`), di UI belum ada tombol akses demo 1-klik. Jika juri mendaftar akun baru, yang terlihat hanyalah dashboard kosong tanpa grafik maupun sinyal kepadatan.
 - **Solusi Perbaikan:**
   - Tambahkan endpoint atau mekanisme login demo aman (aktif ketika dikonfigurasi untuk demo/lomba) yang masuk ke akun demo dan memastikan data seed 2 minggu tersedia secara idempoten.
@@ -220,7 +220,7 @@ Fokus fase ini adalah memastikan dewan juri langsung memahami nilai produk dan d
   - `src/app/api/auth/demo/route.ts` (baru)
 - **Kriteria Selesai:** Dalam 1 klik dari `/` atau `/login`, juri masuk sebagai akun demo dengan data 2 minggu lengkap siap uji coba.
 
-### - [ ] `F4-03` — Indikator Ritme Jam Kerja Harian (SDG 3) di Layar Utama `/drafts/today`
+### - [x] `F4-03` — Indikator Ritme Jam Kerja Harian (SDG 3) di Layar Utama `/drafts/today`
 - **Masalah Saat Ini:** Keterkaitan dengan tema lomba UN SDG 3 (*Good Health and Well-Being*) baru terasa setelah membuka menu kedua (`Ringkasan Mingguan`), sementara di layar utama `/drafts/today` hanya tampil angka total durasi teks biasa.
 - **Solusi Perbaikan:**
   - Tambahkan bar ringkas ritme kerja harian yang tenang di bagian atas `/drafts/today`: menampilkan akumulasi jam tercatat hari ini dibandingkan batas harian sehat (`targetHoursPerWeek / 5`), status sinyal kepadatan hari aktif (tenang atau terpicu alasan spesifik), dan tautan cepat ke `/summary/weekly`.
@@ -245,12 +245,12 @@ Fokus fase ini adalah memastikan dewan juri langsung memahami nilai produk dan d
 | `F2-02` | 2 | Izinkan edit judul & ringkasan di `DraftCard` | `[x]` | 2026-12-07 | `41b934f` | Fase 2 selesai |
 | `F2-03` | 2 | Edit, batal terima & hapus entri di `/reports` | `[x]` | 2026-12-07 | `41b934f` | Fase 2 selesai |
 | `F2-04` | 2 | Tab status harian & CTA ke `/reports` di `/drafts/today` | `[x]` | 2026-12-07 | `41b934f` | Fase 2 selesai |
-| `F3-01` | 3 | Ganti istilah teknis ke bahasa mahasiswa | `[x]` | 2026-12-07 | — | Fase 3 selesai |
-| `F3-02` | 3 | Satu tombol simpan & preview kop di Format Prodi | `[x]` | 2026-12-07 | — | Fase 3 selesai |
-| `F3-03` | 3 | Sinkronisasi Drive, `source_config` & multi-akun UI | `[x]` | 2026-12-07 | — | Fase 3 selesai |
-| `F4-01` | 4 | Landing page publik di `/` | `[ ]` | — | — | — |
-| `F4-02` | 4 | Tombol 1-klik Coba Akun Demo | `[ ]` | — | — | — |
-| `F4-03` | 4 | Indikator ritme jam kerja harian SDG 3 di `/drafts/today` | `[ ]` | — | — | — |
+| `F3-01` | 3 | Ganti istilah teknis ke bahasa mahasiswa | `[x]` | 2026-12-07 | `5b6555f` | Fase 3 selesai |
+| `F3-02` | 3 | Satu tombol simpan & preview kop di Format Prodi | `[x]` | 2026-12-07 | `5b6555f` | Fase 3 selesai |
+| `F3-03` | 3 | Sinkronisasi Drive, `source_config` & multi-akun UI | `[x]` | 2026-12-07 | `5b6555f` | Fase 3 selesai |
+| `F4-01` | 4 | Landing page publik di `/` | `[x]` | 2026-12-07 | — | Fase 4 selesai (15/15 tuntas) |
+| `F4-02` | 4 | Tombol 1-klik Coba Akun Demo | `[x]` | 2026-12-07 | — | Fase 4 selesai (15/15 tuntas) |
+| `F4-03` | 4 | Indikator ritme jam kerja harian SDG 3 di `/drafts/today` | `[x]` | 2026-12-07 | — | Fase 4 selesai (15/15 tuntas) |
 
 ---
 

@@ -26,10 +26,12 @@ describe("Next.js 16 route protection proxy", () => {
   });
 
   it("redirects unauthenticated visitors on protected pages to /login?next=...", async () => {
-    const resHome = await proxy(new NextRequest("http://localhost:3000/"));
-    expect(resHome.status).toBe(307);
-    expect(resHome.headers.get("location")).toBe(
-      "http://localhost:3000/login?next=%2F"
+    const resDrafts = await proxy(
+      new NextRequest("http://localhost:3000/drafts/today")
+    );
+    expect(resDrafts.status).toBe(307);
+    expect(resDrafts.headers.get("location")).toBe(
+      "http://localhost:3000/login?next=%2Fdrafts%2Ftoday"
     );
 
     const resWeekly = await proxy(
@@ -41,8 +43,9 @@ describe("Next.js 16 route protection proxy", () => {
     );
   });
 
-  it("allows unauthenticated access to public routes (/login, /register, /forgot-password, /auth/callback, /dev/tokens, /api/health, /api/auth/*)", async () => {
+  it("allows unauthenticated access to public routes (/, /login, /register, /forgot-password, /auth/callback, /dev/tokens, /api/health, /api/auth/*)", async () => {
     for (const url of [
+      "http://localhost:3000/",
       "http://localhost:3000/login",
       "http://localhost:3000/register",
       "http://localhost:3000/forgot-password",
@@ -73,7 +76,9 @@ describe("Next.js 16 route protection proxy", () => {
       })
     );
     expect(resLogin.status).toBe(307);
-    expect(resLogin.headers.get("location")).toBe("http://localhost:3000/");
+    expect(resLogin.headers.get("location")).toBe(
+      "http://localhost:3000/drafts/today"
+    );
 
     const resRegister = await proxy(
       new NextRequest("http://localhost:3000/register", {
@@ -81,7 +86,9 @@ describe("Next.js 16 route protection proxy", () => {
       })
     );
     expect(resRegister.status).toBe(307);
-    expect(resRegister.headers.get("location")).toBe("http://localhost:3000/");
+    expect(resRegister.headers.get("location")).toBe(
+      "http://localhost:3000/drafts/today"
+    );
   });
 
   it("redirects tampered or expired session cookies on protected pages to /login and clears stale cookie", async () => {

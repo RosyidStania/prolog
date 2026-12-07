@@ -10,6 +10,7 @@ import { getSupabasePublicEnv } from "@/lib/supabase/config";
 const AUTH_PAGES = new Set(["/login", "/register", "/forgot-password"]);
 
 function isPublicPath(pathname: string): boolean {
+  if (pathname === "/") return true;
   if (AUTH_PAGES.has(pathname)) return true;
   if (pathname === "/auth/callback") return true;
   if (pathname === "/dev/tokens" || pathname.startsWith("/dev/tokens/")) {
@@ -66,7 +67,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
       return response;
     }
     if (isAuthenticated) {
-      return NextResponse.redirect(new URL("/", request.url));
+      return NextResponse.redirect(new URL("/drafts/today", request.url));
     }
     return response;
   }

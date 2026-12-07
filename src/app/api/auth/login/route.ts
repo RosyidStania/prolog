@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getDb, internships } from "@/db";
+import { buildSessionCookieOptions, SESSION_COOKIE_NAME } from "@/lib/auth";
 import { syncPublicUserFromSupabase } from "@/lib/auth/guard";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -63,7 +64,7 @@ export async function POST(request: NextRequest) {
     redirectTo = profile ? "/drafts/today" : "/onboarding";
   }
 
-  return NextResponse.json(
+  const response = NextResponse.json(
     {
       user: syncedUser ?? {
         id: data.user.id,
@@ -76,4 +77,6 @@ export async function POST(request: NextRequest) {
     },
     { status: 200 }
   );
+  response.cookies.set(SESSION_COOKIE_NAME, "", buildSessionCookieOptions(0));
+  return response;
 }

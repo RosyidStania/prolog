@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { getDb, internships } from "@/db";
+import { buildSessionCookieOptions, SESSION_COOKIE_NAME } from "@/lib/auth";
 import { syncPublicUserFromSupabase } from "@/lib/auth/guard";
 import { sanitizeRedirectPath } from "@/lib/redirect";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -81,15 +82,16 @@ export async function GET(request: NextRequest) {
   const isDefaultNext =
     !nextParam || nextParam === "/" || nextParam === "/drafts/today";
 
+  let destination: string;
   if (!profile && isDefaultNext) {
-    return NextResponse.redirect(new URL("/onboarding", origin));
+    destination = "/onboarding";
+  } else if (nextParam && nextParam !== "/") {
+    destination = sanitizeRedirectPath(nextParam);
+  } else {
+    destination = profile ? "/drafts/today" : "/onboarding";
   }
 
-  if (nextParam && nextParam !== "/") {
-    const safeNext = sanitizeRedirectPath(nextParam);
-    return NextResponse.redirect(new URL(safeNext, origin));
-  }
-
-  const destination = profile ? "/drafts/today" : "/onboarding";
-  return NextResponse.redirect(new URL(destination, origin));
+  const response = NextResponse.redirect(new URL(destination, origin));
+  response.cookies.set(SESSION_COOKIE_NAME, "", buildSessionCookieOptions(0));
+  return response;
 }

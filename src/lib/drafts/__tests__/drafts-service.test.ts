@@ -430,6 +430,12 @@ describe("Sprint 2C: Drafts Service, Manual Activity, Undo & Mode Toggle (TC-S2-
       hasAnyConnectedIntegration: true,
       isSyncReady: true,
     });
+    expect(afterAllowlist.dailyWellbeing).toEqual({
+      targetHoursPerWeek: 40,
+      dailyHealthyLimitMinutes: 480,
+      score: 0,
+      triggeredReasons: [],
+    });
   });
 
   it("F2-01 & F2-02: supports direct accepted manual entry with category/time range (triggering DensitySignal) and encrypted title/summary updates", async () => {

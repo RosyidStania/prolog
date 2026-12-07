@@ -8,6 +8,7 @@ import {
   internships,
   linkedAccounts,
   users,
+  wellbeingSignals,
   type ActivityCategory,
   type DraftGroupingMode,
   type OAuthProvider,
@@ -175,6 +176,13 @@ export interface DraftSetupReadiness {
   isSyncReady: boolean;
 }
 
+export interface DraftDailyWellbeing {
+  targetHoursPerWeek: number;
+  dailyHealthyLimitMinutes: number;
+  score: 0 | 1 | 2 | 3;
+  triggeredReasons: string[];
+}
+
 export interface DraftsDayData {
   workDate: string;
   timezone: string;
@@ -183,6 +191,7 @@ export interface DraftsDayData {
   relinkAccounts: RelinkAlertAccount[];
   syncStatus: SyncStatusPayload;
   setupReadiness: DraftSetupReadiness;
+  dailyWellbeing: DraftDailyWellbeing;
 }
 
 function decryptSafe(value: string): string {
@@ -372,10 +381,33 @@ export async function getDraftsDayDataForUser(opts: {
   });
 
   const [internshipRow] = await db
-    .select({ id: internships.id })
+    .select({
+      id: internships.id,
+      targetHoursPerWeek: internships.targetHoursPerWeek,
+    })
     .from(internships)
     .where(eq(internships.userId, opts.userId))
     .limit(1);
+
+  const [signalRow] = await db
+    .select({
+      score: wellbeingSignals.score,
+      triggeredRules: wellbeingSignals.triggeredRules,
+    })
+    .from(wellbeingSignals)
+    .where(
+      and(
+        eq(wellbeingSignals.userId, opts.userId),
+        eq(wellbeingSignals.signalDate, activeWorkDate)
+      )
+    )
+    .limit(1);
+
+  const targetHoursPerWeek = internshipRow?.targetHoursPerWeek ?? 40;
+  const dailyHealthyLimitMinutes = Math.min(
+    480,
+    Math.round((targetHoursPerWeek / 5) * 60)
+  );
 
   const accountRows = await db
     .select({
@@ -439,6 +471,14 @@ export async function getDraftsDayDataForUser(opts: {
       allowlistedRepoCount,
       hasAnyConnectedIntegration,
       isSyncReady,
+    },
+    dailyWellbeing: {
+      targetHoursPerWeek,
+      dailyHealthyLimitMinutes,
+      score: ((signalRow?.score ?? 0) as 0 | 1 | 2 | 3),
+      triggeredReasons: (signalRow?.triggeredRules ?? []).map(
+        (rule) => rule.reason
+      ),
     },
   };
 }

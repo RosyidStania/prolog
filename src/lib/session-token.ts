@@ -14,15 +14,25 @@ const AUTH_TAG_LENGTH = 16;
 
 function getSessionKey(secretOverride?: string): Buffer {
   const raw = (secretOverride ?? process.env.AUTH_SECRET ?? "").trim();
-  if (raw.length < 32) {
-    throw new Error(
-      "AUTH_SECRET must be at least 32 characters (64-character hex recommended)."
-    );
+  if (raw.length >= 32) {
+    if (/^[0-9a-fA-F]{64}$/.test(raw)) {
+      return Buffer.from(raw, "hex");
+    }
+    return createHash("sha256").update(raw, "utf8").digest();
   }
-  if (/^[0-9a-fA-F]{64}$/.test(raw)) {
-    return Buffer.from(raw, "hex");
+
+  if (!secretOverride) {
+    const encKey = (process.env.TOKEN_ENCRYPTION_KEY ?? "").trim();
+    if (encKey.length >= 32) {
+      return createHash("sha256")
+        .update(`prolog-session-v1:${encKey}`, "utf8")
+        .digest();
+    }
   }
-  return createHash("sha256").update(raw, "utf8").digest();
+
+  throw new Error(
+    "AUTH_SECRET must be at least 32 characters (64-character hex recommended)."
+  );
 }
 
 export function createSessionToken(
