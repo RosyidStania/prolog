@@ -126,7 +126,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Slim Sidebar Navigation Rail (>= 768px) */}
       <aside
         aria-label="Navigasi utama"
-        className="hidden md:flex md:w-20 lg:w-64 shrink-0 flex-col border-r border-border bg-card px-3 lg:px-4 py-6 gap-7"
+        className="hidden md:flex md:sticky md:top-0 md:self-start md:h-dvh md:overflow-y-auto md:w-20 lg:w-60 shrink-0 flex-col border-r border-border bg-card px-3 lg:px-4 py-6 gap-6"
       >
         <div className="px-2">
           <Link
@@ -271,7 +271,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </header>
 
       {/* Main Content — min-w-0 prevents wide tables/charts from overflowing flex-row; bottom padding prevents sticky bottom nav from obscuring focus */}
-      <main className="flex-1 min-w-0 w-full max-w-5xl mx-auto px-4 sm:px-8 py-6 sm:py-10 pb-24 md:pb-12">
+      <main className="flex-1 min-w-0 w-full max-w-6xl mx-auto px-4 sm:px-8 py-6 sm:py-10 pb-24 md:pb-12">
         {children}
       </main>
 

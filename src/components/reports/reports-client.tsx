@@ -11,12 +11,14 @@ import {
   Download,
   ExternalLink,
   Filter,
+  LayoutGrid,
   PenLine,
   Plus,
   RotateCcw,
   Save,
   Search,
   SlidersHorizontal,
+  Table2,
   Trash2,
   X,
 } from "lucide-react";
@@ -58,6 +60,15 @@ function shiftIsoDate(isoDate: string, deltaDays: number): string {
   const dt = new Date(`${isoDate}T12:00:00Z`);
   dt.setUTCDate(dt.getUTCDate() + deltaDays);
   return dt.toISOString().slice(0, 10);
+}
+
+function formatSummaryPrefix(summary: string, itemTitles?: string[]): string {
+  if (!itemTitles || itemTitles.length <= 1) return summary;
+  const colonIdx = summary.indexOf(": ");
+  if (colonIdx > 0 && summary.includes(itemTitles[0])) {
+    return summary.slice(0, colonIdx);
+  }
+  return summary;
 }
 
 function formatMinutesReadable(minutes: number): string {
@@ -115,6 +126,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [resettingTemplate, setResettingTemplate] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [viewMode, setViewMode] = useState<"table" | "cards">("table");
 
   const [editingEntry, setEditingEntry] = useState<LogbookEntryRow | null>(null);
   const [editTitle, setEditTitle] = useState("");
@@ -1043,7 +1055,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
         aria-label="Filter dan pencarian logbook"
         className="mt-6 rounded-[var(--radius-card)] border border-border bg-card p-4 space-y-3"
       >
-        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-end">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
           <div className="relative flex-1 min-w-0">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground"
@@ -1054,95 +1066,53 @@ export function ReportsClient({ data }: ReportsClientProps) {
               aria-label="Cari kata kunci logbook"
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
-              placeholder="Cari judul, ringkasan, atau catatan dampak..."
-              className="min-h-[42px] w-full rounded-[var(--radius-button)] border border-input bg-background pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              placeholder="Cari judul, nama commit, ringkasan, atau catatan dampak..."
+              className="min-h-[40px] w-full rounded-[var(--radius-button)] border border-input bg-background pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
           </div>
 
-          <div className="flex flex-wrap items-end gap-2">
-            <div className="grid gap-1">
-              <label
-                htmlFor="f-start"
-                className="text-[11px] font-medium text-muted-foreground"
-              >
-                Dari tanggal
-              </label>
-              <input
-                id="f-start"
-                type="date"
-                value={periodStart}
-                onChange={(e) => {
-                  setPeriodStart(e.target.value);
-                  applySqlFilters({ start: e.target.value });
-                }}
-                className="min-h-[42px] rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground tabular-nums"
-              />
-            </div>
-
-            <div className="grid gap-1">
-              <label
-                htmlFor="f-end"
-                className="text-[11px] font-medium text-muted-foreground"
-              >
-                Sampai tanggal
-              </label>
-              <input
-                id="f-end"
-                type="date"
-                value={periodEnd}
-                onChange={(e) => {
-                  setPeriodEnd(e.target.value);
-                  applySqlFilters({ end: e.target.value });
-                }}
-                className="min-h-[42px] rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground tabular-nums"
-              />
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                const allStart =
-                  data.historyBounds.earliestAcceptedDate ??
-                  data.internship?.startDate ??
-                  "2020-01-01";
-                const allEnd =
-                  data.historyBounds.latestAcceptedDate &&
-                  data.historyBounds.latestAcceptedDate >
-                    data.historyBounds.todayDate
-                    ? data.historyBounds.latestAcceptedDate
-                    : data.historyBounds.todayDate;
-                setPeriodStart(allStart);
-                setPeriodEnd(allEnd);
-                applySqlFilters({ start: allStart, end: allEnd });
-              }}
-              className="inline-flex min-h-[42px] items-center rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
+          <div className="flex items-center gap-2 shrink-0">
+            <div
+              role="group"
+              aria-label="Mode tampilan logbook"
+              className="inline-flex rounded-[var(--radius-button)] border border-border bg-muted p-0.5"
             >
-              Semua Riwayat
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                const recentStart = shiftIsoDate(
-                  data.historyBounds.todayDate,
-                  -29
-                );
-                const recentEnd = data.historyBounds.todayDate;
-                setPeriodStart(recentStart);
-                setPeriodEnd(recentEnd);
-                applySqlFilters({ start: recentStart, end: recentEnd });
-              }}
-              className="inline-flex min-h-[42px] items-center rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-            >
-              30 Hari Terakhir
-            </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === "table"}
+                onClick={() => setViewMode("table")}
+                className={cn(
+                  "inline-flex min-h-[34px] items-center gap-1.5 rounded-[6px] px-2.5 text-xs font-medium transition-colors cursor-pointer",
+                  viewMode === "table"
+                    ? "bg-card text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <Table2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Tabel</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === "cards"}
+                onClick={() => setViewMode("cards")}
+                className={cn(
+                  "inline-flex min-h-[34px] items-center gap-1.5 rounded-[6px] px-2.5 text-xs font-medium transition-colors cursor-pointer",
+                  viewMode === "cards"
+                    ? "bg-card text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Kartu</span>
+              </button>
+            </div>
 
             <button
               type="button"
               aria-expanded={filtersOpen}
               onClick={() => setFiltersOpen((v) => !v)}
               className={cn(
-                "inline-flex min-h-[42px] items-center gap-2 rounded-[var(--radius-button)] border px-3.5 text-xs font-medium transition-colors cursor-pointer",
+                "inline-flex min-h-[40px] items-center gap-2 rounded-[var(--radius-button)] border px-3.5 text-xs font-medium transition-colors cursor-pointer",
                 filtersOpen || activeAdvancedFilterCount > 0
                   ? "border-primary bg-primary/5 text-foreground"
                   : "border-border bg-background text-foreground hover:bg-muted"
@@ -1156,6 +1126,103 @@ export function ReportsClient({ data }: ReportsClientProps) {
                 </span>
               ) : null}
             </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border/70 pt-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-2 rounded-[var(--radius-button)] border border-input bg-background px-2.5 min-h-[36px] text-xs">
+              <span className="text-muted-foreground shrink-0">Dari</span>
+              <input
+                id="f-start"
+                aria-label="Dari tanggal"
+                type="date"
+                value={periodStart}
+                onChange={(e) => {
+                  setPeriodStart(e.target.value);
+                  applySqlFilters({ start: e.target.value });
+                }}
+                className="bg-transparent text-xs text-foreground tabular-nums focus:outline-none"
+              />
+            </label>
+
+            <label className="inline-flex items-center gap-2 rounded-[var(--radius-button)] border border-input bg-background px-2.5 min-h-[36px] text-xs">
+              <span className="text-muted-foreground shrink-0">Sampai</span>
+              <input
+                id="f-end"
+                aria-label="Sampai tanggal"
+                type="date"
+                value={periodEnd}
+                onChange={(e) => {
+                  setPeriodEnd(e.target.value);
+                  applySqlFilters({ end: e.target.value });
+                }}
+                className="bg-transparent text-xs text-foreground tabular-nums focus:outline-none"
+              />
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(() => {
+              const allStart =
+                data.historyBounds.earliestAcceptedDate ??
+                data.internship?.startDate ??
+                "2020-01-01";
+              const allEnd =
+                data.historyBounds.latestAcceptedDate &&
+                data.historyBounds.latestAcceptedDate >
+                  data.historyBounds.todayDate
+                  ? data.historyBounds.latestAcceptedDate
+                  : data.historyBounds.todayDate;
+              const isAllActive =
+                periodStart === allStart && periodEnd === allEnd;
+              const recentStart = shiftIsoDate(
+                data.historyBounds.todayDate,
+                -29
+              );
+              const isRecentActive =
+                periodStart === recentStart &&
+                periodEnd === data.historyBounds.todayDate;
+
+              return (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPeriodStart(allStart);
+                      setPeriodEnd(allEnd);
+                      applySqlFilters({ start: allStart, end: allEnd });
+                    }}
+                    className={cn(
+                      "inline-flex min-h-[36px] items-center rounded-[var(--radius-button)] border px-3 text-xs font-medium transition-colors cursor-pointer",
+                      isAllActive
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-background text-foreground hover:bg-muted"
+                    )}
+                  >
+                    Semua Riwayat
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const recentEnd = data.historyBounds.todayDate;
+                      setPeriodStart(recentStart);
+                      setPeriodEnd(recentEnd);
+                      applySqlFilters({ start: recentStart, end: recentEnd });
+                    }}
+                    className={cn(
+                      "inline-flex min-h-[36px] items-center rounded-[var(--radius-button)] border px-3 text-xs font-medium transition-colors cursor-pointer",
+                      isRecentActive
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted"
+                    )}
+                  >
+                    30 Hari Terakhir
+                  </button>
+                </>
+              );
+            })()}
           </div>
         </div>
 
@@ -1304,23 +1371,139 @@ export function ReportsClient({ data }: ReportsClientProps) {
                 : "Ke Draf Hari Ini"}
             </Link>
           </div>
+        ) : viewMode === "cards" ? (
+          <div className="space-y-3">
+            {displayedEntries.map((entry) => (
+              <article
+                key={entry.id}
+                className="rounded-[var(--radius-card)] border border-border bg-card p-4 sm:p-5 space-y-3"
+              >
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="rounded-[var(--radius-pill)] border border-border bg-muted px-2.5 py-0.5 font-mono text-foreground tabular-nums">
+                        {entry.workDate}
+                      </span>
+                      <span className="rounded-[var(--radius-pill)] border border-border bg-background px-2 py-0.5 text-muted-foreground">
+                        {resolveTemplateCellValue(
+                          "{{kategori}}",
+                          entry,
+                          customFieldsMap
+                        )}
+                      </span>
+                      <span className="rounded-[var(--radius-pill)] border border-border bg-background px-2 py-0.5 text-muted-foreground">
+                        {resolveTemplateCellValue(
+                          "{{sumber}}",
+                          entry,
+                          customFieldsMap
+                        )}
+                      </span>
+                      {entry.accountLabels.map((lbl) => (
+                        <span
+                          key={lbl}
+                          className="rounded-[var(--radius-pill)] border border-border bg-background px-2 py-0.5 font-mono text-[11px] text-muted-foreground"
+                        >
+                          {lbl}
+                        </span>
+                      ))}
+                      <span className="font-mono font-medium text-foreground tabular-nums">
+                        {formatMinutesReadable(entry.durationMinutes)}
+                      </span>
+                    </div>
+
+                    <div>
+                      <h3 className="text-base font-semibold text-foreground break-words">
+                        {entry.title}
+                      </h3>
+                      <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
+                        {formatSummaryPrefix(entry.summary, entry.itemTitles)}
+                      </p>
+                    </div>
+
+                    {entry.itemTitles && entry.itemTitles.length > 1 ? (
+                      <ul
+                        className={cn(
+                          "border-l-2 border-border pl-3 space-y-1 text-xs text-foreground/85",
+                          entry.itemTitles.length > 8 &&
+                            "max-h-56 overflow-y-auto pr-1"
+                        )}
+                      >
+                        {entry.itemTitles.map((title, idx) => (
+                          <li key={`${entry.id}-card-item-${idx}`}>
+                            {title}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+
+                    {entry.impactNote ? (
+                      <p className="text-xs text-foreground/90 rounded-[var(--radius-button)] border border-border/80 bg-background/70 px-3 py-2">
+                        <span className="font-medium text-muted-foreground">
+                          Dampak:{" "}
+                        </span>
+                        {entry.impactNote}
+                      </p>
+                    ) : null}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {entry.evidenceUrl ? (
+                      <a
+                        href={entry.evidenceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-button)] border border-border bg-background px-2.5 text-xs font-medium text-foreground hover:bg-muted transition-colors"
+                      >
+                        <span>Bukti</span>
+                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                      </a>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(entry)}
+                      className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-button)] border border-border bg-background px-2.5 text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
+                    >
+                      <PenLine className="h-3 w-3" aria-hidden="true" />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleReturnToDraft(entry)}
+                      className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-button)] border border-border bg-background px-2.5 text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
+                    >
+                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                      <span>Ke Draf</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteEntry(entry)}
+                      className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-button)] border border-border bg-background px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-destructive transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="h-3 w-3" aria-hidden="true" />
+                      <span>Hapus</span>
+                    </button>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
         ) : (
           <div className="overflow-x-auto rounded-[var(--radius-card)] border border-border bg-card">
-            <table className="w-full border-collapse text-left text-sm">
-              <thead className="border-b border-border bg-muted/60 text-xs font-semibold text-foreground">
+            <table className="w-full border-collapse text-left text-xs sm:text-sm">
+              <thead className="border-b border-border bg-muted/60 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                 <tr>
                   {visibleColumns.map((col) => (
                     <th
                       key={col.variable}
                       scope="col"
-                      className="whitespace-nowrap px-4 py-3"
+                      className="whitespace-nowrap px-3 py-2.5"
                     >
                       {col.label}
                     </th>
                   ))}
                   <th
                     scope="col"
-                    className="whitespace-nowrap px-4 py-3 text-right"
+                    className="whitespace-nowrap px-3 py-2.5 text-right"
                   >
                     Aksi
                   </th>
@@ -1348,14 +1531,21 @@ export function ReportsClient({ data }: ReportsClientProps) {
                         <td
                           key={`${entry.id}-${col.variable}`}
                           className={cn(
-                            "px-4 py-3 align-top text-xs sm:text-sm",
+                            "px-3 py-3 align-top text-xs leading-relaxed",
                             isNumericCol && "tabular-nums font-mono whitespace-nowrap",
+                            (col.variable === "{{kategori}}" ||
+                              col.variable === "{{sumber}}" ||
+                              col.variable === "{{tautan_bukti}}") &&
+                              "whitespace-nowrap",
                             col.variable === "{{judul}}" &&
-                              "font-medium text-foreground min-w-[180px]",
-                            col.variable === "{{ringkasan}}" ||
-                              col.variable === "{{dampak}}"
-                              ? "text-muted-foreground min-w-[200px]"
-                              : "text-foreground"
+                              "font-medium text-foreground min-w-[125px] max-w-[180px] break-words",
+                            col.variable === "{{ringkasan}}" &&
+                              "text-muted-foreground min-w-[230px] max-w-[380px] break-words",
+                            col.variable === "{{dampak}}" &&
+                              "text-muted-foreground min-w-[95px] max-w-[165px] break-words",
+                            col.variable !== "{{ringkasan}}" &&
+                              col.variable !== "{{dampak}}" &&
+                              "text-foreground"
                           )}
                         >
                           {col.variable === "{{tautan_bukti}}" ? (
@@ -1366,7 +1556,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
                                 rel="noopener noreferrer"
                                 className="inline-flex items-center gap-1 text-xs underline text-foreground hover:opacity-80"
                               >
-                                <span>Buka bukti</span>
+                                <span>Bukti</span>
                                 <ExternalLink
                                   className="h-3 w-3"
                                   aria-hidden="true"
@@ -1378,17 +1568,26 @@ export function ReportsClient({ data }: ReportsClientProps) {
                           ) : col.variable === "{{ringkasan}}" &&
                             entry.itemTitles &&
                             entry.itemTitles.length > 1 ? (
-                            <div className="space-y-1">
-                              <p>{entry.summary}</p>
-                              {!entry.summary.includes(entry.itemTitles[0]) ? (
-                                <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-foreground/85">
-                                  {entry.itemTitles.map((title, idx) => (
-                                    <li key={`${entry.id}-item-${idx}`}>
-                                      {title}
-                                    </li>
-                                  ))}
-                                </ul>
-                              ) : null}
+                            <div className="space-y-1.5">
+                              <p className="font-medium text-foreground/90">
+                                {formatSummaryPrefix(
+                                  entry.summary,
+                                  entry.itemTitles
+                                )}
+                              </p>
+                              <ul
+                                className={cn(
+                                  "border-l-2 border-border pl-2.5 space-y-1 text-[11px] leading-snug text-foreground/85",
+                                  entry.itemTitles.length > 6 &&
+                                    "max-h-48 overflow-y-auto pr-1"
+                                )}
+                              >
+                                {entry.itemTitles.map((title, idx) => (
+                                  <li key={`${entry.id}-item-${idx}`}>
+                                    {title}
+                                  </li>
+                                ))}
+                              </ul>
                             </div>
                           ) : (
                             val || "—"
@@ -1396,13 +1595,13 @@ export function ReportsClient({ data }: ReportsClientProps) {
                         </td>
                       );
                     })}
-                    <td className="px-4 py-3 align-top whitespace-nowrap text-right">
-                      <div className="inline-flex items-center justify-end gap-1.5">
+                    <td className="px-3 py-3 align-top whitespace-nowrap text-right">
+                      <div className="inline-flex items-center justify-end gap-1">
                         <button
                           type="button"
                           onClick={() => openEditModal(entry)}
                           aria-label={`Edit ${entry.title}`}
-                          className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-button)] border border-border bg-background px-2.5 text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
+                          className="inline-flex min-h-[30px] items-center gap-1 rounded-[var(--radius-button)] border border-border bg-background px-2 text-[11px] font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
                         >
                           <PenLine className="h-3 w-3" aria-hidden="true" />
                           <span>Edit</span>
@@ -1411,7 +1610,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
                           type="button"
                           onClick={() => handleReturnToDraft(entry)}
                           aria-label={`Kembalikan ${entry.title} ke draf`}
-                          className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-button)] border border-border bg-background px-2.5 text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
+                          className="inline-flex min-h-[30px] items-center gap-1 rounded-[var(--radius-button)] border border-border bg-background px-2 text-[11px] font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
                         >
                           <RotateCcw className="h-3 w-3" aria-hidden="true" />
                           <span>Ke Draf</span>
@@ -1420,10 +1619,10 @@ export function ReportsClient({ data }: ReportsClientProps) {
                           type="button"
                           onClick={() => handleDeleteEntry(entry)}
                           aria-label={`Hapus ${entry.title}`}
-                          className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-button)] border border-border bg-background px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-destructive transition-colors cursor-pointer"
+                          title={`Hapus ${entry.title}`}
+                          className="inline-flex min-h-[30px] items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-2 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-destructive transition-colors cursor-pointer"
                         >
                           <Trash2 className="h-3 w-3" aria-hidden="true" />
-                          <span className="hidden xl:inline">Hapus</span>
                         </button>
                       </div>
                     </td>
