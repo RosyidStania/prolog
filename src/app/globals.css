@@ -92,6 +92,30 @@
   --ease-expressive-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --duration-fast: 160ms;
   --duration-expressive: 280ms;
+
+  /* Typography & Studio Token Fallbacks (Landing page uses Inter; .studio-theme overrides to Geist) */
+  --app-font-sans: var(--font-inter), system-ui, -apple-system, sans-serif;
+  --font-sans: var(--font-inter), system-ui, -apple-system, sans-serif;
+  --surface-subtle: #f3f3ef;
+  --surface-active: #e5e5e0;
+  --surface-hover: #eaeae4;
+  --surface-dialog: #ffffff;
+  --surface-strong: #e5e5e0;
+  --border-strong: #d4d4ce;
+  --text-secondary: #52525b;
+  --sidebar: #fafaf8;
+  --sidebar-foreground: #52525b;
+  --sidebar-accent: #f0f5f2;
+  --sidebar-accent-foreground: #143b2d;
+  --sidebar-border: #e5e5e0;
+  --topbar-bg: rgba(250, 250, 248, 0.88);
+  --topbar-border: #e5e5e0;
+  --badge-emerald-bg: #ecfdf5;
+  --badge-emerald-border: #a7f3d0;
+  --badge-emerald-fg: #065f46;
+  --badge-sky-bg: #f0f9ff;
+  --badge-sky-border: #bae6fd;
+  --badge-sky-fg: #075985;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -186,6 +210,194 @@
   --md-outline: #71717a;
 }
 
+/*
+ * Geiger Studio Scoped Theme (.studio-theme)
+ * Applied to all non-landing routes (dark-first default #161616, light parity #ffffff).
+ * Preserves landing page (/) Warm Stone + Pine Sage tokens untouched.
+ */
+.studio-theme {
+  color-scheme: dark;
+  --app-font-sans: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+  --font-sans: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+  font-family: var(--app-font-sans);
+  background-color: var(--background);
+  color: var(--foreground);
+
+  --background: #161616;
+  --foreground: #e7e7e7;
+  --surface-subtle: #1a1a1a;
+  --card: #202020;
+  --card-foreground: #e7e7e7;
+  --popover: #2e2e2e;
+  --popover-foreground: #e7e7e7;
+
+  --primary: #ffffff;
+  --primary-foreground: #161616;
+  --primary-soft: #242424;
+  --primary-soft-fg: #e7e7e7;
+
+  --secondary: #1a1a1a;
+  --secondary-foreground: #e7e7e7;
+
+  --muted: #1a1a1a;
+  --muted-foreground: #a3a3a3;
+  --text-secondary: #949494;
+
+  --accent: #242424;
+  --accent-foreground: #e7e7e7;
+
+  --surface-active: #242424;
+  --surface-hover: #2a2a2a;
+  --surface-dialog: #2e2e2e;
+  --surface-strong: #333333;
+
+  --border: #333333;
+  --border-strong: #474747;
+  --input: #333333;
+  --ring: #a3a3a3;
+
+  --sidebar: #1a1a1a;
+  --sidebar-foreground: #a3a3a3;
+  --sidebar-accent: #2a2a2a;
+  --sidebar-accent-foreground: #e7e7e7;
+  --sidebar-border: #2a2a2a;
+
+  --topbar-bg: rgba(22, 22, 22, 0.85);
+  --topbar-border: #2a2a2a;
+
+  --signal-bg: #3b2808;
+  --signal-border: #d97706;
+  --signal-fg: #fde68a;
+
+  --error-bg: #450a0a;
+  --error-fg: #fecaca;
+  --destructive: #f87171;
+  --destructive-foreground: #450a0a;
+
+  --chart-github: #ffffff;
+  --chart-calendar: #d4d4d8;
+  --chart-drive: #a1a1aa;
+  --chart-manual: #71717a;
+
+  --badge-emerald-bg: rgba(16, 185, 129, 0.12);
+  --badge-emerald-border: rgba(16, 185, 129, 0.25);
+  --badge-emerald-fg: #34d399;
+  --badge-sky-bg: rgba(14, 165, 233, 0.12);
+  --badge-sky-border: rgba(14, 165, 233, 0.25);
+  --badge-sky-fg: #38bdf8;
+
+  --md-surface: #161616;
+  --md-on-surface: #e7e7e7;
+  --md-surface-container-low: #202020;
+  --md-surface-container: #1a1a1a;
+  --md-surface-container-high: #2a2a2a;
+  --md-on-surface-variant: #a3a3a3;
+  --md-outline: #71717a;
+  --md-outline-variant: #333333;
+  --md-primary: #ffffff;
+  --md-on-primary: #161616;
+  --md-primary-container: #ffffff;
+  --md-on-primary-container: #161616;
+  --md-secondary-container: #1a1a1a;
+  --md-on-secondary-container: #e7e7e7;
+  --md-tertiary: #d97706;
+  --md-tertiary-container: #3b2808;
+  --md-on-tertiary-container: #fde68a;
+  --md-error: #f87171;
+  --md-on-error: #450a0a;
+  --md-error-container: #450a0a;
+  --md-on-error-container: #fecaca;
+}
+
+:root[data-theme="light"] .studio-theme {
+  color-scheme: light;
+
+  --background: #ffffff;
+  --foreground: #09090b;
+  --surface-subtle: #f9fafb;
+  --card: #ffffff;
+  --card-foreground: #09090b;
+  --popover: #ffffff;
+  --popover-foreground: #09090b;
+
+  --primary: #18181b;
+  --primary-foreground: #fafafa;
+  --primary-soft: #f4f4f5;
+  --primary-soft-fg: #18181b;
+
+  --secondary: #f4f4f5;
+  --secondary-foreground: #18181b;
+
+  --muted: #f4f4f5;
+  --muted-foreground: #52525b;
+  --text-secondary: #52525b;
+
+  --accent: #f4f4f5;
+  --accent-foreground: #18181b;
+
+  --surface-active: #e5e7eb;
+  --surface-hover: #f3f4f6;
+  --surface-dialog: #ffffff;
+  --surface-strong: #e5e7eb;
+
+  --border: #e4e4e7;
+  --border-strong: #d4d4d4;
+  --input: #d4d4d8;
+  --ring: #18181b;
+
+  --sidebar: #fafafa;
+  --sidebar-foreground: #3f3f46;
+  --sidebar-accent: #e5e7eb;
+  --sidebar-accent-foreground: #09090b;
+  --sidebar-border: #e4e4e7;
+
+  --topbar-bg: rgba(255, 255, 255, 0.88);
+  --topbar-border: #e4e4e7;
+
+  --signal-bg: #fef3c7;
+  --signal-border: #d97706;
+  --signal-fg: #78350f;
+
+  --error-bg: #fee2e2;
+  --error-fg: #7f1d1d;
+  --destructive: #b91c1c;
+  --destructive-foreground: #ffffff;
+
+  --chart-github: #18181b;
+  --chart-calendar: #52525b;
+  --chart-drive: #71717a;
+  --chart-manual: #a1a1aa;
+
+  --badge-emerald-bg: #ecfdf5;
+  --badge-emerald-border: #a7f3d0;
+  --badge-emerald-fg: #065f46;
+  --badge-sky-bg: #f0f9ff;
+  --badge-sky-border: #bae6fd;
+  --badge-sky-fg: #075985;
+
+  --md-surface: #ffffff;
+  --md-on-surface: #09090b;
+  --md-surface-container-low: #ffffff;
+  --md-surface-container: #f4f4f5;
+  --md-surface-container-high: #e5e7eb;
+  --md-on-surface-variant: #52525b;
+  --md-outline: #71717a;
+  --md-outline-variant: #e4e4e7;
+  --md-primary: #18181b;
+  --md-on-primary: #fafafa;
+  --md-primary-container: #18181b;
+  --md-on-primary-container: #fafafa;
+  --md-secondary-container: #f4f4f5;
+  --md-on-secondary-container: #18181b;
+  --md-tertiary: #d97706;
+  --md-tertiary-container: #fef3c7;
+  --md-on-tertiary-container: #78350f;
+  --md-error: #b91c1c;
+  --md-on-error: #ffffff;
+  --md-error-container: #fee2e2;
+  --md-on-error-container: #7f1d1d;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -206,6 +418,27 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+
+  --color-surface-subtle: var(--surface-subtle);
+  --color-surface-active: var(--surface-active);
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-dialog: var(--surface-dialog);
+  --color-surface-strong: var(--surface-strong);
+  --color-border-strong: var(--border-strong);
+  --color-text-secondary: var(--text-secondary);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-topbar-bg: var(--topbar-bg);
+  --color-topbar-border: var(--topbar-border);
+  --color-badge-emerald-bg: var(--badge-emerald-bg);
+  --color-badge-emerald-border: var(--badge-emerald-border);
+  --color-badge-emerald-fg: var(--badge-emerald-fg);
+  --color-badge-sky-bg: var(--badge-sky-bg);
+  --color-badge-sky-border: var(--badge-sky-border);
+  --color-badge-sky-fg: var(--badge-sky-fg);
 
   --color-signal-bg: var(--signal-bg);
   --color-signal-border: var(--signal-border);
@@ -233,15 +466,15 @@
   --radius-sheet: var(--radius-sheet);
   --radius-pill: var(--radius-pill);
 
-  --font-sans: var(--font-inter), system-ui, -apple-system, sans-serif;
-  --font-serif: var(--font-inter), system-ui, -apple-system, sans-serif;
+  --font-sans: var(--app-font-sans);
+  --font-serif: var(--app-font-sans);
   --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-sans);
+  font-family: var(--app-font-sans);
 }
 
 code,

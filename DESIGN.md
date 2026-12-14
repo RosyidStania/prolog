@@ -23,3 +23,25 @@ Selaras dengan [docs/PRD.md](docs/PRD.md) (§5) dan [docs/BRD.md](docs/BRD.md) (
   - Transisi umum `150–200ms ease-out`; tepat **1 momen *tactile spring*** saat menerima kartu draf (`Terima` / `A`); menghormati `prefers-reduced-motion: reduce`; **sound off**.
   - Nol emoji di copy UI, nol gamifikasi (*streak*/skor/*leaderboard*), nol *glassmorphism* atau *gradient* dekoratif.
   - Target sentuh minimum `24×24 px` (rekomendasi `44×44 px` di mobile), fokus `:focus-visible` `2px solid`, kontras WCAG 2.2 AA (`>= 4.5:1`).
+
+## Scoped Workspace Theme (`.studio-theme`, Geiger Studio)
+Seluruh halaman non-landing (`/drafts/today`, `/summary/*`, `/reports`, `/settings/internship`, `/login`, `/register`, `/forgot-password`, `/onboarding`, `/privacy`, `/dev/tokens`) dibungkus dalam scope `.studio-theme` dengan default Dark-first dan paritas Light penuh, sementara landing page (`/`) tetap menggunakan token Warm Stone + Deep Pine Sage (`:root` / `:root[data-theme="dark"]`) dan font `Inter`.
+
+- **Typography:**
+  - **UI & Headings (`.studio-theme`):** `Geist` (`--font-geist-sans`) via `--app-font-sans`.
+  - **Numbers, Badges & Code:** `Geist Mono` (`--font-geist-mono`) dengan `tabular-nums`.
+- **Monochrome Surface Stepping (`.studio-theme` Dark Default):**
+  - `--background: #161616`, `--surface-subtle: #1a1a1a`, `--card: #202020`, `--surface-active: #242424`, `--surface-hover: #2a2a2a`, `--popover / --surface-dialog: #2e2e2e`, `--surface-strong: #333333`.
+  - `--foreground: #e7e7e7`, `--muted-foreground: #a3a3a3`, `--text-secondary: #949494`, `--border: #333333`, `--border-strong: #474747`.
+  - `--primary: #ffffff` di atas `--primary-foreground: #161616`.
+  - `--sidebar: #1a1a1a`, `--sidebar-foreground: #a3a3a3`, `--sidebar-accent: #2a2a2a`, `--sidebar-accent-foreground: #e7e7e7`, `--sidebar-border: #2a2a2a`.
+  - `--topbar-bg: rgba(22, 22, 22, 0.85)`, `--topbar-border: #2a2a2a`.
+- **Light Mode Parity (`:root[data-theme="light"] .studio-theme`):**
+  - `--background: #ffffff`, `--surface-subtle: #f9fafb`, `--card: #ffffff`, `--secondary / --muted / --accent: #f4f4f5`, `--surface-active / --surface-strong: #e5e7eb`, `--surface-hover: #f3f4f6`.
+  - `--foreground: #09090b`, `--muted-foreground / --text-secondary: #52525b`, `--border: #e4e4e7`, `--border-strong: #d4d4d4`.
+  - `--primary: #18181b` di atas `--primary-foreground: #fafafa`.
+  - `--sidebar: #fafafa`, `--sidebar-foreground: #3f3f46`, `--sidebar-accent: #e5e7eb`, `--sidebar-accent-foreground: #09090b`, `--sidebar-border: #e4e4e7`.
+  - `--topbar-bg: rgba(255, 255, 255, 0.88)`, `--topbar-border: #e4e4e7`.
+- **Chart & Semantic Status Tokens:**
+  - Grafik timeline menggunakan palet monokrom/tonal ber-kontras tinggi (`--chart-github`, `--chart-calendar`, `--chart-drive`, `--chart-manual`).
+  - Pill status terhubung & otomatis memakai `--badge-emerald-*` dan `--badge-sky-*` yang mengikuti `data-theme`, sedangkan sinyal kepadatan UN SDG 3 tetap memakai warm amber (`--signal-*`) dan kegagalan sync memakai `--error-*` / `--destructive`.

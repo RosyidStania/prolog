@@ -1,6 +1,11 @@
 "use client";
 
-import { useRef, useSyncExternalStore, type MouseEvent } from "react";
+import {
+  useCallback,
+  useRef,
+  useSyncExternalStore,
+  type MouseEvent,
+} from "react";
 import { flushSync } from "react-dom";
 import { Moon, Sun } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -23,10 +28,11 @@ type DocumentWithViewTransition = Document & {
   startViewTransition?: (update: () => void) => ViewTransitionLike;
 };
 
-function readResolvedTheme(): ResolvedTheme {
-  if (typeof window === "undefined") return "light";
+function readResolvedTheme(studioDefaultDark = false): ResolvedTheme {
+  if (typeof window === "undefined") return studioDefaultDark ? "dark" : "light";
   const attr = document.documentElement.dataset.theme;
   if (attr === "light" || attr === "dark") return attr;
+  if (studioDefaultDark) return "dark";
   return window.matchMedia("(prefers-color-scheme: dark)").matches
     ? "dark"
     : "light";
@@ -58,20 +64,53 @@ function applyTheme(next: ResolvedTheme) {
 export function ThemeToggle({
   compact = false,
   className,
+  studioDefaultDark,
 }: {
   compact?: boolean;
   className?: string;
+  studioDefaultDark?: boolean;
 }) {
   const transitionIdRef = useRef(0);
   const fallbackTimerRef = useRef<number | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const studioListenerRef = useRef<(() => void) | null>(null);
+
+  const subscribeToTheme = useCallback((callback: () => void) => {
+    studioListenerRef.current = callback;
+    const unsubscribe = subscribe(callback);
+    return () => {
+      studioListenerRef.current = null;
+      unsubscribe();
+    };
+  }, []);
+
+  const setButtonRef = useCallback((node: HTMLButtonElement | null) => {
+    buttonRef.current = node;
+    studioListenerRef.current?.();
+  }, []);
+
+  const getSnapshot = useCallback(() => {
+    const defaultDark =
+      studioDefaultDark ?? Boolean(buttonRef.current?.closest(".studio-theme"));
+    return readResolvedTheme(defaultDark);
+  }, [studioDefaultDark]);
+
+  const getServerSnapshot = useCallback(
+    (): ResolvedTheme => (studioDefaultDark ? "dark" : "light"),
+    [studioDefaultDark]
+  );
+
   const theme = useSyncExternalStore(
-    subscribe,
-    readResolvedTheme,
-    () => "light"
+    subscribeToTheme,
+    getSnapshot,
+    getServerSnapshot
   );
 
   function handleToggle(event: MouseEvent<HTMLButtonElement>) {
-    const next: ResolvedTheme = theme === "dark" ? "light" : "dark";
+    const isStudio =
+      studioDefaultDark ?? Boolean(event.currentTarget.closest(".studio-theme"));
+    const currentTheme = readResolvedTheme(isStudio);
+    const next: ResolvedTheme = currentTheme === "dark" ? "light" : "dark";
     const root = document.documentElement;
     const reducedMotion = window.matchMedia(
       "(prefers-reduced-motion: reduce)"
@@ -156,6 +195,7 @@ export function ThemeToggle({
 
   return (
     <button
+      ref={setButtonRef}
       type="button"
       onClick={handleToggle}
       aria-label={isDark ? "Ubah ke mode terang" : "Ubah ke mode gelap"}
