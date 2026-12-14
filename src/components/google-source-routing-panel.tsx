@@ -1,0 +1,563 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+import { Calendar, Folder, Loader2, RefreshCw } from "lucide-react";
+import type { GoogleSourceConfig } from "@/db/schema";
+
+export interface GoogleCalendarChoice {
+  id: string;
+  summary: string;
+  primary: boolean;
+  accessRole: string;
+}
+
+export interface GoogleFolderChoice {
+  id: string;
+  name: string;
+}
+
+export interface GoogleSourceRoutingPanelProps {
+  accountId: string;
+  accountLabel: string;
+  sourceConfig: GoogleSourceConfig | null | undefined;
+  onSaved: (nextConfig: GoogleSourceConfig) => void;
+  compact?: boolean;
+}
+
+function parseCsvIds(raw: string): string[] {
+  return Array.from(
+    new Set(
+      raw
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    )
+  );
+}
+
+function normalizeConfig(
+  config: GoogleSourceConfig | null | undefined
+): GoogleSourceConfig {
+  return {
+    calendar_enabled: config?.calendar_enabled ?? true,
+    selected_calendar_ids:
+      config?.selected_calendar_ids && config.selected_calendar_ids.length > 0
+        ? config.selected_calendar_ids
+        : ["primary"],
+    drive_enabled: config?.drive_enabled ?? false,
+    selected_drive_folder_ids: config?.selected_drive_folder_ids ?? [],
+  };
+}
+
+interface GoogleSourcesApiPayload {
+  calendars?: GoogleCalendarChoice[];
+  folders?: GoogleFolderChoice[];
+  calendarError?: string | null;
+  folderError?: string | null;
+  error?: string;
+}
+
+async function fetchGoogleSourcesPayload(accountId: string): Promise<{
+  ok: boolean;
+  status: number;
+  data: GoogleSourcesApiPayload;
+}> {
+  const res = await fetch(
+    `/api/google/sources?accountId=${encodeURIComponent(accountId)}`,
+    { cache: "no-store" }
+  );
+  const data = (await res.json().catch(() => ({}))) as GoogleSourcesApiPayload;
+  return { ok: res.ok, status: res.status, data };
+}
+
+/**
+ * Per-account Google Calendar and Google Drive source routing selector
+ * with live source discovery and manual ID fallback.
+ */
+export function GoogleSourceRoutingPanel({
+  accountId,
+  accountLabel,
+  sourceConfig,
+  onSaved,
+  compact = false,
+}: GoogleSourceRoutingPanelProps) {
+  const initial = useMemo(() => normalizeConfig(sourceConfig), [sourceConfig]);
+
+  const [calendarEnabled, setCalendarEnabled] = useState(
+    initial.calendar_enabled
+  );
+  const [selectedCalendarIds, setSelectedCalendarIds] = useState<string[]>(
+    initial.selected_calendar_ids
+  );
+  const [driveEnabled, setDriveEnabled] = useState(initial.drive_enabled);
+  const [selectedFolderIds, setSelectedFolderIds] = useState<string[]>(
+    initial.selected_drive_folder_ids
+  );
+
+  const [prevConfig, setPrevConfig] = useState(sourceConfig);
+  if (prevConfig !== sourceConfig) {
+    setPrevConfig(sourceConfig);
+    const next = normalizeConfig(sourceConfig);
+    setCalendarEnabled(next.calendar_enabled);
+    setSelectedCalendarIds(next.selected_calendar_ids);
+    setDriveEnabled(next.drive_enabled);
+    setSelectedFolderIds(next.selected_drive_folder_ids);
+  }
+
+  const [calendars, setCalendars] = useState<GoogleCalendarChoice[]>([]);
+  const [folders, setFolders] = useState<GoogleFolderChoice[]>([]);
+  const [loadingSources, setLoadingSources] = useState(false);
+  const [sourcesLoaded, setSourcesLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [calendarError, setCalendarError] = useState<string | null>(null);
+  const [folderError, setFolderError] = useState<string | null>(null);
+  const [folderQuery, setFolderQuery] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const applySourcesResult = useCallback(
+    (ok: boolean, status: number, data: GoogleSourcesApiPayload) => {
+      if (status === 404) {
+        setCalendars([]);
+        setFolders([]);
+        setCalendarError(null);
+        setFolderError(null);
+        setSourcesLoaded(true);
+        return;
+      }
+      if (!ok) {
+        setLoadError(data.error ?? "Gagal memuat daftar kalender dan folder.");
+        return;
+      }
+      setCalendars(data.calendars ?? []);
+      setFolders(data.folders ?? []);
+      setCalendarError(data.calendarError ?? null);
+      setFolderError(data.folderError ?? null);
+      setSourcesLoaded(true);
+    },
+    []
+  );
+
+  const loadSources = useCallback(async () => {
+    setLoadingSources(true);
+    setLoadError(null);
+    try {
+      const { ok, status, data } = await fetchGoogleSourcesPayload(accountId);
+      applySourcesResult(ok, status, data);
+    } catch {
+      setLoadError("Tidak dapat terhubung ke server.");
+    } finally {
+      setLoadingSources(false);
+    }
+  }, [accountId, applySourcesResult]);
+
+  useEffect(() => {
+    if (!calendarEnabled && !driveEnabled) return undefined;
+    if (sourcesLoaded) return undefined;
+
+    let cancelled = false;
+
+    async function loadInitialSources() {
+      await Promise.resolve();
+      if (cancelled) return;
+      setLoadingSources(true);
+      setLoadError(null);
+      try {
+        const { ok, status, data } = await fetchGoogleSourcesPayload(accountId);
+        if (!cancelled) {
+          applySourcesResult(ok, status, data);
+        }
+      } catch {
+        if (!cancelled) {
+          setLoadError("Tidak dapat terhubung ke server.");
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingSources(false);
+        }
+      }
+    }
+
+    void loadInitialSources();
+    return () => {
+      cancelled = true;
+    };
+  }, [accountId, applySourcesResult, calendarEnabled, driveEnabled, sourcesLoaded]);
+
+  function isCalendarChecked(cal: GoogleCalendarChoice): boolean {
+    return (
+      selectedCalendarIds.includes(cal.id) ||
+      (cal.primary && selectedCalendarIds.includes("primary"))
+    );
+  }
+
+  function toggleCalendar(cal: GoogleCalendarChoice) {
+    setSelectedCalendarIds((prev) => {
+      const currentlyChecked =
+        prev.includes(cal.id) || (cal.primary && prev.includes("primary"));
+      if (currentlyChecked) {
+        const next = prev.filter(
+          (id) => id !== cal.id && !(cal.primary && id === "primary")
+        );
+        return next.length > 0 ? next : ["primary"];
+      }
+      const cleaned = cal.primary
+        ? prev.filter((id) => id !== "primary")
+        : [...prev];
+      return Array.from(new Set([...cleaned, cal.id]));
+    });
+  }
+
+  function toggleFolder(folderId: string) {
+    setSelectedFolderIds((prev) =>
+      prev.includes(folderId)
+        ? prev.filter((id) => id !== folderId)
+        : [...prev, folderId]
+    );
+  }
+
+  const filteredFolders = useMemo(() => {
+    const q = folderQuery.trim().toLowerCase();
+    if (!q) return folders;
+    return folders.filter((f) => f.name.toLowerCase().includes(q));
+  }, [folders, folderQuery]);
+
+  const knownCalendarIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const cal of calendars) {
+      set.add(cal.id);
+      if (cal.primary) set.add("primary");
+    }
+    return set;
+  }, [calendars]);
+
+  const extraCalendarIds = useMemo(
+    () =>
+      selectedCalendarIds.filter(
+        (id) => id !== "primary" && !knownCalendarIds.has(id)
+      ),
+    [selectedCalendarIds, knownCalendarIds]
+  );
+
+  const knownFolderIds = useMemo(
+    () => new Set(folders.map((f) => f.id)),
+    [folders]
+  );
+
+  const extraFolderIds = useMemo(
+    () => selectedFolderIds.filter((id) => !knownFolderIds.has(id)),
+    [selectedFolderIds, knownFolderIds]
+  );
+
+  async function handleSave() {
+    setSaving(true);
+    try {
+      const normalizedCalendars =
+        selectedCalendarIds.length > 0 ? selectedCalendarIds : ["primary"];
+      const res = await fetch("/api/linked-accounts", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          accountId,
+          calendarEnabled,
+          selectedCalendarIds: normalizedCalendars,
+          driveEnabled,
+          selectedDriveFolderIds: selectedFolderIds,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        account?: { sourceConfig?: GoogleSourceConfig | null };
+        error?: string;
+      };
+      if (!res.ok || !data.account) {
+        toast.error(data.error ?? "Gagal menyimpan pengaturan sumber Google.");
+        return;
+      }
+
+      const savedConfig = normalizeConfig(data.account.sourceConfig);
+      onSaved(savedConfig);
+      toast.success(
+        `Pengaturan Calendar & Drive untuk ${accountLabel} tersimpan.`
+      );
+    } catch {
+      toast.error("Tidak dapat terhubung ke server.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="grid gap-3 border-t border-border pt-4 sm:grid-cols-2">
+      {/* Calendar Picker */}
+      <div className="space-y-3 rounded-lg border border-border bg-card p-4">
+        <label className="flex min-h-[44px] items-start gap-3 rounded-md p-1.5 -m-1.5 cursor-pointer transition-colors hover:bg-surface-hover">
+          <input
+            type="checkbox"
+            checked={calendarEnabled}
+            onChange={(e) => setCalendarEnabled(e.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+          <div className="min-w-0 flex-1">
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+              <Calendar className="h-3.5 w-3.5 text-text-secondary" aria-hidden="true" />
+              <span>Google Calendar (Jadwal Rapat)</span>
+            </span>
+            <span className="block text-xs text-muted-foreground mt-0.5 leading-relaxed">
+              Mencatat jadwal pertemuan dan rapat kerja harian.
+            </span>
+          </div>
+        </label>
+
+        {calendarEnabled && (
+          <div className="space-y-2.5 border-t border-border pt-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium uppercase tracking-wider text-text-secondary">
+                Pilih kalender yang dicatat
+              </span>
+              <button
+                type="button"
+                onClick={() => void loadSources()}
+                disabled={loadingSources}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
+              >
+                {loadingSources ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>Muat ulang</span>
+              </button>
+            </div>
+
+            {loadingSources && !sourcesLoaded ? (
+              <p className="text-xs text-muted-foreground">
+                Memuat daftar kalender...
+              </p>
+            ) : calendarError ? (
+              <p
+                role="alert"
+                className="rounded-md border border-border bg-error-container px-3 py-2 text-xs text-on-error-container"
+              >
+                {calendarError}
+              </p>
+            ) : calendars.length > 0 ? (
+              <ul className="max-h-48 divide-y divide-border overflow-y-auto rounded-md border border-border bg-background">
+                {calendars.map((cal) => (
+                  <li key={cal.id}>
+                    <label className="flex min-h-[44px] items-center gap-2.5 px-3 py-2 text-xs transition-colors hover:bg-surface-hover cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={isCalendarChecked(cal)}
+                        onChange={() => toggleCalendar(cal)}
+                        className="h-4 w-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      />
+                      <span className="min-w-0 flex-1 truncate text-foreground">
+                        {cal.summary}
+                      </span>
+                      {cal.primary && (
+                        <span className="inline-flex shrink-0 items-center rounded border border-[var(--badge-sky-border)] bg-[var(--badge-sky-bg)] px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none text-[var(--badge-sky-fg)]">
+                          Utama
+                        </span>
+                      )}
+                    </label>
+                  </li>
+                ))}
+                {extraCalendarIds.map((id) => (
+                  <li key={id}>
+                    <label className="flex min-h-[44px] items-center gap-2.5 px-3 py-2 text-xs transition-colors hover:bg-surface-hover cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={selectedCalendarIds.includes(id)}
+                        onChange={() =>
+                          setSelectedCalendarIds((prev) =>
+                            prev.filter((item) => item !== id)
+                          )
+                        }
+                        className="h-4 w-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      />
+                      <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
+                        {id}
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Bawaan: kalender utama (primary).
+              </p>
+            )}
+
+            {!compact && (
+              <details className="pt-1">
+                <summary className="inline-flex min-h-[44px] items-center rounded-md px-1 text-xs font-medium text-text-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer">
+                  Atau masukkan ID kalender manual
+                </summary>
+                <input
+                  id={`gcal-ids-${accountId}`}
+                  type="text"
+                  aria-label="ID Kalender manual"
+                  value={selectedCalendarIds.join(", ")}
+                  onChange={(e) => {
+                    const next = parseCsvIds(e.target.value);
+                    setSelectedCalendarIds(next.length > 0 ? next : ["primary"]);
+                  }}
+                  placeholder="primary"
+                  className="mt-1.5 min-h-[44px] w-full rounded-md border border-border bg-background px-3.5 font-mono text-xs text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+              </details>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Drive Folder Picker */}
+      <div className="space-y-3 rounded-lg border border-border bg-card p-4">
+        <label className="flex min-h-[44px] items-start gap-3 rounded-md p-1.5 -m-1.5 cursor-pointer transition-colors hover:bg-surface-hover">
+          <input
+            type="checkbox"
+            checked={driveEnabled}
+            onChange={(e) => setDriveEnabled(e.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+          <div className="min-w-0 flex-1">
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+              <Folder className="h-3.5 w-3.5 text-text-secondary" aria-hidden="true" />
+              <span>Google Drive (Dokumen Kerja)</span>
+            </span>
+            <span className="block text-xs text-muted-foreground mt-0.5 leading-relaxed">
+              Hanya mencatat nama file &amp; waktu perubahan (tanpa mengunduh
+              isi dokumen).
+            </span>
+          </div>
+        </label>
+
+        {driveEnabled && (
+          <div className="space-y-2.5 border-t border-border pt-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium uppercase tracking-wider text-text-secondary">
+                Filter folder Drive (opsional)
+              </span>
+              {selectedFolderIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedFolderIds([])}
+                  className="inline-flex min-h-[44px] items-center rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                >
+                  Pilih semua ({selectedFolderIds.length})
+                </button>
+              )}
+            </div>
+
+            {folders.length > 5 && (
+              <input
+                type="search"
+                value={folderQuery}
+                onChange={(e) => setFolderQuery(e.target.value)}
+                placeholder="Cari folder Drive..."
+                aria-label="Cari folder Google Drive"
+                className="min-h-[44px] w-full rounded-md border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            )}
+
+            {loadingSources && !sourcesLoaded ? (
+              <p className="text-xs text-muted-foreground">
+                Memuat daftar folder Drive...
+              </p>
+            ) : folderError ? (
+              <p
+                role="alert"
+                className="rounded-md border border-border bg-error-container px-3 py-2 text-xs text-on-error-container"
+              >
+                {folderError}
+              </p>
+            ) : folders.length > 0 ? (
+              <>
+                <ul className="max-h-48 divide-y divide-border overflow-y-auto rounded-md border border-border bg-background">
+                  {filteredFolders.map((folder) => (
+                    <li key={folder.id}>
+                      <label className="flex min-h-[44px] items-center gap-2.5 px-3 py-2 text-xs transition-colors hover:bg-surface-hover cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={selectedFolderIds.includes(folder.id)}
+                          onChange={() => toggleFolder(folder.id)}
+                          className="h-4 w-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        />
+                        <span className="min-w-0 flex-1 truncate text-foreground">
+                          {folder.name}
+                        </span>
+                      </label>
+                    </li>
+                  ))}
+                  {extraFolderIds.map((id) => (
+                    <li key={id}>
+                      <label className="flex min-h-[44px] items-center gap-2.5 px-3 py-2 text-xs transition-colors hover:bg-surface-hover cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={selectedFolderIds.includes(id)}
+                          onChange={() => toggleFolder(id)}
+                          className="h-4 w-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        />
+                        <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
+                          {id}
+                        </span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-xs text-muted-foreground">
+                  {selectedFolderIds.length === 0
+                    ? "Semua folder Drive dicatat. Centang folder tertentu untuk menyaring."
+                    : `Hanya file di ${selectedFolderIds.length} folder terpilih yang dicatat.`}
+                </p>
+              </>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Tidak ada folder ditemukan. Semua file Drive akan dicatat.
+              </p>
+            )}
+
+            {!compact && (
+              <details className="pt-1">
+                <summary className="inline-flex min-h-[44px] items-center rounded-md px-1 text-xs font-medium text-text-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer">
+                  Atau masukkan ID folder manual
+                </summary>
+                <input
+                  id={`gdrive-ids-${accountId}`}
+                  type="text"
+                  aria-label="ID Folder Drive manual"
+                  value={selectedFolderIds.join(", ")}
+                  onChange={(e) =>
+                    setSelectedFolderIds(parseCsvIds(e.target.value))
+                  }
+                  placeholder="Kosongkan untuk semua file kerja"
+                  className="mt-1.5 min-h-[44px] w-full rounded-md border border-border bg-background px-3.5 font-mono text-xs text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+              </details>
+            )}
+          </div>
+        )}
+      </div>
+
+      {loadError ? (
+        <p
+          role="alert"
+          className="sm:col-span-2 rounded-md border border-border bg-error-container px-3 py-2 text-xs text-on-error-container"
+        >
+          {loadError}
+        </p>
+      ) : null}
+
+      <div className="sm:col-span-2 flex justify-end pt-1">
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => void handleSave()}
+          className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-primary px-4 text-xs sm:text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
+        >
+          {saving ? "Menyimpan..." : "Simpan Pengaturan Google"}
+        </button>
+      </div>
+    </div>
+  );
+}

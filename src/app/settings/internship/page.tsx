@@ -3,8 +3,11 @@
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { Search } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { GoogleSourceRoutingPanel } from "@/components/google-source-routing-panel";
 import { GitHubIcon, GoogleIcon } from "@/components/provider-icons";
+import { StudioPageHeader } from "@/components/studio/studio-page-header";
 import type { GoogleSourceConfig } from "@/db/schema";
 import { useUnlinkAccount } from "@/hooks/use-unlink-account";
 import { cn } from "@/lib/utils";
@@ -16,13 +19,6 @@ type LinkedAccountSummary = {
   status: "connected" | "needs_relink" | "disconnected";
   scopes: string[];
   sourceConfig?: GoogleSourceConfig | null;
-};
-
-type GoogleConfigDraft = {
-  calendarEnabled: boolean;
-  calendarIdsText: string;
-  driveEnabled: boolean;
-  driveFolderIdsText: string;
 };
 
 type RepoItem = {
@@ -55,6 +51,17 @@ const TIMEZONE_OPTIONS = [
   { value: "UTC", label: "UTC" },
 ];
 
+const TIMEZONE_SHORT_LABELS: Record<string, string> = {
+  "Asia/Jakarta": "WIB",
+  "Asia/Makassar": "WITA",
+  "Asia/Jayapura": "WIT",
+  "Asia/Singapore": "SGT",
+  UTC: "UTC",
+};
+
+const STUDIO_INPUT_CLASS =
+  "min-h-[44px] rounded-md border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
 function todayIsoDate(): string {
   return new Date().toISOString().slice(0, 10);
 }
@@ -65,24 +72,19 @@ function defaultEndIsoDate(): string {
   return dt.toISOString().slice(0, 10);
 }
 
-function toGoogleConfigDraft(
-  config: GoogleSourceConfig | null | undefined
-): GoogleConfigDraft {
-  const calendarIds = config?.selected_calendar_ids ?? ["primary"];
-  const folderIds = config?.selected_drive_folder_ids ?? [];
-  return {
-    calendarEnabled: config?.calendar_enabled ?? true,
-    calendarIdsText: calendarIds.join(", "),
-    driveEnabled: config?.drive_enabled ?? false,
-    driveFolderIdsText: folderIds.join(", "),
-  };
-}
-
-function parseCsvIds(raw: string): string[] {
-  return raw
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+function renderAccountStatusBadge(isRelink: boolean) {
+  if (isRelink) {
+    return (
+      <span className="inline-flex items-center rounded border border-border bg-error-container px-2 py-0.5 font-mono text-[11px] font-medium text-on-error-container">
+        Perlu taut ulang
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center rounded border border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--badge-emerald-fg)]">
+      Terhubung
+    </span>
+  );
 }
 
 function SettingsContent() {
@@ -90,7 +92,9 @@ function SettingsContent() {
   const githubNotice = searchParams.get("github");
   const googleNotice = searchParams.get("google");
   const requestedTab = searchParams.get("tab");
+  const tabSignal = `${requestedTab ?? ""}|${githubNotice ?? ""}|${googleNotice ?? ""}`;
 
+  const [prevTabSignal, setPrevTabSignal] = useState(tabSignal);
   const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
     if (requestedTab === "integrations" || githubNotice || googleNotice) {
       return "integrations";
@@ -98,14 +102,17 @@ function SettingsContent() {
     return "profile";
   });
 
+  if (prevTabSignal !== tabSignal) {
+    setPrevTabSignal(tabSignal);
+    if (requestedTab === "integrations" || githubNotice || googleNotice) {
+      setActiveTab("integrations");
+    } else if (requestedTab === "profile" || !requestedTab) {
+      setActiveTab("profile");
+    }
+  }
+
   const [accounts, setAccounts] = useState<LinkedAccountSummary[]>([]);
   const [selectedGithubAccountId, setSelectedGithubAccountId] = useState<
-    string | null
-  >(null);
-  const [googleConfigDrafts, setGoogleConfigDrafts] = useState<
-    Record<string, GoogleConfigDraft>
-  >({});
-  const [savingGoogleAccountId, setSavingGoogleAccountId] = useState<
     string | null
   >(null);
 
@@ -146,15 +153,7 @@ function SettingsContent() {
             accounts: LinkedAccountSummary[];
           };
           if (!cancelled) {
-            const loaded = accData.accounts ?? [];
-            setAccounts(loaded);
-            const draftMap: Record<string, GoogleConfigDraft> = {};
-            for (const acc of loaded) {
-              if (acc.provider === "google") {
-                draftMap[acc.id] = toGoogleConfigDraft(acc.sourceConfig);
-              }
-            }
-            setGoogleConfigDrafts(draftMap);
+            setAccounts(accData.accounts ?? []);
           }
         }
 
@@ -362,66 +361,6 @@ function SettingsContent() {
     }
   }
 
-  function updateGoogleDraft(
-    accountId: string,
-    patch: Partial<GoogleConfigDraft>,
-    fallbackConfig?: GoogleSourceConfig | null
-  ) {
-    setGoogleConfigDrafts((prev) => {
-      const current = prev[accountId] ?? toGoogleConfigDraft(fallbackConfig);
-      return {
-        ...prev,
-        [accountId]: { ...current, ...patch },
-      };
-    });
-  }
-
-  async function handleSaveGoogleConfig(acc: LinkedAccountSummary) {
-    const draft =
-      googleConfigDrafts[acc.id] ?? toGoogleConfigDraft(acc.sourceConfig);
-    const parsedCalendars = parseCsvIds(draft.calendarIdsText);
-    const parsedFolders = parseCsvIds(draft.driveFolderIdsText);
-
-    setSavingGoogleAccountId(acc.id);
-    try {
-      const res = await fetch("/api/linked-accounts", {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          accountId: acc.id,
-          calendarEnabled: draft.calendarEnabled,
-          selectedCalendarIds:
-            parsedCalendars.length > 0 ? parsedCalendars : ["primary"],
-          driveEnabled: draft.driveEnabled,
-          selectedDriveFolderIds: parsedFolders,
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        account?: LinkedAccountSummary;
-        error?: string;
-      };
-      if (!res.ok || !data.account) {
-        toast.error(data.error ?? "Gagal menyimpan pengaturan sumber Google.");
-        return;
-      }
-
-      setAccounts((prev) =>
-        prev.map((item) => (item.id === acc.id ? data.account! : item))
-      );
-      setGoogleConfigDrafts((prev) => ({
-        ...prev,
-        [acc.id]: toGoogleConfigDraft(data.account!.sourceConfig),
-      }));
-      toast.success(
-        `Pengaturan Calendar & Drive untuk ${acc.accountLabel} tersimpan.`
-      );
-    } catch {
-      toast.error("Tidak dapat terhubung ke server.");
-    } finally {
-      setSavingGoogleAccountId(null);
-    }
-  }
-
   async function handleSaveProfile(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setSavingProfile(true);
@@ -452,60 +391,95 @@ function SettingsContent() {
     }
   }
 
-  const anyNeedsRelink = accounts.some(
-    (a) => a.status === "needs_relink" && !pendingUnlinkById[a.id]
+  const visibleAccounts = useMemo(
+    () => [...githubAccounts, ...googleAccounts],
+    [githubAccounts, googleAccounts]
+  );
+
+  const needsRelinkCount = useMemo(
+    () => visibleAccounts.filter((a) => a.status === "needs_relink").length,
+    [visibleAccounts]
+  );
+  const anyNeedsRelink = needsRelinkCount > 0;
+  const connectedAccountCount = useMemo(
+    () => visibleAccounts.filter((a) => a.status === "connected").length,
+    [visibleAccounts]
   );
 
   return (
-    <section className="mt-6 grid gap-6">
-      <div
-        role="tablist"
-        aria-label="Kategori pengaturan"
-        className="inline-flex w-full sm:w-auto self-start rounded-[var(--radius-button)] border border-border bg-muted p-1 gap-1"
-      >
-        <button
-          type="button"
-          role="tab"
-          id="tab-profile"
-          aria-selected={activeTab === "profile"}
-          aria-controls="panel-profile"
-          onClick={() => setActiveTab("profile")}
-          className={cn(
-            "flex-1 sm:flex-initial inline-flex min-h-[40px] items-center justify-center rounded-[6px] px-4 text-xs sm:text-sm font-medium transition-colors duration-150 cursor-pointer",
-            activeTab === "profile"
-              ? "bg-card text-foreground shadow-xs"
-              : "text-muted-foreground hover:text-foreground"
-          )}
-        >
-          Profil Magang
-        </button>
+    <div className="space-y-6">
+      <StudioPageHeader
+        title="Pengaturan"
+        badge="CONFIGURATION"
+        subtitle="Kelola profil magang, zona waktu sinyal kepadatan, serta tautan akun GitHub dan Google (Calendar & Drive)."
+        kpis={[
+          {
+            label: "AKUN TERTAUT",
+            value: String(connectedAccountCount),
+            hint: anyNeedsRelink
+              ? `${needsRelinkCount} perlu taut ulang`
+              : `${githubAccounts.length} GitHub · ${googleAccounts.length} Google`,
+          },
+          {
+            label: "TARGET MINGGUAN",
+            value: `${targetHoursPerWeek || "40"} jam`,
+          },
+          {
+            label: "ZONA WAKTU",
+            value: TIMEZONE_SHORT_LABELS[timezone] ?? timezone,
+          },
+        ]}
+        toolbar={
+          <div
+            role="tablist"
+            aria-label="Kategori pengaturan"
+            className="inline-flex w-full sm:w-auto self-start rounded-lg border border-border bg-surface-subtle p-1 gap-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              id="tab-profile"
+              aria-selected={activeTab === "profile"}
+              aria-controls="panel-profile"
+              onClick={() => setActiveTab("profile")}
+              className={cn(
+                "flex-1 sm:flex-initial inline-flex min-h-[44px] items-center justify-center rounded-md border px-4 text-xs sm:text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
+                activeTab === "profile"
+                  ? "border-border bg-card text-foreground"
+                  : "border-transparent text-muted-foreground hover:text-foreground"
+              )}
+            >
+              Profil Magang
+            </button>
 
-        <button
-          type="button"
-          role="tab"
-          id="tab-integrations"
-          aria-selected={activeTab === "integrations"}
-          aria-controls="panel-integrations"
-          onClick={() => setActiveTab("integrations")}
-          className={cn(
-            "flex-1 sm:flex-initial inline-flex min-h-[40px] items-center justify-center gap-2 rounded-[6px] px-4 text-xs sm:text-sm font-medium transition-colors duration-150 cursor-pointer",
-            activeTab === "integrations"
-              ? "bg-card text-foreground shadow-xs"
-              : "text-muted-foreground hover:text-foreground"
-          )}
-        >
-          <span>Integrasi &amp; Repo</span>
-          {anyNeedsRelink ? (
-            <span
-              aria-label="Ada integrasi yang perlu ditautkan ulang"
-              className="h-2 w-2 rounded-full bg-[var(--error-fg)]"
-            />
-          ) : null}
-        </button>
-      </div>
+            <button
+              type="button"
+              role="tab"
+              id="tab-integrations"
+              aria-selected={activeTab === "integrations"}
+              aria-controls="panel-integrations"
+              onClick={() => setActiveTab("integrations")}
+              className={cn(
+                "flex-1 sm:flex-initial inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border px-4 text-xs sm:text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
+                activeTab === "integrations"
+                  ? "border-border bg-card text-foreground"
+                  : "border-transparent text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <span>Integrasi &amp; Repo</span>
+              {anyNeedsRelink ? (
+                <span
+                  aria-label="Ada integrasi yang perlu ditautkan ulang"
+                  className="h-2 w-2 rounded-full bg-[var(--error-fg)]"
+                />
+              ) : null}
+            </button>
+          </div>
+        }
+      />
 
       {activeTab === "profile" ? (
-        <div
+        <section
           id="panel-profile"
           role="tabpanel"
           aria-labelledby="tab-profile"
@@ -513,16 +487,23 @@ function SettingsContent() {
         >
           <form
             onSubmit={handleSaveProfile}
-            className="rounded-[var(--radius-card)] border border-border bg-card p-6 grid gap-4"
+            className="rounded-xl border border-border bg-surface-subtle p-5 sm:p-6 space-y-5"
           >
-            <h2 className="text-lg font-semibold text-foreground">
-              Profil Magang &amp; Zona Waktu
-            </h2>
+            <div className="border-b border-border pb-4">
+              <h2 className="text-base font-semibold tracking-tight text-foreground">
+                Profil Magang &amp; Zona Waktu
+              </h2>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Informasi ini digunakan untuk kop export logbook program studi
+                serta perhitungan sinyal kepadatan kerja harian.
+              </p>
+            </div>
+
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="grid gap-1.5">
                 <label
                   htmlFor="s-company"
-                  className="text-xs font-medium text-foreground"
+                  className="text-[11px] font-medium uppercase tracking-wider text-text-secondary"
                 >
                   Nama instansi / perusahaan
                 </label>
@@ -532,13 +513,14 @@ function SettingsContent() {
                   required
                   value={companyName}
                   onChange={(e) => setCompanyName(e.target.value)}
-                  className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground"
+                  className={STUDIO_INPUT_CLASS}
                 />
               </div>
+
               <div className="grid gap-1.5">
                 <label
                   htmlFor="s-position"
-                  className="text-xs font-medium text-foreground"
+                  className="text-[11px] font-medium uppercase tracking-wider text-text-secondary"
                 >
                   Posisi magang
                 </label>
@@ -548,13 +530,14 @@ function SettingsContent() {
                   required
                   value={position}
                   onChange={(e) => setPosition(e.target.value)}
-                  className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground"
+                  className={STUDIO_INPUT_CLASS}
                 />
               </div>
+
               <div className="grid gap-1.5">
                 <label
                   htmlFor="s-supervisor"
-                  className="text-xs font-medium text-foreground"
+                  className="text-[11px] font-medium uppercase tracking-wider text-text-secondary"
                 >
                   Pembimbing (opsional)
                 </label>
@@ -563,13 +546,14 @@ function SettingsContent() {
                   type="text"
                   value={supervisorName}
                   onChange={(e) => setSupervisorName(e.target.value)}
-                  className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground"
+                  className={STUDIO_INPUT_CLASS}
                 />
               </div>
+
               <div className="grid gap-1.5">
                 <label
                   htmlFor="s-hours"
-                  className="text-xs font-medium text-foreground"
+                  className="text-[11px] font-medium uppercase tracking-wider text-text-secondary"
                 >
                   Target jam mingguan
                 </label>
@@ -581,13 +565,14 @@ function SettingsContent() {
                   required
                   value={targetHoursPerWeek}
                   onChange={(e) => setTargetHoursPerWeek(e.target.value)}
-                  className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground tabular-nums"
+                  className={cn(STUDIO_INPUT_CLASS, "tabular-nums")}
                 />
               </div>
+
               <div className="grid gap-1.5">
                 <label
                   htmlFor="s-start"
-                  className="text-xs font-medium text-foreground"
+                  className="text-[11px] font-medium uppercase tracking-wider text-text-secondary"
                 >
                   Tanggal mulai
                 </label>
@@ -597,13 +582,14 @@ function SettingsContent() {
                   required
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
-                  className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground tabular-nums"
+                  className={cn(STUDIO_INPUT_CLASS, "tabular-nums")}
                 />
               </div>
+
               <div className="grid gap-1.5">
                 <label
                   htmlFor="s-end"
-                  className="text-xs font-medium text-foreground"
+                  className="text-[11px] font-medium uppercase tracking-wider text-text-secondary"
                 >
                   Tanggal selesai
                 </label>
@@ -613,7 +599,7 @@ function SettingsContent() {
                   required
                   value={endDate}
                   onChange={(e) => setEndDate(e.target.value)}
-                  className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground tabular-nums"
+                  className={cn(STUDIO_INPUT_CLASS, "tabular-nums")}
                 />
               </div>
             </div>
@@ -621,7 +607,7 @@ function SettingsContent() {
             <div className="grid gap-1.5 max-w-sm">
               <label
                 htmlFor="s-tz"
-                className="text-xs font-medium text-foreground"
+                className="text-[11px] font-medium uppercase tracking-wider text-text-secondary"
               >
                 Zona waktu sinyal kepadatan
               </label>
@@ -629,7 +615,7 @@ function SettingsContent() {
                 id="s-tz"
                 value={timezone}
                 onChange={(e) => setTimezone(e.target.value)}
-                className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground"
+                className={STUDIO_INPUT_CLASS}
               >
                 {TIMEZONE_OPTIONS.map((tz) => (
                   <option key={tz.value} value={tz.value}>
@@ -639,19 +625,19 @@ function SettingsContent() {
               </select>
             </div>
 
-            <div>
+            <div className="border-t border-border pt-4">
               <button
                 type="submit"
                 disabled={savingProfile}
-                className="inline-flex items-center justify-center rounded-[var(--radius-button)] bg-primary px-5 min-h-[44px] text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity disabled:opacity-50 cursor-pointer"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-primary px-5 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
               >
                 {savingProfile ? "Menyimpan..." : "Simpan Profil"}
               </button>
             </div>
           </form>
-        </div>
+        </section>
       ) : (
-        <div
+        <section
           id="panel-integrations"
           role="tabpanel"
           aria-labelledby="tab-integrations"
@@ -660,7 +646,7 @@ function SettingsContent() {
           {githubNotice === "connected" && (
             <div
               role="status"
-              className="rounded-[var(--radius-card)] border border-border bg-card px-5 py-4 text-sm text-foreground"
+              className="rounded-xl border border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] px-5 py-3.5 text-sm text-[var(--badge-emerald-fg)]"
             >
               Akun GitHub berhasil diperbarui. Pilih repository magang yang
               ingin dicatat di bawah.
@@ -670,7 +656,7 @@ function SettingsContent() {
           {googleNotice === "connected" && (
             <div
               role="status"
-              className="rounded-[var(--radius-card)] border border-border bg-card px-5 py-4 text-sm text-foreground"
+              className="rounded-xl border border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] px-5 py-3.5 text-sm text-[var(--badge-emerald-fg)]"
             >
               Akun Google berhasil ditautkan. Anda dapat mengatur Google
               Calendar dan Google Drive per akun di bawah.
@@ -678,15 +664,17 @@ function SettingsContent() {
           )}
 
           {/* Multi-Account GitHub & Repository Allowlist Card */}
-          <div className="rounded-[var(--radius-card)] border border-border bg-card p-6 grid gap-5">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="rounded-xl border border-border bg-surface-subtle p-5 sm:p-6 space-y-5">
+            <div className="flex flex-col gap-4 border-b border-border pb-4 sm:flex-row sm:items-start sm:justify-between">
               <div className="flex items-start gap-3">
-                <GitHubIcon className="h-5 w-5 shrink-0 mt-0.5 text-foreground" />
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-foreground">
+                  <GitHubIcon className="h-5 w-5" />
+                </div>
                 <div>
-                  <h2 className="text-lg font-semibold text-foreground">
+                  <h2 className="text-base font-semibold tracking-tight text-foreground">
                     GitHub &amp; Daftar Repository Magang
                   </h2>
-                  <p className="text-sm text-muted-foreground mt-1 max-w-2xl leading-relaxed">
+                  <p className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-2xl leading-relaxed">
                     Anda dapat menautkan lebih dari satu akun GitHub (misalnya
                     pribadi dan kantor/kampus). Hanya repository yang dicentang
                     yang akan dicatat judul commit dan PR-nya, tanpa membaca isi
@@ -697,7 +685,7 @@ function SettingsContent() {
 
               <a
                 href="/api/oauth/github/connect?mode=add&next=/settings/internship?tab=integrations"
-                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-[var(--radius-button)] bg-primary px-4 min-h-[44px] text-xs font-medium text-primary-foreground hover:opacity-90 transition-opacity"
+                className="inline-flex shrink-0 min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary px-4 text-xs sm:text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <GitHubIcon className="h-4 w-4 shrink-0" />
                 <span>
@@ -713,38 +701,30 @@ function SettingsContent() {
                 Belum ada akun GitHub yang ditautkan.
               </p>
             ) : (
-              <ul className="divide-y divide-border rounded-[var(--radius-button)] border border-border bg-background">
+              <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
                 {githubAccounts.map((acc) => {
                   const isRelink = acc.status === "needs_relink";
                   const isActive = activeGithubAccountId === acc.id;
                   return (
                     <li
                       key={acc.id}
-                      className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                      className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-medium text-foreground">
                           {acc.accountLabel}
                         </span>
-                        {isRelink ? (
-                          <span className="inline-flex items-center rounded-[var(--radius-pill)] bg-error-container px-2.5 py-0.5 text-[11px] font-medium text-on-error-container">
-                            Perlu taut ulang
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center rounded-[var(--radius-pill)] border border-border bg-card px-2.5 py-0.5 text-[11px] font-medium text-foreground">
-                            Terhubung
-                          </span>
-                        )}
+                        {renderAccountStatusBadge(isRelink)}
                         {connectedGithubAccounts.length > 1 &&
                           acc.status === "connected" && (
                             <button
                               type="button"
                               onClick={() => setSelectedGithubAccountId(acc.id)}
                               className={cn(
-                                "inline-flex min-h-[28px] items-center rounded-[var(--radius-pill)] border px-2.5 text-[11px] font-medium transition-colors cursor-pointer",
+                                "inline-flex min-h-[44px] items-center rounded-md border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
                                 isActive
-                                  ? "border-primary bg-primary text-primary-foreground"
-                                  : "border-border bg-card text-muted-foreground hover:text-foreground"
+                                  ? "border-border-strong bg-surface-active text-foreground"
+                                  : "border-border bg-background text-muted-foreground hover:bg-surface-hover hover:text-foreground"
                               )}
                             >
                               {isActive ? "Sedang diatur" : "Atur repository"}
@@ -755,7 +735,7 @@ function SettingsContent() {
                       <div className="flex flex-wrap items-center gap-2">
                         <a
                           href={`/api/oauth/github/connect?mode=${isRelink ? "relink" : "add"}&next=/settings/internship?tab=integrations`}
-                          className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-card px-3 min-h-[36px] text-xs font-medium text-foreground hover:bg-muted transition-colors"
+                          className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-border bg-background px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           {isRelink ? "Taut Ulang Sekarang" : "Perbarui Izin"}
                         </a>
@@ -777,7 +757,7 @@ function SettingsContent() {
                               },
                             })
                           }
-                          className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-card px-3 min-h-[36px] text-xs font-medium text-muted-foreground hover:bg-muted hover:text-destructive transition-colors cursor-pointer"
+                          className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-border bg-background px-3.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-hover hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                         >
                           Putuskan
                         </button>
@@ -789,8 +769,8 @@ function SettingsContent() {
             )}
 
             {activeGithubAccount && (
-              <>
-                <div className="rounded-[var(--radius-button)] border border-border bg-background p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-4">
+                <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="max-w-xl">
                     <p className="text-xs font-semibold text-foreground">
                       {hasPrivateScope
@@ -806,7 +786,7 @@ function SettingsContent() {
                   {!hasPrivateScope && (
                     <a
                       href="/api/oauth/github/connect?mode=upgrade&private=true&next=/settings/internship?tab=integrations"
-                      className="inline-flex shrink-0 items-center justify-center rounded-[var(--radius-button)] border border-border bg-card px-4 min-h-[44px] text-xs font-medium text-foreground hover:bg-muted transition-colors"
+                      className="inline-flex shrink-0 min-h-[44px] items-center justify-center rounded-md border border-border bg-background px-4 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       Aktifkan repo privat
                     </a>
@@ -816,30 +796,36 @@ function SettingsContent() {
                 {reposError && (
                   <div
                     role="alert"
-                    className="rounded-[var(--radius-button)] bg-error-container px-4 py-3 text-sm text-on-error-container"
+                    className="rounded-lg border border-border bg-error-container px-4 py-3 text-sm text-on-error-container"
                   >
                     {reposError}
                   </div>
                 )}
 
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <input
-                    type="search"
-                    aria-label="Cari repository GitHub"
-                    value={repoSearch}
-                    onChange={(e) => setRepoSearch(e.target.value)}
-                    placeholder="Cari repository (owner/nama)..."
-                    className="min-h-[44px] w-full sm:max-w-sm rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground"
-                  />
-                  <div className="flex items-center gap-2.5">
-                    <span className="inline-flex shrink-0 items-center rounded-[var(--radius-pill)] border border-border bg-muted px-3 py-1 text-xs font-medium text-foreground tabular-nums">
+                  <div className="relative w-full sm:max-w-sm">
+                    <Search
+                      className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-secondary"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="search"
+                      aria-label="Cari repository GitHub"
+                      value={repoSearch}
+                      onChange={(e) => setRepoSearch(e.target.value)}
+                      placeholder="Cari repository (owner/nama)..."
+                      className={cn(STUDIO_INPUT_CLASS, "w-full pl-9")}
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="inline-flex shrink-0 min-h-[44px] items-center rounded-md border border-border bg-card px-3 font-mono text-xs font-medium text-foreground tabular-nums">
                       {selectedRepos.size} dipilih
                     </span>
                     <button
                       type="button"
                       disabled={savingAllowlist}
                       onClick={handleSaveAllowlist}
-                      className="inline-flex shrink-0 items-center justify-center rounded-[var(--radius-button)] bg-primary px-5 min-h-[44px] text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity disabled:opacity-50 cursor-pointer"
+                      className="inline-flex shrink-0 min-h-[44px] items-center justify-center rounded-md bg-primary px-5 text-xs sm:text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
                     >
                       {savingAllowlist
                         ? "Menyimpan..."
@@ -857,25 +843,25 @@ function SettingsContent() {
                     Tidak ada repository yang cocok.
                   </p>
                 ) : (
-                  <ul className="divide-y divide-border rounded-[var(--radius-button)] border border-border bg-background max-h-80 overflow-y-auto">
+                  <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card max-h-80 overflow-y-auto">
                     {filteredRepos.map((repo) => {
                       const checked = selectedRepos.has(repo.fullName);
                       return (
                         <li key={repo.fullName}>
-                          <label className="flex items-start gap-3 px-4 py-3 min-h-[44px] cursor-pointer hover:bg-muted/60 transition-colors">
+                          <label className="flex min-h-[44px] items-start gap-3 px-4 py-3 cursor-pointer hover:bg-surface-hover transition-colors">
                             <input
                               type="checkbox"
                               checked={checked}
                               onChange={() => toggleRepo(repo.fullName)}
-                              className="mt-1 h-4 w-4 accent-primary"
+                              className="mt-0.5 h-4 w-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             />
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-sm font-medium text-foreground break-all">
+                                <span className="font-mono text-xs sm:text-sm font-medium text-foreground break-all">
                                   {repo.fullName}
                                 </span>
                                 {repo.isPrivate && (
-                                  <span className="inline-flex items-center rounded-[var(--radius-pill)] border border-border bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground">
+                                  <span className="inline-flex items-center rounded border border-border bg-surface-subtle px-1.5 py-0.5 font-mono text-[10px] font-medium text-text-secondary">
                                     Private
                                   </span>
                                 )}
@@ -892,20 +878,22 @@ function SettingsContent() {
                     })}
                   </ul>
                 )}
-              </>
+              </div>
             )}
           </div>
 
           {/* Multi-Account Google Calendar & Google Drive Card */}
-          <div className="rounded-[var(--radius-card)] border border-border bg-card p-6 grid gap-5">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="rounded-xl border border-border bg-surface-subtle p-5 sm:p-6 space-y-5">
+            <div className="flex flex-col gap-4 border-b border-border pb-4 sm:flex-row sm:items-start sm:justify-between">
               <div className="flex items-start gap-3">
-                <GoogleIcon className="h-5 w-5 shrink-0 mt-0.5" />
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-card">
+                  <GoogleIcon className="h-5 w-5" />
+                </div>
                 <div>
-                  <h2 className="text-lg font-semibold text-foreground">
+                  <h2 className="text-base font-semibold tracking-tight text-foreground">
                     Google Calendar &amp; Google Drive
                   </h2>
-                  <p className="text-sm text-muted-foreground mt-1 max-w-2xl leading-relaxed">
+                  <p className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-2xl leading-relaxed">
                     Anda dapat menautkan akun Google pribadi maupun akun kantor
                     atau kampus, lalu memilih sumber Calendar dan Drive yang
                     aktif per akun (tanpa mengunduh isi dokumen dan nol akses
@@ -916,7 +904,7 @@ function SettingsContent() {
 
               <a
                 href="/api/oauth/google/connect?mode=add&next=/settings/internship?tab=integrations"
-                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-[var(--radius-button)] bg-primary px-4 min-h-[44px] text-xs font-medium text-primary-foreground hover:opacity-90 transition-opacity"
+                className="inline-flex shrink-0 min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary px-4 text-xs sm:text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <GoogleIcon className="h-4 w-4 shrink-0" />
                 <span>
@@ -935,36 +923,24 @@ function SettingsContent() {
               <div className="space-y-4">
                 {googleAccounts.map((acc) => {
                   const isRelink = acc.status === "needs_relink";
-                  const draft =
-                    googleConfigDrafts[acc.id] ??
-                    toGoogleConfigDraft(acc.sourceConfig);
-                  const isSavingThis = savingGoogleAccountId === acc.id;
 
                   return (
                     <div
                       key={acc.id}
-                      className="rounded-[var(--radius-button)] border border-border bg-background p-4 space-y-4"
+                      className="rounded-lg border border-border bg-background p-4 space-y-4"
                     >
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-sm font-medium text-foreground">
                             {acc.accountLabel}
                           </span>
-                          {isRelink ? (
-                            <span className="inline-flex items-center rounded-[var(--radius-pill)] bg-error-container px-2.5 py-0.5 text-[11px] font-medium text-on-error-container">
-                              Perlu taut ulang
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center rounded-[var(--radius-pill)] border border-border bg-card px-2.5 py-0.5 text-[11px] font-medium text-foreground">
-                              Terhubung
-                            </span>
-                          )}
+                          {renderAccountStatusBadge(isRelink)}
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
                           <a
                             href="/api/oauth/google/connect?mode=add&next=/settings/internship?tab=integrations"
-                            className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-card px-3 min-h-[36px] text-xs font-medium text-foreground hover:bg-muted transition-colors"
+                            className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-border bg-card px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             {isRelink ? "Taut Ulang Sekarang" : "Perbarui Izin"}
                           </a>
@@ -981,7 +957,7 @@ function SettingsContent() {
                                 },
                               })
                             }
-                            className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-card px-3 min-h-[36px] text-xs font-medium text-muted-foreground hover:bg-muted hover:text-destructive transition-colors cursor-pointer"
+                            className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-border bg-card px-3.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-hover hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                           >
                             Putuskan
                           </button>
@@ -989,123 +965,20 @@ function SettingsContent() {
                       </div>
 
                       {acc.status === "connected" && (
-                        <div className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2">
-                          <div className="space-y-2 rounded-[var(--radius-button)] border border-border bg-card p-3">
-                            <label className="flex items-start gap-2.5 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={draft.calendarEnabled}
-                                onChange={(e) =>
-                                  updateGoogleDraft(
-                                    acc.id,
-                                    { calendarEnabled: e.target.checked },
-                                    acc.sourceConfig
-                                  )
-                                }
-                                className="mt-0.5 h-4 w-4 accent-primary"
-                              />
-                              <div>
-                                <span className="block text-xs font-semibold text-foreground">
-                                  Google Calendar (Jadwal Rapat)
-                                </span>
-                                <span className="block text-[11px] text-muted-foreground mt-0.5">
-                                  Mencatat jadwal pertemuan dan rapat kerja
-                                  harian.
-                                </span>
-                              </div>
-                            </label>
-
-                            {draft.calendarEnabled && (
-                              <div className="grid gap-1 pt-1">
-                                <label
-                                  htmlFor={`gcal-ids-${acc.id}`}
-                                  className="text-[11px] font-medium text-muted-foreground"
-                                >
-                                  ID Kalender (pisahkan koma, bawaan: primary)
-                                </label>
-                                <input
-                                  id={`gcal-ids-${acc.id}`}
-                                  type="text"
-                                  value={draft.calendarIdsText}
-                                  onChange={(e) =>
-                                    updateGoogleDraft(
-                                      acc.id,
-                                      { calendarIdsText: e.target.value },
-                                      acc.sourceConfig
-                                    )
-                                  }
-                                  placeholder="primary"
-                                  className="min-h-[36px] rounded-[var(--radius-button)] border border-input bg-background px-2.5 text-xs text-foreground"
-                                />
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="space-y-2 rounded-[var(--radius-button)] border border-border bg-card p-3">
-                            <label className="flex items-start gap-2.5 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={draft.driveEnabled}
-                                onChange={(e) =>
-                                  updateGoogleDraft(
-                                    acc.id,
-                                    { driveEnabled: e.target.checked },
-                                    acc.sourceConfig
-                                  )
-                                }
-                                className="mt-0.5 h-4 w-4 accent-primary"
-                              />
-                              <div>
-                                <span className="block text-xs font-semibold text-foreground">
-                                  Google Drive (Dokumen Kerja)
-                                </span>
-                                <span className="block text-[11px] text-muted-foreground mt-0.5">
-                                  Hanya mencatat nama file &amp; waktu perubahan
-                                  (tanpa mengunduh isi dokumen).
-                                </span>
-                              </div>
-                            </label>
-
-                            {draft.driveEnabled && (
-                              <div className="grid gap-1 pt-1">
-                                <label
-                                  htmlFor={`gdrive-ids-${acc.id}`}
-                                  className="text-[11px] font-medium text-muted-foreground"
-                                >
-                                  Filter ID Folder Drive (opsional, kosongkan
-                                  untuk semua)
-                                </label>
-                                <input
-                                  id={`gdrive-ids-${acc.id}`}
-                                  type="text"
-                                  value={draft.driveFolderIdsText}
-                                  onChange={(e) =>
-                                    updateGoogleDraft(
-                                      acc.id,
-                                      { driveFolderIdsText: e.target.value },
-                                      acc.sourceConfig
-                                    )
-                                  }
-                                  placeholder="Kosongkan untuk semua file kerja"
-                                  className="min-h-[36px] rounded-[var(--radius-button)] border border-input bg-background px-2.5 text-xs text-foreground"
-                                />
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="sm:col-span-2 flex justify-end">
-                            <button
-                              type="button"
-                              disabled={isSavingThis}
-                              onClick={() => handleSaveGoogleConfig(acc)}
-                              className="inline-flex min-h-[38px] items-center justify-center rounded-[var(--radius-button)] bg-primary px-4 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer"
-                            >
-                              {isSavingThis
-                                ? "Menyimpan..."
-                                : "Simpan Pengaturan Google"}
-                            </button>
-                          </div>
-                        </div>
+                        <GoogleSourceRoutingPanel
+                          accountId={acc.id}
+                          accountLabel={acc.accountLabel}
+                          sourceConfig={acc.sourceConfig}
+                          onSaved={(nextConfig) => {
+                            setAccounts((prev) =>
+                              prev.map((item) =>
+                                item.id === acc.id
+                                  ? { ...item, sourceConfig: nextConfig }
+                                  : item
+                              )
+                            );
+                          }}
+                        />
                       )}
                     </div>
                   );
@@ -1113,33 +986,38 @@ function SettingsContent() {
               </div>
             )}
           </div>
-        </div>
+        </section>
       )}
-    </section>
+    </div>
+  );
+}
+
+function SettingsSkeleton() {
+  return (
+    <div className="space-y-6 animate-pulse">
+      <div className="space-y-4">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div className="space-y-2">
+            <div className="h-7 w-40 rounded bg-surface-active" />
+            <div className="h-4 w-80 max-w-full rounded bg-surface-subtle" />
+          </div>
+          <div className="flex gap-4">
+            <div className="h-11 w-24 rounded bg-surface-subtle" />
+            <div className="h-11 w-24 rounded bg-surface-subtle" />
+            <div className="h-11 w-20 rounded bg-surface-subtle" />
+          </div>
+        </div>
+        <div className="h-11 w-64 rounded-lg border border-border bg-surface-subtle" />
+      </div>
+      <div className="h-80 rounded-xl border border-border bg-surface-subtle" />
+    </div>
   );
 }
 
 export default function SettingsInternshipPage() {
   return (
     <AppShell>
-      <header className="border-b border-border pb-6">
-        <p className="text-xs font-medium text-muted-foreground">Konfigurasi</p>
-        <h1 className="type-expressive-title text-2xl sm:text-3xl text-foreground mt-1">
-          Pengaturan
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1.5">
-          Kelola profil magang, zona waktu, serta tautan akun GitHub dan Google
-          (Calendar &amp; Drive).
-        </p>
-      </header>
-
-      <Suspense
-        fallback={
-          <p className="mt-8 text-sm text-muted-foreground">
-            Memuat pengaturan...
-          </p>
-        }
-      >
+      <Suspense fallback={<SettingsSkeleton />}>
         <SettingsContent />
       </Suspense>
     </AppShell>
