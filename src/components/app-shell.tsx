@@ -19,14 +19,12 @@ import {
   HelpCircle,
   Link2,
   LogOut,
-  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
   Search,
   Settings,
   Shield,
-  Sun,
 } from "lucide-react";
 import { toast } from "sonner";
 import { PrologLogo } from "@/components/prolog-logo";
@@ -134,16 +132,6 @@ function readStudioTheme(): ResolvedTheme {
   return "dark";
 }
 
-function subscribeStudioTheme(callback: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
-  window.addEventListener(THEME_EVENT, callback);
-  window.addEventListener("storage", callback);
-  return () => {
-    window.removeEventListener(THEME_EVENT, callback);
-    window.removeEventListener("storage", callback);
-  };
-}
-
 function applyStudioTheme(next: ResolvedTheme) {
   document.documentElement.dataset.theme = next;
   try {
@@ -206,12 +194,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     commandPaletteOpenRef.current = commandPaletteOpen;
   }, [commandPaletteOpen]);
-
-  const currentTheme = useSyncExternalStore(
-    subscribeStudioTheme,
-    readStudioTheme,
-    (): ResolvedTheme => "dark"
-  );
 
   const sidebarCollapsed = useSyncExternalStore(
     subscribeSidebarCollapsed,
@@ -512,11 +494,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </span>
           </button>
 
-          {/* Compact Theme Toggle on Mobile */}
-          <div
-            className="md:hidden"
-            onClickCapture={() => setOpenPopover(null)}
-          >
+          {/* Theme Toggle (Light / Dark) */}
+          <div onClickCapture={() => setOpenPopover(null)}>
             <ThemeToggle
               compact
               studioDefaultDark
@@ -721,46 +700,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 >
                   Kebijakan Privasi
                 </Link>
-              </div>
-
-              <div className="border-t border-border px-1.5 py-2">
-                <div className="mb-1.5 px-1 font-mono text-[10px] font-medium uppercase tracking-widest text-text-secondary">
-                  Tema
-                </div>
-                <div
-                  role="group"
-                  aria-label="Pilih tema"
-                  className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface-subtle p-1"
-                >
-                  <button
-                    type="button"
-                    aria-pressed={currentTheme === "light"}
-                    onClick={() => applyStudioTheme("light")}
-                    className={cn(
-                      "inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
-                      currentTheme === "light"
-                        ? "bg-card text-foreground shadow-xs border border-border"
-                        : "text-text-secondary hover:text-foreground"
-                    )}
-                  >
-                    <Sun className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span>Mode terang</span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={currentTheme === "dark"}
-                    onClick={() => applyStudioTheme("dark")}
-                    className={cn(
-                      "inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
-                      currentTheme === "dark"
-                        ? "bg-card text-foreground shadow-xs border border-border"
-                        : "text-text-secondary hover:text-foreground"
-                    )}
-                  >
-                    <Moon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span>Mode gelap</span>
-                  </button>
-                </div>
               </div>
 
               <div className="border-t border-border pt-1">
