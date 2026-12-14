@@ -80,16 +80,18 @@ export function ThemeToggle({
         aria-hidden="true"
       >
         <Sun
+          data-theme-icon="true"
           className={cn(
-            "absolute inset-0 h-4 w-4 transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none",
+            "absolute inset-0 h-4 w-4 transition-[transform,opacity] duration-[250ms] ease-out motion-reduce:transition-none",
             isDark
               ? "translate-y-0 opacity-100"
               : "-translate-y-2 opacity-0"
           )}
         />
         <Moon
+          data-theme-icon="true"
           className={cn(
-            "absolute inset-0 h-4 w-4 transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none",
+            "absolute inset-0 h-4 w-4 transition-[transform,opacity] duration-[250ms] ease-out motion-reduce:transition-none",
             isDark
               ? "translate-y-2 opacity-0"
               : "translate-y-0 opacity-100"

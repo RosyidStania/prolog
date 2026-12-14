@@ -503,30 +503,42 @@ pre {
     background-color var(--duration-fast) var(--ease-standard);
 }
 
-/* Calm studio tonal cross-dissolve via View Transitions API (Light <-> Dark) */
-html.theme-studio-transition::view-transition-old(root),
-html.theme-studio-transition::view-transition-new(root) {
-  animation: none;
-  mix-blend-mode: normal;
+/* Staged per-element gradual tonal transition (Light <-> Dark) */
+html.theme-gradual-transition,
+html.theme-gradual-transition *,
+html.theme-gradual-transition *::before,
+html.theme-gradual-transition *::after {
+  transition-property: background-color, border-color, color, fill, stroke, box-shadow !important;
+  transition-duration: 520ms !important;
+  transition-timing-function: cubic-bezier(0.45, 0, 0.55, 1) !important;
+  transition-delay: 0ms !important;
 }
 
-html.theme-studio-transition::view-transition-old(root) {
-  z-index: 1;
+html.theme-gradual-transition header,
+html.theme-gradual-transition aside,
+html.theme-gradual-transition nav {
+  transition-duration: 560ms !important;
+  transition-delay: 50ms !important;
 }
 
-html.theme-studio-transition::view-transition-new(root) {
-  z-index: 9999;
+html.theme-gradual-transition section,
+html.theme-gradual-transition article,
+html.theme-gradual-transition table,
+html.theme-gradual-transition form,
+html.theme-gradual-transition details,
+html.theme-gradual-transition input,
+html.theme-gradual-transition select,
+html.theme-gradual-transition textarea,
+html.theme-gradual-transition button {
+  transition-duration: 600ms !important;
+  transition-delay: 90ms !important;
 }
 
-/* Fallback crossfade for browsers without View Transitions API */
-html.theme-color-fallback *,
-html.theme-color-fallback *::before,
-html.theme-color-fallback *::after {
-  transition: background-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    color 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    fill 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    stroke 240ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+html.theme-gradual-transition [data-theme-icon="true"] {
+  transition-property: transform, opacity !important;
+  transition-duration: 320ms !important;
+  transition-timing-function: cubic-bezier(0.45, 0, 0.55, 1) !important;
+  transition-delay: 0ms !important;
 }
 
 /* WCAG 2.2 AA SC 2.4.11: visible focus never obscured */

@@ -1,25 +1,13 @@
-import { flushSync } from "react-dom";
-
 export type ResolvedTheme = "light" | "dark";
 
 export const THEME_STORAGE_KEY = "prolog-theme";
 export const THEME_EVENT = "prolog-theme-change";
 
-const STUDIO_TRANSITION_CLASS = "theme-studio-transition";
-const FALLBACK_TRANSITION_CLASS = "theme-color-fallback";
-const DISSOLVE_DURATION_MS = 240;
+const GRADUAL_TRANSITION_CLASS = "theme-gradual-transition";
+const TRANSITION_CLEANUP_MS = 760;
 
-interface ViewTransitionLike {
-  ready: Promise<void>;
-  finished: Promise<void>;
-}
-
-type DocumentWithViewTransition = Document & {
-  startViewTransition?: (update: () => void) => ViewTransitionLike;
-};
-
-let activeTransitionId = 0;
-let fallbackTimer: number | null = null;
+let transitionTimer: number | null = null;
+let transitionRafId: number | null = null;
 
 /**
  * Reads the active resolved theme from `<html data-theme>` or fallback default.
@@ -66,8 +54,8 @@ export function applyTheme(next: ResolvedTheme) {
 }
 
 /**
- * Transitions between Light and Dark modes using a calm 240ms tonal dissolve
- * via the View Transitions API (with CSS color transition fallback).
+ * Gradually transitions surface, shell, card, border, and text colors
+ * per DOM element in staged waves (~565ms total) without jarring screen flashes.
  */
 export function transitionTheme(next: ResolvedTheme) {
   if (typeof window === "undefined") return;
@@ -81,58 +69,27 @@ export function transitionTheme(next: ResolvedTheme) {
     return;
   }
 
-  const doc = document as DocumentWithViewTransition;
-  if (typeof doc.startViewTransition === "function") {
-    const currentId = ++activeTransitionId;
-    root.classList.remove(FALLBACK_TRANSITION_CLASS);
-    root.classList.add(STUDIO_TRANSITION_CLASS);
+  if (transitionRafId !== null) {
+    window.cancelAnimationFrame(transitionRafId);
+    transitionRafId = null;
+  }
+  if (transitionTimer !== null) {
+    window.clearTimeout(transitionTimer);
+    transitionTimer = null;
+  }
 
-    try {
-      const transition = doc.startViewTransition(() => {
-        flushSync(() => {
-          applyTheme(next);
-        });
-      });
+  root.classList.add(GRADUAL_TRANSITION_CLASS);
 
-      transition.ready
-        .then(() => {
-          if (activeTransitionId !== currentId) return;
-          root.animate(
-            { opacity: [0, 1] },
-            {
-              duration: DISSOLVE_DURATION_MS,
-              easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-              pseudoElement: "::view-transition-new(root)",
-            }
-          );
-        })
-        .catch(() => {
-          // Ignore aborted view transitions on rapid toggles
-        });
-
-      transition.finished
-        .catch(() => {
-          // Ignore aborted view transitions
-        })
-        .finally(() => {
-          if (activeTransitionId === currentId) {
-            root.classList.remove(STUDIO_TRANSITION_CLASS);
-          }
-        });
-    } catch {
-      root.classList.remove(STUDIO_TRANSITION_CLASS);
+  // Commit the transition rules on frame 1 before mutating data-theme on frame 2
+  // so every element smoothly interpolates from its previous color.
+  transitionRafId = window.requestAnimationFrame(() => {
+    transitionRafId = window.requestAnimationFrame(() => {
+      transitionRafId = null;
       applyTheme(next);
-    }
-    return;
-  }
-
-  if (fallbackTimer !== null) {
-    window.clearTimeout(fallbackTimer);
-  }
-  root.classList.add(FALLBACK_TRANSITION_CLASS);
-  applyTheme(next);
-  fallbackTimer = window.setTimeout(() => {
-    root.classList.remove(FALLBACK_TRANSITION_CLASS);
-    fallbackTimer = null;
-  }, DISSOLVE_DURATION_MS + 20);
+      transitionTimer = window.setTimeout(() => {
+        root.classList.remove(GRADUAL_TRANSITION_CLASS);
+        transitionTimer = null;
+      }, TRANSITION_CLEANUP_MS);
+    });
+  });
 }
