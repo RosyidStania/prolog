@@ -1,28 +1,67 @@
-# Prolog — SDG Digital Wellbeing Internship Log (Next.js Full-Stack)
+# Prolog (*Project Log*) — SDG Digital Wellbeing Internship Log
 
-Aplikasi logbook magang single-role untuk mahasiswa berbasis **Next.js App Router (TypeScript)**, **PostgreSQL + Drizzle ORM**, dan **Tailwind CSS v4 (Material 3 Expressive)**.
+**Prolog** adalah aplikasi web *single-role* khusus **Mahasiswa Magang** untuk menyusun logbook magang harian secara otomatis dari **metadata** aktivitas kerja (GitHub, Google Calendar, Google Drive, serta input manual cepat) dengan deteksi beban kerja berbasis aturan waktu (*rule-based*) dan ekspor **Excel (`.xlsx`)** siap serah sesuai format program studi.
 
-## Fitur Utama (Roadmap S0–S4)
+> **Kompetisi:** TECHCOMFEST 2027 — *Web Application Competition*  
+> **Sub-Tema 3:** *Smart Lifestyle & Digital Wellbeing* — *"Web Solutions for Enhancing Productivity and Everyday Quality of Life"* (**UN SDG 3: *Good Health and Well-Being***)  
+> **URL Produksi:** `https://prolog-ten.vercel.app`
 
-- **S0 Foundation**: Skema 8 tabel Drizzle (`src/db/schema.ts`), kontrak API (`docs/contract.md`), token M3 Expressive (`src/app/globals.css` + `/dev/tokens`), enkripsi token AES-256-GCM (`src/lib/crypto.ts`), dan CI GitHub Actions.
-- **S1 Sync & Auth**: Auth mahasiswa + isolasi data per akun, OAuth GitHub (`read:user public_repo`), OAuth Google (`calendar.readonly drive.metadata.readonly`, tanpa Gmail), onboarding wizard, allowlist repository.
-- **S2 Review**: Connector metadata-only GitHub/Calendar/Drive, idempotent upsert `unique(user_id, source, external_id)`, layar Draf Hari Ini (≤5 menit/hari, pintasan `A`/`E`/`X`), input manual ≤3 field.
-- **S3 Signal**: Sinyal kepadatan kerja rule-based (skor 0–3, tanpa ML/LLM), ringkasan mingguan & nudge istirahat, layar Export & Riwayat Laporan.
-- **S4 Export & Deploy**: Export Google Docs + Sheets (scope inkremental), retensi metadata mentah 90 hari, seed data & deploy produksi HTTPS.
+---
 
-## Mulai Cepat
+## Mengapa Prolog?
 
-1. Salin environment template:
+1. **Efisiensi Kerja (Review ≤ 5 Menit/Hari):** Mengumpulkan jejak kerja dari multi-akun GitHub (commit/PR/issue), Google Calendar, dan Google Drive secara terfilter (*allowlist repo* & *source routing* per akun), mengelompokkannya ke mode **Agregasi** maupun **Detail 1:1**, serta menyediakan pintasan keyboard (`A` / `E` / `X` / `↑` / `↓`).
+2. **Keseimbangan Hidup Digital & Pengelolaan Stres (UN SDG 3):** Modul `DensitySignal` mengevaluasi 5 aturan *timestamp* secara deterministik di TypeScript murni (skor `0–3`, tanpa AI/LLM dan tanpa diagnosis medis) untuk menandai aktivitas lewat pukul `22:00`, akhir pekan, rapat beruntun, jeda istirahat sempit, dan kelebihan jam harian—tanpa *streak*, *leaderboard*, atau skor produktivitas yang menekan mental.
+3. **Privasi Terjaga (*Privacy by Design* & *Zero-Trust DB*):**
+   - Hanya mengambil **metadata** (pesan commit dipotong maks. 140 karakter tanpa `files[].patch`/diff; tanpa mengunduh isi file Google Drive; **0 scope `gmail.*`**).
+   - Seluruh token OAuth dan kolom teks aktivitas sensitif dienkripsi **AES-256-GCM** di lapis aplikasi (`TOKEN_ENCRYPTION_KEY`) sebelum disimpan ke PostgreSQL.
+   - Isolasi data ketat per mahasiswa menggunakan **PostgreSQL Row Level Security (RLS)** di 8 tabel + verifikasi server `requireAuthUser()`.
+4. **Logbook DataTable & Ekspor `.xlsx` Format Prodi:** Mahasiswa dapat menyaring dan mencari log `accepted` pasca-dekripsi, menyesuaikan variabel kop (*NIM, Prodi, Fakultas, Divisi*) serta urutan/label kolom, lalu mengunduh file **Excel (`.xlsx`)** via **ExcelJS** tanpa mewajibkan dosen/mentor membuat akun.
+
+---
+
+## Akses Cepat Dewan Juri (Demo Tanpa Registrasi Rumit)
+
+- Buka halaman utama `/` atau `/login`, lalu klik **`Coba Akun Demo`** (`/api/auth/demo`) untuk langsung masuk menggunakan data skenario magang **2 minggu** (*seeder* `src/db/seed.ts`) yang mencakup aktivitas GitHub, Google Calendar, input manual, sinyal kepadatan, dan riwayat laporan.
+- Untuk menguji alur pengguna baru dari awal, daftar/masuk melalui `/login` untuk langsung diarahkan ke wizard **`/onboarding`**.
+
+---
+
+## Stack Teknologi & Arsitektur
+
+- **Framework:** Next.js 16 (App Router, TypeScript Strict) · React 19
+- **Styling & UI:** Tailwind CSS v4 · komponen primitif kustom (*Calm Productivity & Data Dashboard*) · `lucide-react` · `motion` · `sonner` · `recharts`
+- **Database & Auth:** Supabase (PostgreSQL + Auth `@supabase/ssr` + RLS + `pg_cron`/`pg_net`) · Drizzle ORM (`pg`)
+- **Ekspor & Pengujian:** `exceljs` · `zod` · Vitest · Playwright + `@axe-core/playwright`
+- **Hosting:** Vercel (Hobby) + GitHub Actions CI & Keep-Alive
+
+### Atribusi Aset & Pustaka *Open-Source*
+Aplikasi ini dibangun mandiri tanpa template situs siap pakai (*no website builder / prebuilt site template*). Seluruh tipografi, ikon, dan pustaka berikut digunakan sesuai lisensi *open-source* masing-masing:
+- **Font:** `Inter` & `Geist Mono` (`next/font/google`, SIL Open Font License)
+- **Ikon & Visualisasi:** `lucide-react` (ISC), `recharts` (MIT), serta logo SVG kustom (`src/components/prolog-logo.tsx`)
+- **Utilitas Inti:** Next.js, React, Tailwind CSS, Drizzle ORM, ExcelJS, Zod, Motion, Sonner (MIT / Apache-2.0)
+
+---
+
+## Menjalankan Secara Lokal
+
+1. Salin berkas environment:
    ```bash
    cp .env.example .env.local
    ```
-2. Isi `DATABASE_URL`, `AUTH_SECRET`, dan `TOKEN_ENCRYPTION_KEY` (64 karakter hex / 32 byte).
-3. Jalankan migrasi skema database:
+2. Isi variabel wajib di `.env.local`:
+   - `NEXT_PUBLIC_APP_URL` (`http://localhost:3000`)
+   - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`
+   - `DATABASE_URL` & `DIRECT_DATABASE_URL` (PostgreSQL / Supabase Pooler)
+   - `AUTH_SECRET` & `TOKEN_ENCRYPTION_KEY` (64 karakter hex / 32 byte)
+   - Kredensial OAuth opsional untuk sinkronisasi live: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `CRON_SECRET`
+3. Jalankan migrasi skema & (opsional) seed demo:
    ```bash
-   npm run db:generate
+   npm ci
    npm run db:migrate
+   npm run db:seed
    ```
-4. Jalankan development server:
+4. Jalankan server pengembangan:
    ```bash
    npm run dev
    ```
@@ -36,8 +75,7 @@ npm run test
 npm run build
 ```
 
-## Kebijakan Privasi & Keamanan
+## Kebijakan Keamanan & Produksi
 
-- Hanya menyimpan metadata aktivitas (tidak menyimpan `files[].patch`, diff kode, atau isi file Google Drive).
-- Tidak pernah meminta scope `gmail.*`.
-- **Peringatan Produksi**: jangan merotasi `TOKEN_ENCRYPTION_KEY` tanpa menjalankan migrasi re-enkripsi pada kolom token di `linked_accounts`.
+- **Dilarang merotasi `TOKEN_ENCRYPTION_KEY`** di produksi tanpa menjalankan migrasi dekripsi–enkripsi ulang pada token OAuth dan kolom teks terenkripsi.
+- Panduan lengkap deployment produksi (Vercel Env, Supabase RLS, `pg_cron`, dan OAuth callback) tersedia pada [docs/DEPLOY.md](docs/DEPLOY.md).
