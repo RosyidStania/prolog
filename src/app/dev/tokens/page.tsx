@@ -28,10 +28,10 @@ const CARD_STATUS_TOKENS = [
     contrast: "Light 8.6:1 | Dark 9.8:1",
   },
   {
-    name: "Primary / Primary Foreground",
+    name: "Primary / Primary Foreground (Deep Pine Sage)",
     usage: "Tombol CTA utama, indikator navigasi aktif, focus ring",
     bgClass: "bg-primary text-primary-foreground",
-    contrast: "Light 16.9:1 | Dark 19.1:1",
+    contrast: "Light 9.5:1 | Dark 12.4:1",
   },
   {
     name: "Muted / Muted Foreground",
@@ -52,8 +52,8 @@ export default function DevTokensPage() {
               Calm Productivity &amp; Data Dashboard Tokens
             </h1>
             <p className="text-sm text-muted-foreground mt-1">
-              Warm Zinc/Slate, Inter + Geist Mono (tabular-nums), WCAG 2.2 AA
-              (&gt;= 4.5:1), target sentuh &gt;= 44px.
+              Warm Stone + Deep Pine Sage, Inter + Geist Mono (tabular-nums),
+              WCAG 2.2 AA (&gt;= 4.5:1), target sentuh &gt;= 44px.
             </p>
           </div>
         </div>

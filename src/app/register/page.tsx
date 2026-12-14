@@ -3,9 +3,8 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { AuthFrame } from "@/components/auth-frame";
 import { OAuthLoginButtons } from "@/components/oauth-login-buttons";
-import { PrologLogo } from "@/components/prolog-logo";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { isSupabaseAuthConfigured } from "@/lib/supabase/config";
 
@@ -100,31 +99,23 @@ export default function RegisterPage() {
   }
 
   return (
-    <main className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center px-4 py-10">
-      <div className="w-full max-w-md">
-        <div className="flex items-center justify-between mb-6">
-          <div className="inline-flex items-center gap-2.5 text-foreground">
-            <PrologLogo className="h-7 w-auto" />
-            <span className="text-base font-semibold tracking-tight">
-              Prolog
-            </span>
-          </div>
-          <ThemeToggle compact />
-        </div>
-
-        <section className="rounded-[var(--radius-card)] border border-border bg-card p-6 sm:p-8">
-          <p className="text-xs font-medium text-muted-foreground">
-            Pendaftaran Baru
-          </p>
-          <h1 className="type-expressive-title text-2xl text-foreground mt-1">
-            Buat akun mahasiswa
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1.5 leading-relaxed">
-            Satu akun pribadi untuk logbook magang otomatis tanpa pelacakan
-            mentor.
-          </p>
-
-          <div className="mt-6 flex flex-col gap-5">
+    <AuthFrame
+      eyebrow="Pendaftaran Baru"
+      title="Buat akun mahasiswa"
+      subtitle="Satu akun pribadi untuk logbook magang otomatis tanpa pelacakan mentor."
+      footer={
+        <p className="text-center text-sm text-muted-foreground">
+          Sudah punya akun?{" "}
+          <Link
+            href="/login"
+            className="font-medium text-foreground underline underline-offset-4"
+          >
+            Masuk di sini
+          </Link>
+        </p>
+      }
+    >
+      <div className="mt-6 flex flex-col gap-5">
             {error && (
               <div
                 role="alert"
@@ -228,18 +219,6 @@ export default function RegisterPage() {
               </button>
             </form>
           </div>
-
-          <p className="mt-6 text-center text-sm text-muted-foreground">
-            Sudah punya akun?{" "}
-            <Link
-              href="/login"
-              className="font-medium text-foreground underline underline-offset-4"
-            >
-              Masuk di sini
-            </Link>
-          </p>
-        </section>
-      </div>
-    </main>
+    </AuthFrame>
   );
 }

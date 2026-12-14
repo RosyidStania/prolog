@@ -126,7 +126,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Slim Sidebar Navigation Rail (>= 768px) */}
       <aside
         aria-label="Navigasi utama"
-        className="hidden md:flex md:sticky md:top-0 md:self-start md:h-dvh md:overflow-y-auto md:w-20 lg:w-60 shrink-0 flex-col border-r border-border bg-card px-3 lg:px-4 py-6 gap-6"
+        className="hidden md:flex md:sticky md:top-0 md:self-start md:h-dvh md:overflow-y-auto md:w-20 lg:w-64 shrink-0 flex-col border-r border-border bg-card px-3 lg:px-4 py-6 gap-6"
       >
         <div className="px-2">
           <Link
@@ -134,9 +134,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             className="inline-flex items-center gap-2.5 text-foreground"
           >
             <PrologLogo className="h-7 w-auto" />
-            <span className="hidden lg:inline text-base font-semibold tracking-tight">
-              Prolog
-            </span>
+            <div className="hidden lg:block">
+              <span className="block text-base font-semibold tracking-tight leading-none">
+                Prolog
+              </span>
+              <span className="block text-[11px] text-muted-foreground mt-1">
+                Internship Log · SDG 3
+              </span>
+            </div>
           </Link>
         </div>
 
@@ -149,13 +154,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 href={href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "flex flex-col lg:flex-row items-center lg:gap-3 rounded-[var(--radius-button)] px-3 py-2.5 min-h-[44px] text-xs lg:text-sm font-medium transition-colors duration-150",
+                  "relative flex flex-col lg:flex-row items-center lg:gap-3 rounded-[var(--radius-button)] px-3 py-2.5 min-h-[44px] text-xs lg:text-sm font-medium transition-colors duration-150",
                   active
-                    ? "bg-primary text-primary-foreground"
+                    ? "bg-[var(--primary-soft)] text-[var(--primary-soft-fg)] font-semibold"
                     : "text-muted-foreground hover:bg-muted hover:text-foreground"
                 )}
               >
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {active ? (
+                  <span
+                    aria-hidden="true"
+                    className="hidden lg:block absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-primary"
+                  />
+                ) : null}
+                <Icon
+                  className={cn(
+                    "h-4 w-4 shrink-0",
+                    active ? "text-primary" : "text-current"
+                  )}
+                  aria-hidden="true"
+                />
                 <span className="lg:hidden mt-1 text-[11px]">{shortLabel}</span>
                 <span className="hidden lg:inline">{label}</span>
               </Link>
@@ -163,7 +180,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        <div className="mt-auto flex flex-col gap-2.5 border-t border-border pt-4">
+        <div className="mt-auto flex flex-col gap-2 border-t border-border pt-4">
           {accountsLoaded && (
             <Link
               href="/settings/internship?tab=integrations"
@@ -175,10 +192,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     : "Hubungkan integrasi GitHub atau Google Calendar"
               }
               className={cn(
-                "flex items-center justify-center lg:justify-start gap-2 rounded-[var(--radius-button)] border px-2.5 py-2 min-h-[38px] text-xs font-medium transition-colors duration-150",
+                "flex items-center justify-center lg:justify-start gap-2 rounded-[var(--radius-button)] px-2.5 py-2 min-h-[38px] text-xs font-medium transition-colors duration-150",
                 needsRelinkCount > 0
-                  ? "border-[var(--error-fg)]/30 bg-[var(--error-bg)] text-[var(--error-fg)] hover:opacity-90"
-                  : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
+                  ? "border border-[var(--error-fg)]/30 bg-[var(--error-bg)] text-[var(--error-fg)] hover:opacity-90"
+                  : "border border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
               )}
             >
               {needsRelinkCount > 0 ? (
@@ -198,12 +215,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           {userInfo && (
             <div
-              className="flex items-center justify-center lg:justify-start gap-2.5 rounded-[var(--radius-button)] px-2 py-1.5"
+              className="flex items-center justify-center lg:justify-start gap-2.5 px-2 py-1.5"
               title={`${userInfo.name} (${userInfo.email})`}
             >
               <span
                 aria-hidden="true"
-                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border bg-muted text-xs font-semibold text-foreground"
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border bg-[var(--primary-soft)] text-xs font-semibold text-[var(--primary-soft-fg)]"
               >
                 {userInitial}
               </span>
@@ -218,16 +235,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           )}
 
-          <ThemeToggle className="w-full" />
-          <button
-            type="button"
-            onClick={handleLogout}
-            aria-label="Keluar dari akun"
-            className="inline-flex items-center justify-center lg:justify-start gap-2 rounded-[var(--radius-button)] border border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground min-h-[44px] px-3 text-xs font-medium transition-colors duration-150 cursor-pointer"
-          >
-            <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="hidden lg:inline">Keluar</span>
-          </button>
+          <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-1.5 pt-1">
+            <ThemeToggle className="w-full lg:flex-1 justify-center lg:justify-start" />
+            <button
+              type="button"
+              onClick={handleLogout}
+              aria-label="Keluar dari akun"
+              title="Keluar dari akun"
+              className="inline-flex items-center justify-center gap-2 rounded-[var(--radius-button)] border border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground min-h-[40px] px-3 text-xs font-medium transition-colors duration-150 cursor-pointer"
+            >
+              <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="lg:sr-only">Keluar</span>
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -271,14 +291,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </header>
 
       {/* Main Content — min-w-0 prevents wide tables/charts from overflowing flex-row; bottom padding prevents sticky bottom nav from obscuring focus */}
-      <main className="flex-1 min-w-0 w-full max-w-6xl mx-auto px-4 sm:px-8 py-6 sm:py-10 pb-24 md:pb-12">
+      <main className="flex-1 min-w-0 w-full max-w-[1280px] mx-auto px-4 sm:px-8 lg:px-10 py-6 sm:py-8 pb-24 md:pb-12">
         {children}
       </main>
 
       {/* Bottom Navigation (< 768px) */}
       <nav
         aria-label="Navigasi bawah"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-border bg-card/95 backdrop-blur-sm pb-[env(safe-area-inset-bottom)]"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-border bg-card pb-[env(safe-area-inset-bottom)]"
       >
         <ul className="grid grid-cols-4 gap-1 px-2 py-1.5">
           {NAV_ITEMS.map(({ href, shortLabel, icon: Icon }) => {
@@ -289,14 +309,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   href={href}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "flex flex-col items-center justify-center min-h-[48px] rounded-[var(--radius-button)] px-2 py-1 text-[11px] font-medium transition-colors duration-150",
+                    "relative flex flex-col items-center justify-center min-h-[48px] rounded-[var(--radius-button)] px-1.5 py-1 text-[11px] font-medium transition-colors duration-150",
                     active
-                      ? "bg-primary text-primary-foreground"
+                      ? "bg-[var(--primary-soft)] text-[var(--primary-soft-fg)] font-semibold"
                       : "text-muted-foreground"
                   )}
                 >
-                  <Icon className="h-4 w-4" aria-hidden="true" />
-                  <span className="mt-1">{shortLabel}</span>
+                  {active ? (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-0.5 h-[2.5px] w-7 rounded-full bg-primary"
+                    />
+                  ) : null}
+                  <Icon
+                    className={cn("h-4 w-4", active ? "text-primary" : "text-current")}
+                    aria-hidden="true"
+                  />
+                  <span className="mt-1 truncate max-w-full">{shortLabel}</span>
                 </Link>
               </li>
             );

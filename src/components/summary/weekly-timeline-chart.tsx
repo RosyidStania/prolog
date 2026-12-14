@@ -30,10 +30,10 @@ function useIsClient(): boolean {
 }
 
 const SOURCE_SERIES = [
-  { key: "githubHours", name: "Coding (GitHub)", color: "#2563eb" },
-  { key: "calendarHours", name: "Rapat (Calendar)", color: "#0d9488" },
-  { key: "driveHours", name: "Dokumen (Drive)", color: "#d97706" },
-  { key: "manualHours", name: "Manual", color: "#71717a" },
+  { key: "githubHours", name: "Coding (GitHub)", color: "var(--chart-github)" },
+  { key: "calendarHours", name: "Rapat (Calendar)", color: "var(--chart-calendar)" },
+  { key: "driveHours", name: "Dokumen (Drive)", color: "var(--chart-drive)" },
+  { key: "manualHours", name: "Manual", color: "var(--chart-manual)" },
 ] as const;
 
 export function WeeklyTimelineChart({

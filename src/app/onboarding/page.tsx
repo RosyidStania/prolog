@@ -442,28 +442,60 @@ function OnboardingContent() {
 
   return (
     <section className="mt-8 grid gap-6">
-      <nav
-        aria-label="Langkah onboarding"
-        className="grid grid-cols-1 gap-2 sm:grid-cols-3"
-      >
-        {steps.map((item) => {
-          const isCurrent = step === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setStep(item.id)}
-              aria-current={isCurrent ? "step" : undefined}
-              className={`min-h-[44px] rounded-[var(--radius-button)] px-4 text-left text-xs font-medium border transition-colors ${
-                isCurrent
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border bg-card text-foreground hover:bg-muted"
-              }`}
-            >
-              {item.label}
-            </button>
-          );
-        })}
+      {/* Compact mobile stepper (320px-safe, RX-UX-20) + 3-column desktop stepper */}
+      <nav aria-label="Langkah onboarding">
+        <div className="sm:hidden flex items-center justify-between gap-2 rounded-[var(--radius-card)] border border-border bg-card px-3.5 py-2.5">
+          <div className="min-w-0">
+            <p className="text-[11px] font-mono text-muted-foreground tabular-nums">
+              Langkah {step} dari 3
+            </p>
+            <p className="text-xs font-semibold text-foreground truncate">
+              {steps.find((item) => item.id === step)?.label}
+            </p>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            {steps.map((item) => {
+              const isCurrent = step === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setStep(item.id)}
+                  aria-current={isCurrent ? "step" : undefined}
+                  aria-label={item.label}
+                  className={`h-8 w-8 rounded-[var(--radius-button)] text-xs font-mono font-semibold border transition-colors cursor-pointer ${
+                    isCurrent
+                      ? "border-primary bg-[var(--primary-soft)] text-[var(--primary-soft-fg)]"
+                      : "border-border bg-background text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {item.id}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="hidden sm:grid sm:grid-cols-3 gap-2">
+          {steps.map((item) => {
+            const isCurrent = step === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setStep(item.id)}
+                aria-current={isCurrent ? "step" : undefined}
+                className={`min-h-[44px] rounded-[var(--radius-button)] px-4 text-left text-xs font-medium border transition-colors cursor-pointer ${
+                  isCurrent
+                    ? "border-primary bg-[var(--primary-soft)] text-[var(--primary-soft-fg)] font-semibold"
+                    : "border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
       </nav>
 
       {githubNotice === "connected" && (
@@ -1149,7 +1181,7 @@ function OnboardingContent() {
 export default function OnboardingPage() {
   return (
     <main className="min-h-screen bg-background text-foreground px-4 py-8 sm:py-12">
-      <div className="w-full max-w-2xl mx-auto">
+      <div className="w-full max-w-3xl mx-auto">
         <div className="flex items-center justify-between mb-6">
           <div className="inline-flex items-center gap-2.5 text-foreground">
             <PrologLogo className="h-7 w-auto" />

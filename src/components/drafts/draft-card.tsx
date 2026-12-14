@@ -397,7 +397,7 @@ export function DraftCard({
 
           {/* All Linked Commit / Activity Titles */}
           {showLinkedItemsList ? (
-            <div className="rounded-[var(--radius-button)] border border-border/80 bg-background/60 px-3 py-2.5 space-y-2">
+            <div className="border-t border-border/80 pt-2.5 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
                   {draft.source === "github"
@@ -465,7 +465,7 @@ export function DraftCard({
               onSaveEdit={onSaveEdit}
             />
           ) : draft.impactNote ? (
-            <p className="text-xs text-foreground/90 rounded-[var(--radius-button)] border border-border/80 bg-background/70 px-3 py-2">
+            <p className="text-xs text-foreground/90 border-l-2 border-primary/50 pl-3 py-0.5">
               <span className="font-medium text-muted-foreground">Dampak: </span>
               {draft.impactNote}
             </p>

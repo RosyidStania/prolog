@@ -3,10 +3,9 @@
 import { Suspense, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { AuthFrame } from "@/components/auth-frame";
 import { DemoLoginButton } from "@/components/demo-login-button";
 import { OAuthLoginButtons } from "@/components/oauth-login-buttons";
-import { PrologLogo } from "@/components/prolog-logo";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { sanitizeRedirectPath } from "@/lib/redirect";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { isSupabaseAuthConfigured } from "@/lib/supabase/config";
@@ -196,66 +195,46 @@ function LoginForm() {
 
 export default function LoginPage() {
   return (
-    <main className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center px-4 py-12">
-      <div className="w-full max-w-md">
-        <div className="flex items-center justify-between mb-6">
-          <div className="inline-flex items-center gap-2.5 text-foreground">
-            <PrologLogo className="h-7 w-auto" />
-            <span className="text-base font-semibold tracking-tight">
-              Prolog
-            </span>
-          </div>
-          <ThemeToggle compact />
-        </div>
-
-        <section className="rounded-[var(--radius-card)] border border-border bg-card p-6 sm:p-8">
-          <p className="text-xs font-medium text-muted-foreground">
-            Akses Mahasiswa
-          </p>
-          <h1 className="type-expressive-title text-2xl text-foreground mt-1">
-            Masuk ke akun Anda
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1.5 leading-relaxed">
-            Catat aktivitas magang harian dan pantau kepadatan kerja Anda dengan
-            tenang.
-          </p>
-
-          <Suspense
-            fallback={
-              <p className="mt-6 text-sm text-muted-foreground">
-                Memuat formulir...
-              </p>
-            }
+    <AuthFrame
+      eyebrow="Akses Mahasiswa"
+      title="Masuk ke akun Anda"
+      subtitle="Catat aktivitas magang harian dan pantau kepadatan kerja Anda dengan tenang."
+      footer={
+        <p className="text-center text-sm text-muted-foreground">
+          Belum punya akun?{" "}
+          <Link
+            href="/register"
+            className="font-medium text-foreground underline underline-offset-4"
           >
-            <LoginForm />
-          </Suspense>
-
-          <div className="mt-6 rounded-[var(--radius-button)] border border-border bg-background p-4 space-y-2.5">
-            <p className="text-xs font-medium text-foreground">
-              Ingin mencoba fitur tanpa mendaftar?
-            </p>
-            <DemoLoginButton
-              variant="outline"
-              label="Coba Akun Demo (Data 2 Minggu)"
-              className="w-full"
-            />
-            <p className="text-[11px] text-muted-foreground leading-relaxed">
-              Memuat contoh aktivitas GitHub, Calendar, sinyal kepadatan SDG 3,
-              dan laporan Excel Prodi.
-            </p>
-          </div>
-
-          <p className="mt-6 text-center text-sm text-muted-foreground">
-            Belum punya akun?{" "}
-            <Link
-              href="/register"
-              className="font-medium text-foreground underline underline-offset-4"
-            >
-              Daftar sekarang
-            </Link>
+            Daftar sekarang
+          </Link>
+        </p>
+      }
+    >
+      <Suspense
+        fallback={
+          <p className="mt-6 text-sm text-muted-foreground">
+            Memuat formulir...
           </p>
-        </section>
+        }
+      >
+        <LoginForm />
+      </Suspense>
+
+      <div className="mt-6 border-t border-border pt-5 space-y-2.5">
+        <p className="text-xs font-medium text-foreground">
+          Ingin mencoba fitur tanpa mendaftar?
+        </p>
+        <DemoLoginButton
+          variant="outline"
+          label="Coba Akun Demo (Data 2 Minggu)"
+          className="w-full"
+        />
+        <p className="text-[11px] text-muted-foreground leading-relaxed">
+          Memuat contoh aktivitas GitHub, Calendar, sinyal kepadatan SDG 3, dan
+          laporan Excel Prodi.
+        </p>
       </div>
-    </main>
+    </AuthFrame>
   );
 }

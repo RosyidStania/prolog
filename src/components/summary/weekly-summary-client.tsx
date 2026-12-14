@@ -282,36 +282,75 @@ export function WeeklySummaryClient({ data }: WeeklySummaryClientProps) {
         </div>
       </header>
 
-      {/* All-time Repo & Activity History Summary + Empty-Week Shortcut */}
+      {/* Unified Metric Ledger (replaces 4 stacked boxes & removes duplicate peak score) */}
       <section
-        aria-label="Total riwayat tercatat sejak awal repository"
-        className="mt-5 rounded-[var(--radius-card)] border border-border bg-card px-5 py-4"
+        aria-label="Ringkasan angka mingguan dan riwayat"
+        className="mt-6 rounded-[var(--radius-card)] border border-border bg-card overflow-hidden"
       >
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
+        <div className="grid divide-y divide-border sm:grid-cols-3 sm:divide-y-0 sm:divide-x">
+          <div className="p-4 sm:p-5">
             <p className="text-xs font-medium text-muted-foreground">
-              Total Riwayat Tercatat (Sejak Awal Repository)
+              Total Durasi Pekan Ini
             </p>
+            <p className="mt-1.5 text-2xl font-semibold text-foreground font-mono tabular-nums">
+              {formatMinutesReadable(data.totalMinutes)}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+              Target magang {data.targetHoursPerWeek} jam / minggu
+            </p>
+          </div>
+
+          <div className="p-4 sm:p-5">
+            <p className="text-xs font-medium text-muted-foreground">
+              Status Tinjauan Draf
+            </p>
+            <p className="mt-1.5 text-2xl font-semibold text-foreground font-mono tabular-nums">
+              {data.acceptedCount} diterima
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+              {data.pendingCount} menunggu tinjauan
+            </p>
+          </div>
+
+          <div className="p-4 sm:p-5">
+            <p className="text-xs font-medium text-muted-foreground">
+              Hari dengan Sinyal Kepadatan
+            </p>
+            <p className="mt-1.5 text-2xl font-semibold text-foreground font-mono tabular-nums">
+              {data.activeSignalDays} dari 7 hari
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Evaluasi aturan waktu lokal
+            </p>
+          </div>
+        </div>
+
+        {/* All-time Repo & Activity History Footer Strip */}
+        <div className="flex flex-col gap-3 border-t border-border bg-muted/40 px-4 py-3 sm:px-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
             {data.allTimeSummary.totalDrafts > 0 ? (
-              <p className="mt-1 text-xs sm:text-sm text-foreground tabular-nums">
-                <strong className="font-semibold">
+              <p className="text-xs text-muted-foreground tabular-nums">
+                <span className="font-medium text-foreground">
+                  Sejak awal repo:
+                </span>{" "}
+                <strong className="font-semibold text-foreground">
                   {data.allTimeSummary.totalSourceItems}
                 </strong>{" "}
-                aktivitas / commit ·{" "}
-                <strong className="font-semibold">
+                aktivitas ·{" "}
+                <strong className="font-semibold text-foreground">
                   {data.allTimeSummary.acceptedCount}
                 </strong>{" "}
                 diterima ·{" "}
-                <strong className="font-semibold">
+                <strong className="font-semibold text-foreground">
                   {data.allTimeSummary.pendingCount}
                 </strong>{" "}
-                menunggu tinjauan ·{" "}
-                <strong className="font-semibold">
+                menunggu ·{" "}
+                <strong className="font-semibold text-foreground">
                   {formatMinutesReadable(data.allTimeSummary.totalMinutes)}
                 </strong>
                 {data.allTimeSummary.earliestWorkDate &&
                 data.allTimeSummary.latestWorkDate ? (
-                  <span className="text-muted-foreground">
+                  <span>
                     {" "}
                     ({data.allTimeSummary.earliestWorkDate} s/d{" "}
                     {data.allTimeSummary.latestWorkDate})
@@ -319,12 +358,12 @@ export function WeeklySummaryClient({ data }: WeeklySummaryClientProps) {
                 ) : null}
               </p>
             ) : (
-              <p className="mt-1 text-xs text-muted-foreground">
-                Belum ada riwayat aktivitas yang tersinkronkan. Klik{" "}
+              <p className="text-xs text-muted-foreground">
+                Belum ada riwayat aktivitas tersinkronkan. Klik{" "}
                 <strong className="font-medium text-foreground">
                   Sync sekarang
                 </strong>{" "}
-                di atas atau periksa repository yang dipilih di Pengaturan.
+                atau periksa repository di Pengaturan.
               </p>
             )}
           </div>
@@ -340,7 +379,7 @@ export function WeeklySummaryClient({ data }: WeeklySummaryClientProps) {
                 onClick={() =>
                   navigateWeek(data.allTimeSummary.latestActiveWeekStart!)
                 }
-                className="inline-flex min-h-[36px] items-center justify-center rounded-[var(--radius-button)] bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer"
+                className="inline-flex min-h-[34px] items-center justify-center rounded-[var(--radius-button)] bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer"
               >
                 Lihat Pekan Beraktivitas Terakhir
               </button>
@@ -348,14 +387,14 @@ export function WeeklySummaryClient({ data }: WeeklySummaryClientProps) {
             {data.allTimeSummary.totalDrafts === 0 ? (
               <Link
                 href="/settings/internship?tab=integrations"
-                className="inline-flex min-h-[36px] items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted transition-colors"
+                className="inline-flex min-h-[34px] items-center justify-center rounded-[var(--radius-button)] border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted transition-colors"
               >
                 Cek Repository
               </Link>
             ) : (
               <Link
                 href="/drafts/today"
-                className="inline-flex min-h-[36px] items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted transition-colors"
+                className="inline-flex min-h-[34px] items-center justify-center rounded-[var(--radius-button)] border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted transition-colors"
               >
                 Tinjau Draf
               </Link>
@@ -364,177 +403,141 @@ export function WeeklySummaryClient({ data }: WeeklySummaryClientProps) {
         </div>
       </section>
 
-      {/* Top Weekly Summary Metrics */}
-      <section
-        aria-label="Ringkasan angka mingguan"
-        className="mt-6 grid gap-4 sm:grid-cols-3"
-      >
-        <div className="rounded-[var(--radius-card)] border border-border bg-card p-5">
-          <p className="text-xs font-medium text-muted-foreground">
-            Total Durasi Pekan Ini
-          </p>
-          <p className="mt-1.5 text-2xl font-semibold text-foreground tabular-nums">
-            {formatMinutesReadable(data.totalMinutes)}
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-            Target magang {data.targetHoursPerWeek} jam / minggu
-          </p>
-        </div>
-
-        <div className="rounded-[var(--radius-card)] border border-border bg-card p-5">
-          <p className="text-xs font-medium text-muted-foreground">
-            Status Tinjauan Draf
-          </p>
-          <p className="mt-1.5 text-2xl font-semibold text-foreground tabular-nums">
-            {data.acceptedCount} diterima
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-            {data.pendingCount} menunggu tinjauan
-          </p>
-        </div>
-
-        <div className="rounded-[var(--radius-card)] border border-border bg-card p-5">
-          <p className="text-xs font-medium text-muted-foreground">
-            Hari dengan Sinyal Kepadatan
-          </p>
-          <p className="mt-1.5 text-2xl font-semibold text-foreground tabular-nums">
-            {data.activeSignalDays} dari 7 hari
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-            Skor puncak minggu ini: {data.peakScore}/3
-          </p>
-        </div>
-      </section>
-
-      {/* 7-Day Timeline Chart + sr-only Accessible Table */}
-      <section
-        aria-labelledby="weekly-timeline-heading"
-        className="mt-6 rounded-[var(--radius-card)] border border-border bg-card p-5 sm:p-6"
-      >
-        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between mb-4">
-          <div>
-            <h2
-              id="weekly-timeline-heading"
-              className="text-base font-semibold text-foreground"
-            >
-              Timeline 7 Hari
-            </h2>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Akumulasi jam per sumber aktivitas (Coding, Rapat, Dokumen, Manual).
-            </p>
-          </div>
-          {data.totalMinutes === 0 ? (
-            <span className="text-xs text-muted-foreground">
-              Belum ada aktivitas tercatat pada minggu ini.
-            </span>
-          ) : null}
-        </div>
-
-        <WeeklyTimelineChart
-          days={data.days}
-          weekStart={data.weekStart}
-          weekEnd={data.weekEnd}
-        />
-      </section>
-
-      {/* Warm Amber Density Signal Panel (never red, never medical diagnosis) */}
-      <section
-        aria-labelledby="density-signal-heading"
-        className={cn(
-          "mt-6 rounded-[var(--radius-card)] border p-5 sm:p-6",
-          data.peakScore >= 1
-            ? "border-[var(--signal-border)] bg-[var(--signal-bg)] text-[var(--signal-fg)]"
-            : "border-border bg-card text-foreground"
-        )}
-      >
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2">
-            {data.peakScore >= 1 ? (
-              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-            ) : (
-              <CheckCircle2
-                className="h-4 w-4 shrink-0 text-muted-foreground"
-                aria-hidden="true"
-              />
-            )}
-            <h2
-              id="density-signal-heading"
-              className="text-base font-semibold"
-            >
-              Sinyal Kepadatan
-            </h2>
-          </div>
-
-          <span className="tabular-nums rounded-[var(--radius-pill)] border border-current/25 px-2.5 py-0.5 text-xs font-medium self-start sm:self-auto">
-            Skor puncak {data.peakScore}/3
-          </span>
-        </div>
-
-        <p className="text-sm mt-2 font-medium">
-          {getQualitativeScoreLabel(data.peakScore)}
-        </p>
-
-        {showNudgeBanner ? (
-          <div
-            role="status"
-            aria-label="Pengingat istirahat ringan"
-            className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-[var(--radius-button)] border border-current/20 bg-background/80 px-4 py-3 text-foreground"
-          >
-            <div className="flex items-start gap-2.5">
-              <Coffee
-                className="h-4 w-4 shrink-0 mt-0.5 text-[var(--signal-fg)]"
-                aria-hidden="true"
-              />
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                <strong className="font-medium text-foreground">
-                  Pengingat Istirahat Ringan:
-                </strong>{" "}
-                Beberapa sesi pekan ini tercatat berdekatan atau di luar jam
-                normal. Sisihkan jeda singkat — menutup pengingat ini tidak
-                memengaruhi catatan atau skor Anda.
+      {/* Side-by-Side Web-First Grid: 7-Day Timeline Chart + Density Signal Panel */}
+      <div className="mt-6 grid gap-6 xl:grid-cols-[1.35fr_1fr] xl:items-start">
+        <section
+          aria-labelledby="weekly-timeline-heading"
+          className="rounded-[var(--radius-card)] border border-border bg-card p-5 sm:p-6 min-w-0"
+        >
+          <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between mb-4">
+            <div>
+              <h2
+                id="weekly-timeline-heading"
+                className="text-base font-semibold text-foreground"
+              >
+                Timeline 7 Hari
+              </h2>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Akumulasi jam per sumber aktivitas (Coding, Rapat, Dokumen, Manual).
               </p>
             </div>
-            <button
-              type="button"
-              onClick={handleDismissNudge}
-              className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 rounded-[var(--radius-button)] border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted transition-colors duration-150 cursor-pointer"
-            >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
-              Tutup pengingat
-            </button>
+            {data.totalMinutes === 0 ? (
+              <span className="text-xs text-muted-foreground">
+                Belum ada aktivitas pada minggu ini.
+              </span>
+            ) : null}
           </div>
-        ) : null}
 
-        {data.triggeredSummary.length === 0 ? (
-          <p className="text-xs mt-1.5 opacity-85">
-            Tidak ada aturan kepadatan (durasi berlebih, rapat beruntun, jeda
-            singkat, lembur malam, atau akhir pekan) yang terpicu pada minggu
-            ini.
-          </p>
-        ) : (
-          <ul className="mt-4 space-y-2.5">
-            {data.triggeredSummary.map((item) => (
-              <li
-                key={item.code}
-                className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between rounded-[var(--radius-button)] border border-current/20 bg-background/70 px-3.5 py-2.5 text-foreground"
+          <WeeklyTimelineChart
+            days={data.days}
+            weekStart={data.weekStart}
+            weekEnd={data.weekEnd}
+          />
+        </section>
+
+        {/* Warm Amber Density Signal Panel (never red, never medical diagnosis) */}
+        <section
+          aria-labelledby="density-signal-heading"
+          className={cn(
+            "rounded-[var(--radius-card)] border p-5 sm:p-6 space-y-4 min-w-0",
+            data.peakScore >= 1
+              ? "border-[var(--signal-border)] bg-[var(--signal-bg)] text-[var(--signal-fg)]"
+              : "border-border bg-card text-foreground"
+          )}
+        >
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {data.peakScore >= 1 ? (
+                  <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                ) : (
+                  <CheckCircle2
+                    className="h-4 w-4 shrink-0 text-primary"
+                    aria-hidden="true"
+                  />
+                )}
+                <h2
+                  id="density-signal-heading"
+                  className="text-base font-semibold"
+                >
+                  Sinyal Kepadatan
+                </h2>
+              </div>
+
+              <span className="tabular-nums rounded-[var(--radius-pill)] border border-current/25 px-2.5 py-0.5 text-xs font-medium">
+                Skor puncak {data.peakScore}/3
+              </span>
+            </div>
+
+            <p className="text-sm mt-2 font-medium">
+              {getQualitativeScoreLabel(data.peakScore)}
+            </p>
+          </div>
+
+          {showNudgeBanner ? (
+            <div
+              role="status"
+              aria-label="Pengingat istirahat ringan"
+              className="border-t border-current/20 pt-3.5 space-y-2.5"
+            >
+              <div className="flex items-start gap-2">
+                <Coffee
+                  className="h-4 w-4 shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+                <p className="text-xs leading-relaxed">
+                  <strong className="font-semibold">
+                    Pengingat Istirahat Ringan:
+                  </strong>{" "}
+                  Beberapa sesi pekan ini tercatat berdekatan atau di luar jam
+                  normal. Sisihkan jeda singkat — menutup pengingat ini tidak
+                  memengaruhi catatan Anda.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleDismissNudge}
+                className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-[var(--radius-button)] border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted transition-colors duration-150 cursor-pointer"
               >
-                <span className="text-xs sm:text-sm">{item.reason}</span>
-                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                  {item.dates.map((date) => (
-                    <Link
-                      key={date}
-                      href={`/drafts/today?date=${encodeURIComponent(date)}`}
-                      className="tabular-nums rounded-[var(--radius-pill)] border border-border bg-card px-2 py-0.5 text-[11px] font-mono text-foreground hover:bg-muted transition-colors duration-150"
-                    >
-                      {date}
-                    </Link>
-                  ))}
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                Tutup pengingat
+              </button>
+            </div>
+          ) : null}
+
+          {data.triggeredSummary.length === 0 ? (
+            <p className="text-xs border-t border-border pt-3.5 text-muted-foreground leading-relaxed">
+              Tidak ada aturan kepadatan (durasi berlebih, rapat beruntun, jeda
+              singkat, lembur malam, atau akhir pekan) yang terpicu pada minggu
+              ini.
+            </p>
+          ) : (
+            <ul className="border-t border-current/20 pt-3.5 divide-y divide-current/15">
+              {data.triggeredSummary.map((item) => (
+                <li
+                  key={item.code}
+                  className="flex flex-col gap-2 py-2.5 first:pt-0 last:pb-0"
+                >
+                  <span className="text-xs sm:text-sm leading-relaxed">
+                    {item.reason}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {item.dates.map((date) => (
+                      <Link
+                        key={date}
+                        href={`/drafts/today?date=${encodeURIComponent(date)}`}
+                        className="tabular-nums rounded-[var(--radius-pill)] border border-border bg-card px-2 py-0.5 text-[11px] font-mono text-foreground hover:bg-muted transition-colors duration-150"
+                      >
+                        {date}
+                      </Link>
+                    ))}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
     </>
   );
 }

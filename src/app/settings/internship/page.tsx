@@ -461,7 +461,7 @@ function SettingsContent() {
       <div
         role="tablist"
         aria-label="Kategori pengaturan"
-        className="inline-flex w-full sm:w-auto rounded-[var(--radius-button)] border border-border bg-muted p-1 gap-1"
+        className="inline-flex w-full sm:w-auto self-start rounded-[var(--radius-button)] border border-border bg-muted p-1 gap-1"
       >
         <button
           type="button"

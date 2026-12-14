@@ -747,7 +747,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
           {/* Custom Header Fields Selection & Inline Editor */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <h3 className="text-sm font-semibold text-foreground">
                 Info Kop Program Studi
               </h3>
               <button
@@ -784,7 +784,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
                       className={cn(
                         "inline-flex min-h-[36px] items-center gap-2 rounded-[var(--radius-button)] border px-3 text-xs cursor-pointer transition-colors",
                         checked
-                          ? "border-primary bg-primary/5 text-foreground"
+                          ? "border-primary/50 bg-[var(--primary-soft)] text-[var(--primary-soft-fg)] font-medium"
                           : "border-border bg-background text-muted-foreground"
                       )}
                     >
@@ -796,9 +796,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
                       />
                       <span className="font-medium">{field.label}</span>
                       {field.value ? (
-                        <span className="text-muted-foreground">
-                          ({field.value})
-                        </span>
+                        <span className="opacity-80">({field.value})</span>
                       ) : null}
                     </label>
                   );
@@ -807,7 +805,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
             )}
 
             {editingCustomFields ? (
-              <div className="rounded-[var(--radius-button)] border border-border bg-background p-4 space-y-3">
+              <div className="border-t border-border pt-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-xs text-muted-foreground">
@@ -819,7 +817,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
                         type="button"
                         disabled={customFields.length >= 10}
                         onClick={() => handleAddCustomField(preset)}
-                        className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-pill)] border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 transition-colors cursor-pointer"
+                        className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-pill)] border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 transition-colors cursor-pointer"
                       >
                         <Plus className="h-3 w-3" aria-hidden="true" />
                         {preset.label}
@@ -841,11 +839,11 @@ export function ReportsClient({ data }: ReportsClientProps) {
                 </div>
 
                 {customFields.length > 0 ? (
-                  <div className="space-y-2.5">
+                  <div className="divide-y divide-border/70">
                     {customFields.map((field, index) => (
                       <div
                         key={`${index}-${field.key}`}
-                        className="grid gap-2.5 rounded-[var(--radius-button)] border border-border bg-card p-3 sm:grid-cols-[1fr_1.4fr_auto] sm:items-end"
+                        className="grid gap-2.5 py-3 first:pt-1 last:pb-0 sm:grid-cols-[1fr_1.4fr_auto] sm:items-end"
                       >
                         <div className="grid gap-1">
                           <label
@@ -916,8 +914,8 @@ export function ReportsClient({ data }: ReportsClientProps) {
           </div>
 
           {/* Sheet Columns Order & Label Customization */}
-          <div className="space-y-2">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <div className="border-t border-border pt-4 space-y-2.5">
+            <h3 className="text-sm font-semibold text-foreground">
               Kolom Tabel &amp; Urutan Export
             </h3>
             <ul className="divide-y divide-border rounded-[var(--radius-button)] border border-border bg-background">
@@ -1325,7 +1323,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
                     className={cn(
                       "inline-flex min-h-[34px] items-center gap-1 rounded-[var(--radius-button)] border px-2.5 text-xs font-medium transition-colors cursor-pointer",
                       sortBy === opt.id
-                        ? "border-primary bg-primary text-primary-foreground"
+                        ? "border-primary/50 bg-[var(--primary-soft)] text-[var(--primary-soft-fg)]"
                         : "border-border bg-background text-foreground hover:bg-muted"
                     )}
                   >

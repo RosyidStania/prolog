@@ -997,200 +997,22 @@ export function DraftsTodayClient({
             ) : null}
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground tabular-nums">
-            <span>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground tabular-nums">
+            <span className="rounded-[var(--radius-pill)] border border-border bg-card px-2.5 py-1">
               <strong className="font-semibold text-foreground">
                 {pendingDrafts.length}
               </strong>{" "}
-              menunggu tinjauan
+              menunggu
             </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              <strong className="font-semibold text-foreground">
+            <span className="rounded-[var(--radius-pill)] border border-border bg-[var(--primary-soft)] px-2.5 py-1 text-[var(--primary-soft-fg)]">
+              <strong className="font-semibold">
                 {acceptedDrafts.length}
               </strong>{" "}
               diterima
             </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              Total{" "}
-              <strong className="font-semibold text-foreground">
-                {formatDurationLabel(totalDayMinutes, false)}
-              </strong>
-            </span>
-            {pendingDrafts.length >= 2 ? (
-              <button
-                type="button"
-                disabled={acceptingAll}
-                onClick={handleAcceptAll}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[var(--radius-button)] border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 transition-colors duration-150 cursor-pointer"
-              >
-                <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                {acceptingAll
-                  ? "Menerima..."
-                  : `Terima Semua (${pendingDrafts.length})`}
-              </button>
-            ) : null}
           </div>
         </div>
       </header>
-
-      {/* Daily Work Rhythm Indicator (UN SDG 3) */}
-      {!isAllDatesView ? (
-        <section
-          aria-label="Ritme jam kerja hari ini"
-          className={cn(
-            "mt-5 rounded-[var(--radius-card)] border px-4 py-3.5 sm:px-5 space-y-2.5",
-            hasDailyDensitySignal
-              ? "border-[var(--signal-border)] bg-[var(--signal-bg)]/45"
-              : "border-border bg-card"
-          )}
-        >
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
-                {hasDailyDensitySignal ? (
-                  <AlertTriangle
-                    className="h-3.5 w-3.5 text-[var(--signal-fg)]"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <CheckCircle2
-                    className="h-3.5 w-3.5 text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                )}
-                <span>Ritme Kerja Hari Ini · UN SDG 3</span>
-              </span>
-              <span className="text-muted-foreground">
-                {hasDailyDensitySignal
-                  ? "Pola waktu kerja hari ini cukup padat"
-                  : "Ritme kerja hari ini terjaga tenang"}
-              </span>
-              {activeFlagBadges.map((badge) => (
-                <span
-                  key={badge}
-                  className="inline-flex items-center rounded-[var(--radius-pill)] border border-[var(--signal-border)] bg-[var(--signal-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--signal-fg)]"
-                >
-                  {badge}
-                </span>
-              ))}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums">
-              <span className="text-muted-foreground">
-                <strong className="font-semibold text-foreground">
-                  {formatDurationLabel(totalDayMinutes, false)}
-                </strong>{" "}
-                dari batas sehat harian{" "}
-                <strong className="font-semibold text-foreground">
-                  {formatDurationLabel(
-                    dailyWellbeing.dailyHealthyLimitMinutes,
-                    false
-                  )}
-                </strong>
-              </span>
-              <Link
-                href="/summary/weekly"
-                className="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-4 hover:opacity-80"
-              >
-                <CalendarRange className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Ringkasan 7 Hari</span>
-              </Link>
-            </div>
-          </div>
-
-          <div
-            aria-hidden="true"
-            className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
-          >
-            <div
-              className={cn(
-                "h-full rounded-full transition-all duration-200",
-                hasDailyDensitySignal
-                  ? "bg-[var(--signal-border)]"
-                  : "bg-primary/75"
-              )}
-              style={{ width: `${dailyProgressPercent}%` }}
-            />
-          </div>
-        </section>
-      ) : null}
-
-      {/* Cross-date Historical Pending Drafts Banner */}
-      {!isAllDatesView && initialData.pendingBacklog.otherDates.length > 0 ? (
-        <section
-          aria-label="Riwayat draf pada tanggal lain"
-          className="mt-5 rounded-[var(--radius-card)] border border-border bg-card px-4 py-4 sm:px-5 space-y-3"
-        >
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h2 className="text-sm font-semibold text-foreground">
-                Riwayat aktivitas di tanggal lain (
-                {initialData.pendingBacklog.otherDates.length} tanggal)
-              </h2>
-              <p className="text-xs text-muted-foreground mt-0.5 tabular-nums">
-                Total{" "}
-                <strong className="font-semibold text-foreground">
-                  {initialData.pendingBacklog.totalPendingDrafts}
-                </strong>{" "}
-                draf ({initialData.pendingBacklog.totalPendingSourceItems}{" "}
-                commit/aktivitas sejak awal repo) menunggu ditinjau di berbagai
-                tanggal.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => navigateToDate("all")}
-                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
-              >
-                Tampilkan Semua Commit
-              </button>
-              <button
-                type="button"
-                disabled={acceptingHistory}
-                onClick={handleAcceptAllHistory}
-                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-[var(--radius-button)] bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer tabular-nums"
-              >
-                <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                {acceptingHistory
-                  ? "Menyetujui semua..."
-                  : `Terima Semua Riwayat (${initialData.pendingBacklog.totalPendingDrafts})`}
-              </button>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {visiblePendingDates.map((item) => (
-              <button
-                key={item.workDate}
-                type="button"
-                onClick={() => navigateToDate(item.workDate)}
-                className="inline-flex min-h-[32px] items-center gap-1.5 rounded-[var(--radius-pill)] border border-border bg-background px-2.5 text-xs text-foreground hover:bg-muted transition-colors cursor-pointer tabular-nums"
-              >
-                <span className="font-medium">
-                  {formatWorkDateHeading(item.workDate)}
-                </span>
-                <span className="text-muted-foreground">
-                  · {item.sourceItemCount} item
-                </span>
-              </button>
-            ))}
-            {initialData.pendingBacklog.otherDates.length > 10 ? (
-              <button
-                type="button"
-                onClick={() => setShowAllPendingDates((v) => !v)}
-                className="inline-flex min-h-[32px] items-center rounded-[var(--radius-pill)] border border-border bg-muted px-2.5 text-xs font-medium text-foreground hover:bg-muted/80 transition-colors cursor-pointer tabular-nums"
-              >
-                {showAllPendingDates
-                  ? "Tampilkan lebih sedikit"
-                  : `Lihat semua ${initialData.pendingBacklog.otherDates.length} tanggal`}
-              </button>
-            ) : null}
-          </div>
-        </section>
-      ) : null}
 
       {/* Needs-relink Warning Banner (PRD §6 Error State) */}
       {relinkAccounts.length > 0 ? (
@@ -1223,12 +1045,14 @@ export function DraftsTodayClient({
         </div>
       ) : null}
 
-      {/* Main Content */}
-      {!hasAnyDrafts ? (
-        <section
-          aria-label="Daftar draf aktivitas hari ini"
-          className="mt-8 rounded-[var(--radius-card)] border border-border bg-card p-6 sm:p-10 text-center"
-        >
+      {/* Web-First 2-Column Workspace (Main Draft Review Left · Sticky Wellbeing & Backlog Context Right) */}
+      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+        <div className="min-w-0 order-2 lg:order-1">
+          {!hasAnyDrafts ? (
+            <section
+              aria-label="Daftar draf aktivitas hari ini"
+              className="rounded-[var(--radius-card)] border border-border bg-card p-6 sm:p-10 text-center"
+            >
           <p className="text-lg font-medium text-foreground">
             Tidak ada aktivitas tercatat. Tidak apa-apa.
           </p>
@@ -1405,7 +1229,7 @@ export function DraftsTodayClient({
           </div>
         </section>
       ) : (
-        <div className="mt-6 space-y-6">
+        <div className="space-y-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div
               role="tablist"
@@ -1468,8 +1292,31 @@ export function DraftsTodayClient({
               id="panel-status-pending"
               role="tabpanel"
               aria-labelledby="tab-status-pending"
-              className="space-y-8"
+              className="space-y-6"
             >
+              {pendingDrafts.length >= 2 ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-button)] border border-border bg-card px-4 py-2.5">
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    Siap setujui{" "}
+                    <strong className="font-semibold text-foreground">
+                      {pendingDrafts.length}
+                    </strong>{" "}
+                    draf sekaligus ke logbook?
+                  </span>
+                  <button
+                    type="button"
+                    disabled={acceptingAll}
+                    onClick={handleAcceptAll}
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[var(--radius-button)] bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity duration-150 cursor-pointer tabular-nums"
+                  >
+                    <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                    {acceptingAll
+                      ? "Menerima..."
+                      : `Terima Semua (${pendingDrafts.length})`}
+                  </button>
+                </div>
+              ) : null}
+
               {pendingDrafts.length === 0 ? (
                 <section className="rounded-[var(--radius-card)] border border-border bg-card p-6 sm:p-8 text-center">
                   <p className="text-base font-medium text-foreground">
@@ -1641,6 +1488,174 @@ export function DraftsTodayClient({
           )}
         </div>
       )}
+        </div>
+
+        {/* Sticky Context Column (Right on Desktop, Compact Top Strip on Mobile) */}
+        {!isAllDatesView ? (
+          <aside
+            aria-label="Konteks ritme kerja dan riwayat"
+            className="order-1 lg:order-2 space-y-4 lg:sticky lg:top-6"
+          >
+            {/* Daily Work Rhythm Indicator (UN SDG 3) */}
+            <section
+              aria-label="Ritme jam kerja hari ini"
+              className={cn(
+                "rounded-[var(--radius-card)] border p-4 sm:p-5 space-y-3",
+                hasDailyDensitySignal
+                  ? "border-[var(--signal-border)] bg-[var(--signal-bg)]/45"
+                  : "border-border bg-card"
+              )}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="space-y-1">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                    {hasDailyDensitySignal ? (
+                      <AlertTriangle
+                        className="h-3.5 w-3.5 text-[var(--signal-fg)]"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <CheckCircle2
+                        className="h-3.5 w-3.5 text-primary"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span>Ritme Kerja · UN SDG 3</span>
+                  </span>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    {hasDailyDensitySignal
+                      ? "Pola waktu kerja hari ini cukup padat."
+                      : "Ritme kerja hari ini terjaga tenang."}
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-baseline justify-between gap-2 text-xs tabular-nums">
+                  <span className="text-lg font-semibold text-foreground font-mono">
+                    {formatDurationLabel(totalDayMinutes, false)}
+                  </span>
+                  <span className="text-muted-foreground">
+                    batas{" "}
+                    <strong className="font-medium text-foreground">
+                      {formatDurationLabel(
+                        dailyWellbeing.dailyHealthyLimitMinutes,
+                        false
+                      )}
+                    </strong>
+                  </span>
+                </div>
+                <div
+                  aria-hidden="true"
+                  className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+                >
+                  <div
+                    className={cn(
+                      "h-full rounded-full transition-all duration-200",
+                      hasDailyDensitySignal
+                        ? "bg-[var(--signal-border)]"
+                        : "bg-primary"
+                    )}
+                    style={{ width: `${dailyProgressPercent}%` }}
+                  />
+                </div>
+              </div>
+
+              {activeFlagBadges.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {activeFlagBadges.map((badge) => (
+                    <span
+                      key={badge}
+                      className="inline-flex items-center rounded-[var(--radius-pill)] border border-[var(--signal-border)] bg-[var(--signal-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--signal-fg)]"
+                    >
+                      {badge}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+
+              <Link
+                href="/summary/weekly"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground underline underline-offset-4 hover:opacity-80"
+              >
+                <CalendarRange className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                <span>Buka Ringkasan 7 Hari</span>
+              </Link>
+            </section>
+
+            {/* Cross-date Historical Pending Drafts */}
+            {initialData.pendingBacklog.otherDates.length > 0 ? (
+              <section
+                aria-label="Riwayat draf pada tanggal lain"
+                className="rounded-[var(--radius-card)] border border-border bg-card p-4 sm:p-5 space-y-3"
+              >
+                <div>
+                  <h2 className="text-sm font-semibold text-foreground">
+                    Riwayat tanggal lain ({initialData.pendingBacklog.otherDates.length})
+                  </h2>
+                  <p className="text-xs text-muted-foreground mt-0.5 tabular-nums leading-relaxed">
+                    <strong className="font-semibold text-foreground">
+                      {initialData.pendingBacklog.totalPendingDrafts}
+                    </strong>{" "}
+                    draf ({initialData.pendingBacklog.totalPendingSourceItems}{" "}
+                    item) menunggu tinjauan.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {visiblePendingDates.map((item) => (
+                    <button
+                      key={item.workDate}
+                      type="button"
+                      onClick={() => navigateToDate(item.workDate)}
+                      className="inline-flex min-h-[30px] items-center gap-1 rounded-[var(--radius-pill)] border border-border bg-background px-2.5 text-[11px] text-foreground hover:bg-muted transition-colors cursor-pointer tabular-nums"
+                    >
+                      <span className="font-medium">
+                        {formatWorkDateHeading(item.workDate)}
+                      </span>
+                      <span className="text-muted-foreground">
+                        · {item.sourceItemCount}
+                      </span>
+                    </button>
+                  ))}
+                  {initialData.pendingBacklog.otherDates.length > 10 ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllPendingDates((v) => !v)}
+                      className="inline-flex min-h-[30px] items-center rounded-[var(--radius-pill)] border border-border bg-muted px-2.5 text-[11px] font-medium text-foreground hover:bg-muted/80 transition-colors cursor-pointer tabular-nums"
+                    >
+                      {showAllPendingDates
+                        ? "Lebih sedikit"
+                        : `+${initialData.pendingBacklog.otherDates.length - 10} tanggal`}
+                    </button>
+                  ) : null}
+                </div>
+
+                <div className="flex flex-col gap-2 pt-1 border-t border-border">
+                  <button
+                    type="button"
+                    onClick={() => navigateToDate("all")}
+                    className="inline-flex min-h-[36px] w-full items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
+                  >
+                    Tampilkan Semua Commit
+                  </button>
+                  <button
+                    type="button"
+                    disabled={acceptingHistory}
+                    onClick={handleAcceptAllHistory}
+                    className="inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-[var(--radius-button)] bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer tabular-nums"
+                  >
+                    <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                    {acceptingHistory
+                      ? "Menyetujui..."
+                      : `Terima Semua Riwayat (${initialData.pendingBacklog.totalPendingDrafts})`}
+                  </button>
+                </div>
+              </section>
+            ) : null}
+          </aside>
+        ) : null}
+      </div>
 
       {/* Concise Keyboard Shortcuts Legend Footer */}
       <footer
