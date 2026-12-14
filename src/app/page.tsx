@@ -344,7 +344,12 @@ export default function HomePage() {
             Prolog (Project Log) · Logbook Magang &amp; Kesejahteraan Digital UN
             SDG 3
           </p>
-          <p className="text-[11px]">TECHCOMFEST 2027 · Sub-Tema 3</p>
+          <div className="flex flex-wrap items-center gap-4">
+            <Link href="/privacy" className="hover:text-foreground">
+              Kebijakan Privasi
+            </Link>
+            <p className="text-[11px]">TECHCOMFEST 2027 · Sub-Tema 3</p>
+          </div>
         </div>
       </footer>
     </div>

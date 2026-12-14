@@ -43,9 +43,10 @@ describe("Next.js 16 route protection proxy", () => {
     );
   });
 
-  it("allows unauthenticated access to public routes (/, /login, /register, /forgot-password, /auth/callback, /dev/tokens, /api/health, /api/auth/*)", async () => {
+  it("allows unauthenticated access to public routes (/, /privacy, /login, /register, /forgot-password, /auth/callback, /dev/tokens, /api/health, /api/auth/*)", async () => {
     for (const url of [
       "http://localhost:3000/",
+      "http://localhost:3000/privacy",
       "http://localhost:3000/login",
       "http://localhost:3000/register",
       "http://localhost:3000/forgot-password",

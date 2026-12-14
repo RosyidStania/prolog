@@ -11,6 +11,7 @@ const AUTH_PAGES = new Set(["/login", "/register", "/forgot-password"]);
 
 function isPublicPath(pathname: string): boolean {
   if (pathname === "/") return true;
+  if (pathname === "/privacy" || pathname.startsWith("/privacy/")) return true;
   if (AUTH_PAGES.has(pathname)) return true;
   if (pathname === "/auth/callback") return true;
   if (pathname === "/dev/tokens" || pathname.startsWith("/dev/tokens/")) {
