@@ -30,6 +30,7 @@ import { toast } from "sonner";
 import { PrologLogo } from "@/components/prolog-logo";
 import { StudioCommandPalette } from "@/components/studio/studio-command-palette";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { readResolvedTheme, transitionTheme } from "@/lib/theme-transition";
 import { cn } from "@/lib/utils";
 
 interface ShellUserInfo {
@@ -45,10 +46,7 @@ interface ShellLinkedAccount {
 }
 
 type TopbarPopover = "help" | "sync" | "account" | null;
-type ResolvedTheme = "light" | "dark";
 
-const THEME_STORAGE_KEY = "prolog-theme";
-const THEME_EVENT = "prolog-theme-change";
 const SIDEBAR_STORAGE_KEY = "prolog-sidebar-collapsed";
 const SIDEBAR_EVENT = "prolog-sidebar-change";
 
@@ -123,23 +121,6 @@ function isNavActive(pathname: string, href: string, matchPrefix: string) {
     pathname === matchPrefix ||
     pathname.startsWith(`${matchPrefix}/`)
   );
-}
-
-function readStudioTheme(): ResolvedTheme {
-  if (typeof window === "undefined") return "dark";
-  const attr = document.documentElement.dataset.theme;
-  if (attr === "light" || attr === "dark") return attr;
-  return "dark";
-}
-
-function applyStudioTheme(next: ResolvedTheme) {
-  document.documentElement.dataset.theme = next;
-  try {
-    window.localStorage.setItem(THEME_STORAGE_KEY, next);
-  } catch {
-    // Ignore storage failures in restricted browsing modes
-  }
-  window.dispatchEvent(new Event(THEME_EVENT));
 }
 
 function readSidebarCollapsed(): boolean {
@@ -323,8 +304,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 
   const handleToggleTheme = useCallback(() => {
-    const next: ResolvedTheme = readStudioTheme() === "dark" ? "light" : "dark";
-    applyStudioTheme(next);
+    const next = readResolvedTheme(true) === "dark" ? "light" : "dark";
+    transitionTheme(next);
   }, []);
 
   const handleSyncNow = useCallback(async () => {

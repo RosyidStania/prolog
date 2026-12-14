@@ -503,18 +503,18 @@ pre {
     background-color var(--duration-fast) var(--ease-standard);
 }
 
-/* Radial theme reveal via View Transitions API (Light <-> Dark) */
-html.theme-radial-transition::view-transition-old(root),
-html.theme-radial-transition::view-transition-new(root) {
+/* Calm studio tonal cross-dissolve via View Transitions API (Light <-> Dark) */
+html.theme-studio-transition::view-transition-old(root),
+html.theme-studio-transition::view-transition-new(root) {
   animation: none;
   mix-blend-mode: normal;
 }
 
-html.theme-radial-transition::view-transition-old(root) {
+html.theme-studio-transition::view-transition-old(root) {
   z-index: 1;
 }
 
-html.theme-radial-transition::view-transition-new(root) {
+html.theme-studio-transition::view-transition-new(root) {
   z-index: 9999;
 }
 
@@ -522,11 +522,11 @@ html.theme-radial-transition::view-transition-new(root) {
 html.theme-color-fallback *,
 html.theme-color-fallback *::before,
 html.theme-color-fallback *::after {
-  transition: background-color 240ms var(--ease-standard),
-    color 240ms var(--ease-standard),
-    border-color 240ms var(--ease-standard),
-    fill 240ms var(--ease-standard),
-    stroke 240ms var(--ease-standard) !important;
+  transition: background-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    fill 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    stroke 240ms cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 
 /* WCAG 2.2 AA SC 2.4.11: visible focus never obscured */
