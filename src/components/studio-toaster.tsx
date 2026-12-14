@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useSyncExternalStore } from "react";
-import { usePathname } from "next/navigation";
 import { Toaster } from "sonner";
 import {
   readResolvedTheme,
@@ -10,13 +9,9 @@ import {
 } from "@/lib/theme-transition";
 
 /**
- * Theme-synchronized Sonner toaster that mirrors `.studio-theme` on app routes
- * and Warm Stone tokens on the landing page.
+ * Theme-synchronized Sonner toaster matching `.studio-theme` across all routes.
  */
 export function StudioToaster() {
-  const pathname = usePathname();
-  const isLanding = pathname === "/";
-
   const getSnapshot = useCallback(() => readResolvedTheme(true), []);
   const getServerSnapshot = useCallback((): ResolvedTheme => "dark", []);
 
@@ -30,8 +25,8 @@ export function StudioToaster() {
     <Toaster
       position="bottom-right"
       richColors={false}
-      theme={isLanding ? "dark" : theme}
-      className={isLanding ? "loki-landing" : "studio-theme"}
+      theme={theme}
+      className="studio-theme"
       toastOptions={{
         classNames: {
           toast:
