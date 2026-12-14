@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Plus, X } from "lucide-react";
 import type { ActivityCategory } from "@/types/contracts";
 
-interface ManualActivityDialogProps {
+export interface ManualActivityDialogProps {
   open: boolean;
   workDate: string;
   submitting: boolean;
@@ -19,6 +19,25 @@ interface ManualActivityDialogProps {
     impactNote: string;
     workDate: string;
   }) => Promise<boolean>;
+}
+
+const FOCUSABLE_SELECTOR = [
+  "a[href]",
+  "button:not([disabled])",
+  "input:not([disabled])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  '[tabindex]:not([tabindex="-1"])',
+].join(", ");
+
+function getFocusableElements(container: HTMLElement | null): HTMLElement[] {
+  if (!container) return [];
+  return Array.from(
+    container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+  ).filter(
+    (el) =>
+      !el.hasAttribute("disabled") && el.getAttribute("aria-hidden") !== "true"
+  );
 }
 
 function computeRangeMinutes(startHm: string, endHm: string): number | null {
@@ -49,7 +68,11 @@ export function ManualActivityDialog({
   onClose,
   onSubmit,
 }: ManualActivityDialogProps) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  const submittingRef = useRef(submitting);
+
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState<ActivityCategory>("manual");
   const [startTime, setStartTime] = useState("");
@@ -60,11 +83,62 @@ export function ManualActivityDialog({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    submittingRef.current = submitting;
+  }, [submitting]);
+
+  useEffect(() => {
     if (!open) return undefined;
+
+    const previousFocus =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+
     const timer = window.setTimeout(() => {
       titleInputRef.current?.focus();
     }, 20);
-    return () => window.clearTimeout(timer);
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        if (submittingRef.current) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onCloseRef.current();
+        return;
+      }
+
+      if (event.key === "Tab") {
+        const focusables = getFocusableElements(dialogRef.current);
+        if (focusables.length === 0) {
+          event.preventDefault();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+
+        if (event.shiftKey) {
+          if (active === first || !dialogRef.current?.contains(active)) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else if (active === last || !dialogRef.current?.contains(active)) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", handleKeyDown);
+      previousFocus?.focus();
+    };
   }, [open]);
 
   if (!open) return null;
@@ -134,7 +208,7 @@ export function ManualActivityDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 py-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs px-4 py-6"
       role="presentation"
       onClick={(e) => {
         if (e.target === e.currentTarget && !submitting) {
@@ -143,20 +217,21 @@ export function ManualActivityDialog({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="manual-activity-dialog-title"
-        className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--radius-sheet)] border border-border bg-card p-6 text-card-foreground shadow-lg"
+        className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-xl border border-border bg-surface-subtle p-6 text-foreground shadow-2xl"
       >
         <div className="flex items-start justify-between gap-4 border-b border-border pb-4">
           <div>
             <h2
               id="manual-activity-dialog-title"
-              className="text-lg font-semibold text-foreground"
+              className="text-lg font-semibold tracking-tight text-foreground"
             >
               Tambah Aktivitas Manual
             </h2>
-            <p className="text-xs text-muted-foreground mt-1">
+            <p className="mt-1 text-xs text-muted-foreground">
               Catat pekerjaan atau rapat langsung ke logbook hari ini.
             </p>
           </div>
@@ -165,7 +240,7 @@ export function ManualActivityDialog({
             onClick={onClose}
             disabled={submitting}
             aria-label="Tutup dialog"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-button)] border border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground transition-colors duration-150 cursor-pointer"
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-border bg-card text-text-secondary transition-colors duration-150 hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -175,7 +250,7 @@ export function ManualActivityDialog({
           <div>
             <label
               htmlFor="manual-title"
-              className="block text-sm font-medium text-foreground mb-1.5"
+              className="mb-1.5 block text-sm font-medium text-foreground"
             >
               Judul aktivitas
             </label>
@@ -190,7 +265,7 @@ export function ManualActivityDialog({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Contoh: Diskusi arsitektur API dengan tim"
-              className="w-full rounded-[var(--radius-button)] border border-input bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="min-h-[44px] w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
           </div>
 
@@ -198,7 +273,7 @@ export function ManualActivityDialog({
             <div>
               <label
                 htmlFor="manual-category"
-                className="block text-sm font-medium text-foreground mb-1.5"
+                className="mb-1.5 block text-sm font-medium text-foreground"
               >
                 Kategori
               </label>
@@ -209,7 +284,7 @@ export function ManualActivityDialog({
                 onChange={(e) =>
                   setCategory(e.target.value as ActivityCategory)
                 }
-                className="w-full min-h-[42px] rounded-[var(--radius-button)] border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="min-h-[44px] w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <option value="manual">Manual / Umum</option>
                 <option value="meeting">Rapat &amp; Diskusi</option>
@@ -221,7 +296,7 @@ export function ManualActivityDialog({
             <div>
               <label
                 htmlFor="manual-duration"
-                className="block text-sm font-medium text-foreground mb-1.5"
+                className="mb-1.5 block text-sm font-medium text-foreground"
               >
                 Durasi (menit)
               </label>
@@ -236,7 +311,7 @@ export function ManualActivityDialog({
                 readOnly={Boolean(startTime && endTime)}
                 value={durationMinutes}
                 onChange={(e) => setDurationMinutes(e.target.value)}
-                className="w-full min-h-[42px] tabular-nums rounded-[var(--radius-button)] border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring read-only:opacity-80"
+                className="min-h-[44px] w-full rounded-lg border border-border bg-background px-3 text-sm tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring read-only:bg-surface-active read-only:opacity-85"
               />
             </div>
           </div>
@@ -245,7 +320,7 @@ export function ManualActivityDialog({
             <div>
               <label
                 htmlFor="manual-start-time"
-                className="block text-xs font-medium text-muted-foreground mb-1"
+                className="mb-1 block text-xs font-medium text-text-secondary"
               >
                 Jam mulai (opsional)
               </label>
@@ -255,13 +330,13 @@ export function ManualActivityDialog({
                 type="time"
                 value={startTime}
                 onChange={(e) => handleTimeChange(e.target.value, endTime)}
-                className="w-full min-h-[40px] tabular-nums rounded-[var(--radius-button)] border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="min-h-[44px] w-full rounded-lg border border-border bg-background px-3 text-sm tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
             </div>
             <div>
               <label
                 htmlFor="manual-end-time"
-                className="block text-xs font-medium text-muted-foreground mb-1"
+                className="mb-1 block text-xs font-medium text-text-secondary"
               >
                 Jam selesai (opsional)
               </label>
@@ -271,7 +346,7 @@ export function ManualActivityDialog({
                 type="time"
                 value={endTime}
                 onChange={(e) => handleTimeChange(startTime, e.target.value)}
-                className="w-full min-h-[40px] tabular-nums rounded-[var(--radius-button)] border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="min-h-[44px] w-full rounded-lg border border-border bg-background px-3 text-sm tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
             </div>
           </div>
@@ -279,7 +354,7 @@ export function ManualActivityDialog({
           <div>
             <label
               htmlFor="manual-impact"
-              className="block text-sm font-medium text-foreground mb-1.5"
+              className="mb-1.5 block text-sm font-medium text-foreground"
             >
               Dampak / hasil{" "}
               <span className="font-normal text-muted-foreground">
@@ -294,16 +369,16 @@ export function ManualActivityDialog({
               value={impactNote}
               onChange={(e) => setImpactNote(e.target.value)}
               placeholder="Hasil konkret atau catatan singkat untuk logbook"
-              className="w-full rounded-[var(--radius-button)] border border-input bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
           </div>
 
-          <label className="flex items-start gap-2.5 rounded-[var(--radius-button)] border border-border bg-background px-3 py-2.5 text-xs text-foreground cursor-pointer">
+          <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-card px-3 py-2.5 text-xs text-foreground transition-colors hover:bg-surface-hover">
             <input
               type="checkbox"
               checked={saveAsDraft}
               onChange={(e) => setSaveAsDraft(e.target.checked)}
-              className="mt-0.5 h-4 w-4 accent-primary"
+              className="h-4 w-4 shrink-0 accent-primary"
             />
             <span>
               Simpan sebagai draf dulu (tinjau nanti sebelum masuk logbook)
@@ -313,7 +388,7 @@ export function ManualActivityDialog({
           {errorMsg ? (
             <p
               role="alert"
-              className="rounded-[var(--radius-button)] border border-[var(--error-fg)]/20 bg-[var(--error-bg)] px-3 py-2 text-xs text-[var(--error-fg)]"
+              className="rounded-lg border border-[var(--error-fg)]/25 bg-[var(--error-bg)] px-3 py-2 text-xs text-[var(--error-fg)]"
             >
               {errorMsg}
             </p>
@@ -324,14 +399,14 @@ export function ManualActivityDialog({
               type="button"
               onClick={onClose}
               disabled={submitting}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-4 text-sm font-medium text-foreground hover:bg-muted transition-colors duration-150 cursor-pointer"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-border bg-card px-4 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[var(--radius-button)] bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity duration-150 cursor-pointer"
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-opacity duration-150 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
               {submitting

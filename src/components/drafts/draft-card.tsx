@@ -6,6 +6,8 @@ import {
   AlertTriangle,
   Calendar,
   Check,
+  ChevronDown,
+  ChevronUp,
   ExternalLink,
   FileText,
   GitBranch,
@@ -16,7 +18,7 @@ import {
 import type { RichDraftEntryDTO } from "@/lib/drafts/service";
 import { cn } from "@/lib/utils";
 
-interface DraftCardProps {
+export interface DraftCardProps {
   draft: RichDraftEntryDTO;
   showWorkDate?: boolean;
   focused: boolean;
@@ -141,11 +143,14 @@ function DraftInlineEditor({
   }
 
   return (
-    <div className="mt-3 rounded-[var(--radius-button)] border border-border bg-background p-3 space-y-3">
+    <div
+      onClick={(e) => e.stopPropagation()}
+      className="mt-3 space-y-3 rounded-lg border border-border bg-card p-3.5"
+    >
       <div>
         <label
           htmlFor={`title-${draftId}`}
-          className="block text-xs font-medium text-foreground mb-1"
+          className="mb-1 block text-xs font-medium text-foreground"
         >
           Judul aktivitas
         </label>
@@ -156,14 +161,14 @@ function DraftInlineEditor({
           maxLength={140}
           value={titleInput}
           onChange={(e) => setTitleInput(e.target.value)}
-          className="w-full rounded-[var(--radius-button)] border border-input bg-card px-3 py-1.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="min-h-[44px] w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
       </div>
 
       <div>
         <label
           htmlFor={`summary-${draftId}`}
-          className="block text-xs font-medium text-foreground mb-1"
+          className="mb-1 block text-xs font-medium text-foreground"
         >
           Ringkasan aktivitas
         </label>
@@ -174,14 +179,14 @@ function DraftInlineEditor({
           value={summaryInput}
           onChange={(e) => setSummaryInput(e.target.value)}
           placeholder="Ringkasan singkat aktivitas untuk logbook"
-          className="w-full rounded-[var(--radius-button)] border border-input bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
       </div>
 
       <div>
         <label
           htmlFor={`impact-${draftId}`}
-          className="block text-xs font-medium text-foreground mb-1"
+          className="mb-1 block text-xs font-medium text-foreground"
         >
           Dampak / hasil
         </label>
@@ -193,15 +198,15 @@ function DraftInlineEditor({
           value={impactInput}
           onChange={(e) => setImpactInput(e.target.value)}
           placeholder="Tuliskan dampak atau hasil konkret aktivitas ini untuk logbook"
-          className="w-full rounded-[var(--radius-button)] border border-input bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
       </div>
 
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="w-36">
+        <div className="w-40">
           <label
             htmlFor={`duration-${draftId}`}
-            className="block text-xs font-medium text-muted-foreground mb-1"
+            className="mb-1 block text-xs font-medium text-text-secondary"
           >
             Koreksi durasi (mnt)
           </label>
@@ -212,7 +217,7 @@ function DraftInlineEditor({
             max={720}
             value={durationInput}
             onChange={(e) => setDurationInput(e.target.value)}
-            className="w-full tabular-nums rounded-[var(--radius-button)] border border-input bg-card px-2.5 py-1.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="min-h-[44px] w-full rounded-lg border border-border bg-background px-3 text-sm tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </div>
 
@@ -221,7 +226,7 @@ function DraftInlineEditor({
             type="button"
             onClick={onCancelEdit}
             disabled={savingEdit}
-            className="inline-flex min-h-[36px] items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted transition-colors duration-150 cursor-pointer"
+            className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-border bg-background px-4 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
           >
             Batal
           </button>
@@ -229,7 +234,7 @@ function DraftInlineEditor({
             type="button"
             onClick={handleSaveInlineEdit}
             disabled={savingEdit}
-            className="inline-flex min-h-[36px] items-center justify-center rounded-[var(--radius-button)] bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity duration-150 cursor-pointer"
+            className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary px-4 text-xs font-medium text-primary-foreground transition-opacity duration-150 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
           >
             {savingEdit ? "Menyimpan..." : "Simpan"}
           </button>
@@ -237,7 +242,10 @@ function DraftInlineEditor({
       </div>
 
       {editError ? (
-        <p role="alert" className="text-xs text-destructive">
+        <p
+          role="alert"
+          className="rounded-lg border border-[var(--error-fg)]/25 bg-[var(--error-bg)] px-3 py-2 text-xs text-[var(--error-fg)]"
+        >
           {editError}
         </p>
       ) : null}
@@ -273,6 +281,9 @@ export function DraftCard({
 }: DraftCardProps) {
   const cardRef = useRef<HTMLElement | null>(null);
   const prefersReducedMotion = useReducedMotion();
+  const [itemsExpanded, setItemsExpanded] = useState(
+    () => draft.linkedItems.length <= 3
+  );
 
   useEffect(() => {
     if (focused && cardRef.current) {
@@ -308,172 +319,213 @@ export function DraftCard({
       }
       aria-label={`${draft.title} (${sourceLabel})`}
       className={cn(
-        "rounded-[var(--radius-card)] border p-4 sm:p-5 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "motion-card-accept rounded-xl border p-4 sm:p-5 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         isFlagged
-          ? "border-[var(--signal-border)] bg-[var(--signal-bg)]/40"
-          : isManual
-            ? "border-border bg-secondary"
-            : "border-border bg-card",
-        focused && !isFlagged && "ring-2 ring-ring/40",
-        focused && isFlagged && "ring-2 ring-[var(--signal-border)]",
-        isAccepted && "opacity-90"
+          ? "border-[var(--signal-border)] bg-[var(--signal-bg)]/40 hover:bg-[var(--signal-bg)]/55"
+          : "border-border bg-surface-subtle hover:bg-card",
+        focused &&
+          !isFlagged &&
+          "border-border-strong bg-card ring-2 ring-ring/40",
+        focused && isFlagged && "ring-2 ring-[var(--signal-border)]"
       )}
     >
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 flex-1 space-y-2">
-          {/* Metadata Row */}
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span
+      <div className="flex flex-col gap-3.5 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex min-w-0 flex-1 items-start gap-3.5">
+          <div
+            aria-hidden="true"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-card"
+          >
+            <SourceIcon
               className={cn(
-                "inline-flex items-center gap-1 rounded-[var(--radius-pill)] border px-2.5 py-0.5 font-medium",
+                "h-4 w-4",
                 isManual
-                  ? "border-border bg-background text-secondary-foreground"
-                  : "border-border bg-muted text-muted-foreground"
+                  ? "text-text-secondary"
+                  : "text-[var(--badge-sky-fg)]"
               )}
-            >
-              <SourceIcon className="h-3.5 w-3.5" aria-hidden="true" />
-              {sourceLabel}
-            </span>
+            />
+          </div>
 
-            {showWorkDate ? (
-              <span className="inline-flex items-center rounded-[var(--radius-pill)] border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-foreground tabular-nums">
-                {formatShortCardDate(draft.workDate)}
-              </span>
-            ) : null}
-
-            {draft.accountLabels.map((label) => (
+          <div className="min-w-0 flex-1 space-y-2">
+            {/* Metadata Row */}
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
               <span
-                key={label}
-                className="inline-flex items-center rounded-[var(--radius-pill)] border border-border bg-background px-2 py-0.5 text-[11px] font-mono text-muted-foreground"
-              >
-                {label}
-              </span>
-            ))}
-
-            {draft.timeRangeLabel ? (
-              <span className="tabular-nums font-mono text-muted-foreground">
-                {draft.timeRangeLabel}
-              </span>
-            ) : null}
-
-            <span className="tabular-nums font-mono font-medium text-foreground">
-              {formatDurationLabel(draft.durationMinutes, draft.isAllDay)}
-            </span>
-
-            {draft.isDurationEstimated ? (
-              <span className="inline-flex items-center rounded-[var(--radius-pill)] border border-border bg-background px-2 py-0.5 text-[11px] text-muted-foreground">
-                Estimasi
-              </span>
-            ) : null}
-
-            {draft.sourceItemCount > 1 ? (
-              <span className="tabular-nums inline-flex items-center rounded-[var(--radius-pill)] border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-foreground">
-                {draft.sourceItemCount} item
-              </span>
-            ) : null}
-
-            {isFlagged
-              ? draft.densityFlagReasons.map((reason) => (
-                  <span
-                    key={reason}
-                    className="inline-flex items-center gap-1 rounded-[var(--radius-pill)] border border-[var(--signal-border)] bg-[var(--signal-bg)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--signal-fg)]"
-                  >
-                    <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-                    {reason}
-                  </span>
-                ))
-              : null}
-          </div>
-
-          {/* Title & Summary */}
-          <div>
-            <h3 className="text-base font-semibold text-foreground leading-snug break-words">
-              {draft.title}
-            </h3>
-            <p className="text-sm text-muted-foreground mt-0.5 leading-relaxed break-words">
-              {draft.summary}
-            </p>
-          </div>
-
-          {/* All Linked Commit / Activity Titles */}
-          {showLinkedItemsList ? (
-            <div className="border-t border-border/80 pt-2.5 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
-                  {draft.source === "github"
-                    ? `Daftar penamaan commit / aktivitas (${draft.linkedItems.length})`
-                    : `Rincian aktivitas tercatat (${draft.linkedItems.length})`}
-                </span>
-              </div>
-
-              <ul
                 className={cn(
-                  "space-y-1.5",
-                  draft.linkedItems.length > 12 &&
-                    "max-h-80 overflow-y-auto pr-1"
+                  "inline-flex items-center gap-1 rounded border px-2 py-0.5 font-mono text-[11px] font-medium leading-none",
+                  isManual
+                    ? "border-border bg-card text-text-secondary"
+                    : "border-[var(--badge-sky-border)] bg-[var(--badge-sky-bg)] text-[var(--badge-sky-fg)]"
                 )}
               >
-                {draft.linkedItems.map((item) => (
-                  <li
-                    key={item.id}
-                    className="flex items-start justify-between gap-2 text-xs leading-snug"
-                  >
-                    <div className="min-w-0 flex-1 flex items-start gap-2">
-                      <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums pt-0.5">
-                        {item.timeLabel}
-                      </span>
-                      {item.refShort ? (
-                        <span className="shrink-0 rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-foreground tabular-nums">
-                          {item.refShort}
-                        </span>
-                      ) : null}
-                      <span className="text-foreground break-words">
-                        {item.title}
-                      </span>
-                    </div>
-                    {item.externalUrl ? (
-                      <a
-                        href={item.externalUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        aria-label={`Buka tautan ${item.title}`}
-                        className="shrink-0 inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground underline underline-offset-2"
-                      >
-                        <ExternalLink
-                          className="h-3 w-3"
-                          aria-hidden="true"
-                        />
-                      </a>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
+                {sourceLabel}
+              </span>
 
-          {/* Saved Impact Note or Inline Editor */}
-          {editing ? (
-            <DraftInlineEditor
-              key={`${draft.id}-${draft.title}-${draft.summary}-${draft.impactNote ?? ""}-${draft.durationMinutes}`}
-              draftId={draft.id}
-              initialTitle={draft.title}
-              initialSummary={draft.summary}
-              initialImpactNote={draft.impactNote ?? ""}
-              initialDurationMinutes={draft.durationMinutes}
-              onCancelEdit={onCancelEdit}
-              onSaveEdit={onSaveEdit}
-            />
-          ) : draft.impactNote ? (
-            <p className="text-xs text-foreground/90 border-l-2 border-primary/50 pl-3 py-0.5">
-              <span className="font-medium text-muted-foreground">Dampak: </span>
-              {draft.impactNote}
-            </p>
-          ) : null}
+              {isAccepted ? (
+                <span className="inline-flex items-center gap-1 rounded border border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] px-2 py-0.5 font-mono text-[11px] font-medium leading-none text-[var(--badge-emerald-fg)]">
+                  <Check className="h-3 w-3" aria-hidden="true" />
+                  Diterima
+                </span>
+              ) : null}
+
+              {showWorkDate ? (
+                <span className="inline-flex items-center rounded border border-border bg-card px-2 py-0.5 font-mono text-[11px] font-medium leading-none text-foreground tabular-nums">
+                  {formatShortCardDate(draft.workDate)}
+                </span>
+              ) : null}
+
+              {draft.accountLabels.map((label) => (
+                <span
+                  key={label}
+                  className="inline-flex items-center rounded border border-border bg-card px-2 py-0.5 font-mono text-[11px] leading-none text-text-secondary"
+                >
+                  {label}
+                </span>
+              ))}
+
+              {draft.timeRangeLabel ? (
+                <span className="font-mono text-[11px] text-text-secondary tabular-nums">
+                  {draft.timeRangeLabel}
+                </span>
+              ) : null}
+
+              <span className="font-mono text-xs font-semibold text-foreground tabular-nums">
+                {formatDurationLabel(draft.durationMinutes, draft.isAllDay)}
+              </span>
+
+              {draft.isDurationEstimated ? (
+                <span className="inline-flex items-center rounded border border-border bg-card px-1.5 py-0.5 font-mono text-[10px] leading-none text-text-secondary">
+                  Estimasi
+                </span>
+              ) : null}
+
+              {draft.sourceItemCount > 1 ? (
+                <span className="inline-flex items-center rounded border border-border bg-card px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none text-foreground tabular-nums">
+                  {draft.sourceItemCount} item
+                </span>
+              ) : null}
+
+              {isFlagged
+                ? draft.densityFlagReasons.map((reason) => (
+                    <span
+                      key={reason}
+                      className="inline-flex items-center gap-1 rounded border border-[var(--signal-border)] bg-[var(--signal-bg)] px-2 py-0.5 font-mono text-[10px] font-medium leading-none text-[var(--signal-fg)]"
+                    >
+                      <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                      {reason}
+                    </span>
+                  ))
+                : null}
+            </div>
+
+            {/* Title & Summary */}
+            <div>
+              <h3 className="text-base font-semibold leading-snug text-foreground break-words">
+                {draft.title}
+              </h3>
+              <p className="mt-1 text-sm leading-relaxed text-muted-foreground break-words">
+                {draft.summary}
+              </p>
+            </div>
+
+            {/* Expandable Linked Commit / Activity Titles */}
+            {showLinkedItemsList ? (
+              <div className="border-t border-border/80 pt-2">
+                <button
+                  type="button"
+                  aria-expanded={itemsExpanded}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setItemsExpanded((prev) => !prev);
+                  }}
+                  className="inline-flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg px-2 text-left text-xs font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                >
+                  <span className="tabular-nums">
+                    {draft.source === "github"
+                      ? `Daftar penamaan commit / aktivitas (${draft.linkedItems.length})`
+                      : `Rincian aktivitas tercatat (${draft.linkedItems.length})`}
+                  </span>
+                  {itemsExpanded ? (
+                    <ChevronUp className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown
+                      className="h-4 w-4 shrink-0"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+
+                {itemsExpanded ? (
+                  <ul
+                    className={cn(
+                      "mt-1.5 space-y-1.5 pl-2",
+                      draft.linkedItems.length > 12 &&
+                        "max-h-80 overflow-y-auto pr-1"
+                    )}
+                  >
+                    {draft.linkedItems.map((item) => (
+                      <li
+                        key={item.id}
+                        className="flex items-start justify-between gap-2 text-xs leading-snug"
+                      >
+                        <div className="flex min-w-0 flex-1 items-start gap-2">
+                          <span className="shrink-0 pt-0.5 font-mono text-[11px] text-text-secondary tabular-nums">
+                            {item.timeLabel}
+                          </span>
+                          {item.refShort ? (
+                            <span className="shrink-0 rounded border border-border bg-card px-1.5 py-0.5 font-mono text-[10px] text-foreground tabular-nums">
+                              {item.refShort}
+                            </span>
+                          ) : null}
+                          <span className="text-foreground break-words">
+                            {item.title}
+                          </span>
+                        </div>
+                        {item.externalUrl ? (
+                          <a
+                            href={item.externalUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            aria-label={`Buka tautan ${item.title}`}
+                            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <ExternalLink
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
+                          </a>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            ) : null}
+
+            {/* Saved Impact Note or Inline Editor */}
+            {editing ? (
+              <DraftInlineEditor
+                key={`${draft.id}-${draft.title}-${draft.summary}-${draft.impactNote ?? ""}-${draft.durationMinutes}`}
+                draftId={draft.id}
+                initialTitle={draft.title}
+                initialSummary={draft.summary}
+                initialImpactNote={draft.impactNote ?? ""}
+                initialDurationMinutes={draft.durationMinutes}
+                onCancelEdit={onCancelEdit}
+                onSaveEdit={onSaveEdit}
+              />
+            ) : draft.impactNote ? (
+              <p className="border-l-2 border-border-strong pl-3 py-0.5 text-xs text-foreground">
+                <span className="font-medium text-text-secondary">
+                  Dampak:{" "}
+                </span>
+                {draft.impactNote}
+              </p>
+            ) : null}
+          </div>
         </div>
 
-        {/* Review Action Controls (>= 24x24px WCAG SC 2.5.8) */}
-        <div className="flex shrink-0 items-center gap-1.5 pt-1 sm:pt-0">
+        {/* Review Action Controls (>= 44x44px touch targets) */}
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 pt-1 sm:pt-0">
           {!isAccepted ? (
             <button
               type="button"
@@ -483,34 +535,26 @@ export function DraftCard({
                 onAccept(draft.id);
               }}
               aria-label={`Terima ${draft.title}`}
-              className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1.5 rounded-[var(--radius-button)] bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity duration-150 cursor-pointer"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-medium text-primary-foreground transition-opacity duration-150 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
             >
               <Check className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Terima</span>
             </button>
-          ) : (
-            <div className="flex items-center gap-1.5">
-              <span className="inline-flex min-h-[36px] items-center gap-1 rounded-[var(--radius-pill)] border border-border bg-muted px-3 text-xs font-medium text-foreground">
-                <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                Diterima
-              </span>
-              {onUnaccept ? (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onUnaccept(draft.id);
-                  }}
-                  aria-label={`Kembalikan ${draft.title} ke draf`}
-                  className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1.5 rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 transition-colors duration-150 cursor-pointer"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Ke Draf</span>
-                </button>
-              ) : null}
-            </div>
-          )}
+          ) : onUnaccept ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={(e) => {
+                e.stopPropagation();
+                onUnaccept(draft.id);
+              }}
+              aria-label={`Kembalikan ${draft.title} ke draf`}
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Ke Draf</span>
+            </button>
+          ) : null}
 
           <button
             type="button"
@@ -521,7 +565,7 @@ export function DraftCard({
               else onStartEdit(draft.id);
             }}
             aria-label={`Edit ${draft.title}`}
-            className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1.5 rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 transition-colors duration-150 cursor-pointer"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
           >
             <PenLine className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Edit</span>
@@ -534,11 +578,11 @@ export function DraftCard({
               e.stopPropagation();
               onDismiss(draft.id);
             }}
-            aria-label={`Buang ${draft.title}`}
-            className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1.5 rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-destructive disabled:opacity-50 transition-colors duration-150 cursor-pointer"
+            aria-label={`Abaikan ${draft.title}`}
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-text-secondary transition-colors duration-150 hover:bg-surface-hover hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">Buang</span>
+            <span className="hidden sm:inline">Abaikan</span>
           </button>
         </div>
       </div>
