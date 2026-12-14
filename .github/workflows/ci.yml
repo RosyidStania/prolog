@@ -31,7 +31,20 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
+      - run: npm run db:migrate
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/prolog_test
+          DIRECT_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/prolog_test
       - run: npm run test
         env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/prolog_test
+          DIRECT_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/prolog_test
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/prolog_test
+          AUTH_SECRET: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          TOKEN_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: example-anon-key
       - run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: example-anon-key
