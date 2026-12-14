@@ -2,7 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { toast } from "sonner";
 import {
   ArrowDown,
@@ -32,6 +38,11 @@ import {
   resetExportTemplateAction,
   saveProdiFormatAction,
 } from "@/actions/reports";
+import {
+  StudioMetricStrip,
+  type StudioMetricItem,
+} from "@/components/studio/studio-metric-strip";
+import { StudioPageHeader } from "@/components/studio/studio-page-header";
 import type {
   ActivityCategory,
   ActivitySource,
@@ -56,10 +67,56 @@ interface ReportsClientProps {
   data: ReportsScreenData;
 }
 
+const FOCUSABLE_SELECTOR = [
+  "a[href]",
+  "button:not([disabled])",
+  "input:not([disabled])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  '[tabindex]:not([tabindex="-1"])',
+].join(", ");
+
+const CATEGORY_PILL_CLASSES: Record<ActivityCategory, string> = {
+  coding:
+    "border-[var(--badge-sky-border)] bg-[var(--badge-sky-bg)] text-[var(--badge-sky-fg)]",
+  meeting:
+    "border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] text-[var(--badge-emerald-fg)]",
+  document:
+    "border-[var(--badge-sky-border)] bg-[var(--badge-sky-bg)] text-[var(--badge-sky-fg)]",
+  manual: "border-border bg-card text-text-secondary",
+};
+
+const SOURCE_PILL_CLASSES: Record<ActivitySource, string> = {
+  github:
+    "border-[var(--badge-sky-border)] bg-[var(--badge-sky-bg)] text-[var(--badge-sky-fg)]",
+  calendar:
+    "border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] text-[var(--badge-emerald-fg)]",
+  drive:
+    "border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] text-[var(--badge-emerald-fg)]",
+  manual: "border-border bg-card text-text-secondary",
+};
+
+function getFocusableElements(container: HTMLElement | null): HTMLElement[] {
+  if (!container) return [];
+  return Array.from(
+    container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+  ).filter(
+    (el) =>
+      !el.hasAttribute("disabled") && el.getAttribute("aria-hidden") !== "true"
+  );
+}
+
 function shiftIsoDate(isoDate: string, deltaDays: number): string {
   const dt = new Date(`${isoDate}T12:00:00Z`);
   dt.setUTCDate(dt.getUTCDate() + deltaDays);
   return dt.toISOString().slice(0, 10);
+}
+
+function computeInclusiveDays(startIso: string, endIso: string): number {
+  const startMs = Date.parse(`${startIso}T12:00:00Z`);
+  const endMs = Date.parse(`${endIso}T12:00:00Z`);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return 1;
+  return Math.max(1, Math.round((endMs - startMs) / 86_400_000) + 1);
 }
 
 function formatSummaryPrefix(summary: string, itemTitles?: string[]): string {
@@ -135,6 +192,69 @@ export function ReportsClient({ data }: ReportsClientProps) {
   const [editDurationMinutes, setEditDurationMinutes] = useState("");
   const [savingEntry, setSavingEntry] = useState(false);
   const [entryError, setEntryError] = useState<string | null>(null);
+
+  const editDialogRef = useRef<HTMLDivElement | null>(null);
+  const editTitleInputRef = useRef<HTMLInputElement | null>(null);
+  const savingEntryRef = useRef(savingEntry);
+
+  useEffect(() => {
+    savingEntryRef.current = savingEntry;
+  }, [savingEntry]);
+
+  const isEditModalOpen = Boolean(editingEntry);
+
+  useEffect(() => {
+    if (!isEditModalOpen) return undefined;
+
+    const previousFocus =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+
+    const timer = window.setTimeout(() => {
+      editTitleInputRef.current?.focus();
+    }, 20);
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        if (savingEntryRef.current) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setEditingEntry(null);
+        return;
+      }
+
+      if (event.key === "Tab") {
+        const focusables = getFocusableElements(editDialogRef.current);
+        if (focusables.length === 0) {
+          event.preventDefault();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+
+        if (event.shiftKey) {
+          if (active === first || !editDialogRef.current?.contains(active)) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else if (active === last || !editDialogRef.current?.contains(active)) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", handleKeyDown);
+      if (previousFocus?.isConnected) {
+        previousFocus.focus();
+      }
+    };
+  }, [isEditModalOpen]);
 
   const customFieldsMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -627,1091 +747,1136 @@ export function ReportsClient({ data }: ReportsClientProps) {
     [customFields, template.header_fields]
   );
 
+  const periodDayCount = computeInclusiveDays(data.periodStart, data.periodEnd);
+
+  const metricStripItems: StudioMetricItem[] = [
+    {
+      label: "Entri Diterima",
+      value: String(displayedEntries.length),
+      hint: keyword.trim()
+        ? `Dari ${entries.length} entri pada periode aktif`
+        : `${data.historyBounds.totalAcceptedAllTime} total entri sepanjang riwayat`,
+      badge:
+        displayedEntries.length > 0
+          ? { label: "Siap Export", tone: "emerald" }
+          : { label: "Kosong", tone: "neutral" },
+    },
+    {
+      label: "Total Durasi",
+      value: formatMinutesReadable(displayedTotalMinutes),
+      hint: `${displayedTotalMinutes} menit terverifikasi`,
+      badge: {
+        label: `${visibleColumns.length} kolom aktif`,
+        tone: visibleColumns.length > 0 ? "sky" : "neutral",
+      },
+    },
+    {
+      label: "Instansi & Format",
+      value: data.internship ? data.internship.companyName : "Belum diatur",
+      hint: data.internship
+        ? `${data.internship.position} · ${activeHeaderCustomFields.length} info kop aktif`
+        : "Lengkapi profil magang di Pengaturan untuk kop prodi",
+      badge: data.internship
+        ? { label: "Terhubung", tone: "emerald" }
+        : { label: "Perlu Setup", tone: "amber" },
+      href: data.internship ? undefined : "/settings/internship",
+    },
+  ];
+
   return (
     <>
-      <header className="flex flex-col gap-5 border-b border-border pb-6">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <p className="text-xs font-medium text-muted-foreground">
-              Logbook &amp; Ekspor Prodi
-            </p>
-            <h1 className="type-expressive-title text-2xl sm:text-3xl text-foreground mt-1">
-              Logbook &amp; Export Excel
-            </h1>
-            <p className="text-sm text-muted-foreground mt-1.5">
-              Daftar aktivitas magang yang sudah disetujui. Cari catatan,
-              sesuaikan kop serta kolom laporan program studi, lalu unduh file
-              Excel (.xlsx).
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              aria-expanded={formatPanelOpen}
-              onClick={() => setFormatPanelOpen((v) => !v)}
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-button)] border border-border bg-card px-4 text-xs sm:text-sm font-medium text-foreground hover:bg-muted transition-colors duration-150 cursor-pointer"
-            >
-              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-              Sesuaikan Format Prodi
-            </button>
-
-            <button
-              type="button"
-              disabled={exporting || displayedEntries.length === 0}
-              onClick={() => handleExportExcel()}
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-button)] bg-primary px-4 text-xs sm:text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity duration-150 cursor-pointer"
-            >
-              <Download className="h-4 w-4" aria-hidden="true" />
-              {exporting ? "Memproses..." : "Export Excel (.xlsx)"}
-            </button>
-          </div>
-        </div>
-
-        {/* Summary Counters */}
-        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground tabular-nums">
-          <div className="flex flex-wrap items-center gap-3">
-            <span>
-              <strong className="font-semibold text-foreground">
-                {displayedEntries.length}
-              </strong>{" "}
-              entri diterima
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              Total{" "}
-              <strong className="font-semibold text-foreground">
-                {formatMinutesReadable(displayedTotalMinutes)}
-              </strong>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono">
-              {data.periodStart} s/d {data.periodEnd}
-            </span>
-          </div>
-
-          {data.internship ? (
-            <span>
-              {data.internship.companyName} · {data.internship.position}
-            </span>
-          ) : (
-            <Link
-              href="/settings/internship"
-              className="underline text-foreground"
-            >
-              Lengkapi profil magang di Pengaturan
-            </Link>
-          )}
-        </div>
-      </header>
-
-      {/* Panel Sesuaikan Format Prodi (Level 1 Custom Columns & Header Variables) */}
-      {formatPanelOpen ? (
-        <section
-          aria-label="Panel Sesuaikan Format Prodi"
-          className="mt-6 rounded-[var(--radius-card)] border border-border bg-card p-5 sm:p-6 space-y-5"
-        >
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between border-b border-border pb-4">
-            <div>
-              <h2 className="text-base font-semibold text-foreground">
+      <div className="space-y-6">
+        <StudioPageHeader
+          title="Logbook & Export"
+          badge="PRODI EXPORT"
+          subtitle="Daftar aktivitas magang yang sudah disetujui. Cari catatan, sesuaikan kop serta kolom laporan program studi, lalu unduh file Excel (.xlsx)."
+          kpis={[
+            {
+              label: "ENTRI DITERIMA",
+              value: String(displayedEntries.length),
+            },
+            {
+              label: "TOTAL DURASI",
+              value: formatMinutesReadable(displayedTotalMinutes),
+            },
+            {
+              label: "PERIODE",
+              value: `${periodDayCount} hari`,
+              hint: `${data.periodStart} s/d ${data.periodEnd}`,
+            },
+          ]}
+          actions={
+            <>
+              <button
+                type="button"
+                aria-expanded={formatPanelOpen}
+                onClick={() => setFormatPanelOpen((v) => !v)}
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 text-xs sm:text-sm font-medium text-foreground transition-colors duration-150 hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+              >
+                <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
                 Sesuaikan Format Prodi
-              </h2>
-              <p className="text-xs text-muted-foreground mt-1">
-                Perubahan kop laporan, urutan, visibilitas, dan nama kolom
-                langsung terlihat pada pratinjau di bawah dan ikut diterapkan ke
-                file Excel (.xlsx).
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
+              </button>
+
               <button
                 type="button"
-                disabled={resettingTemplate || savingTemplate}
-                onClick={handleResetTemplate}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 transition-colors cursor-pointer"
+                disabled={exporting || displayedEntries.length === 0}
+                onClick={() => handleExportExcel()}
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary px-4 text-xs sm:text-sm font-medium text-primary-foreground transition-opacity duration-150 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
               >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                Reset ke Default
+                <Download className="h-4 w-4" aria-hidden="true" />
+                {exporting ? "Memproses..." : "Export Excel (.xlsx)"}
               </button>
-              <button
-                type="button"
-                disabled={savingTemplate || resettingTemplate}
-                onClick={handleSaveProdiFormat}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[var(--radius-button)] bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer"
-              >
-                <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                {savingTemplate ? "Menyimpan..." : "Simpan Format Prodi"}
-              </button>
-            </div>
-          </div>
+            </>
+          }
+        />
 
-          {/* Custom Header Fields Selection & Inline Editor */}
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-foreground">
-                Info Kop Program Studi
-              </h3>
-              <button
-                type="button"
-                aria-expanded={editingCustomFields}
-                onClick={() => setEditingCustomFields((v) => !v)}
-                className="text-xs font-medium underline underline-offset-4 text-muted-foreground hover:text-foreground cursor-pointer"
-              >
-                {editingCustomFields ? "Tutup editor kop" : "Kelola info kop"}
-              </button>
-            </div>
+        <StudioMetricStrip items={metricStripItems} columns={3} />
 
-            {customFields.length === 0 ? (
-              <p className="text-xs text-muted-foreground">
-                Belum ada info tambahan di kop laporan (seperti NIM, Program
-                Studi, Fakultas, atau Divisi).{" "}
-                {!editingCustomFields ? (
-                  <button
-                    type="button"
-                    onClick={() => setEditingCustomFields(true)}
-                    className="underline text-foreground cursor-pointer"
-                  >
-                    Tambahkan sekarang
-                  </button>
-                ) : null}
-              </p>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {customFields.map((field) => {
-                  const checked = template.header_fields.includes(field.key);
-                  return (
-                    <label
-                      key={field.key}
-                      className={cn(
-                        "inline-flex min-h-[36px] items-center gap-2 rounded-[var(--radius-button)] border px-3 text-xs cursor-pointer transition-colors",
-                        checked
-                          ? "border-primary/50 bg-[var(--primary-soft)] text-[var(--primary-soft-fg)] font-medium"
-                          : "border-border bg-background text-muted-foreground"
-                      )}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => handleToggleHeaderField(field.key)}
-                        className="h-3.5 w-3.5 accent-primary"
-                      />
-                      <span className="font-medium">{field.label}</span>
-                      {field.value ? (
-                        <span className="opacity-80">({field.value})</span>
-                      ) : null}
-                    </label>
-                  );
-                })}
-              </div>
-            )}
-
-            {editingCustomFields ? (
-              <div className="border-t border-border pt-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs text-muted-foreground">
-                      Tambah cepat:
-                    </span>
-                    {CUSTOM_FIELD_PRESETS.map((preset) => (
-                      <button
-                        key={preset.key}
-                        type="button"
-                        disabled={customFields.length >= 10}
-                        onClick={() => handleAddCustomField(preset)}
-                        className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-pill)] border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 transition-colors cursor-pointer"
-                      >
-                        <Plus className="h-3 w-3" aria-hidden="true" />
-                        {preset.label}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      disabled={customFields.length >= 10}
-                      onClick={() => handleAddCustomField()}
-                      className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-pill)] border border-border bg-secondary px-3 text-xs font-medium text-secondary-foreground hover:bg-muted disabled:opacity-50 transition-colors cursor-pointer"
-                    >
-                      <Plus className="h-3 w-3" aria-hidden="true" />
-                      Info Tambahan
-                    </button>
-                  </div>
-                  <span className="text-xs font-medium text-muted-foreground tabular-nums">
-                    {customFields.length}/10 info
-                  </span>
-                </div>
-
-                {customFields.length > 0 ? (
-                  <div className="divide-y divide-border/70">
-                    {customFields.map((field, index) => (
-                      <div
-                        key={`${index}-${field.key}`}
-                        className="grid gap-2.5 py-3 first:pt-1 last:pb-0 sm:grid-cols-[1fr_1.4fr_auto] sm:items-end"
-                      >
-                        <div className="grid gap-1">
-                          <label
-                            htmlFor={`rcf-label-${index}`}
-                            className="text-[11px] font-medium text-muted-foreground"
-                          >
-                            Label Kop
-                          </label>
-                          <input
-                            id={`rcf-label-${index}`}
-                            type="text"
-                            required
-                            maxLength={64}
-                            placeholder="Contoh: NIM / Program Studi"
-                            value={field.label}
-                            onChange={(e) =>
-                              handleUpdateCustomField(index, {
-                                label: e.target.value,
-                              })
-                            }
-                            className="min-h-[38px] rounded-[var(--radius-button)] border border-input bg-background px-2.5 text-sm text-foreground"
-                          />
-                        </div>
-                        <div className="grid gap-1">
-                          <label
-                            htmlFor={`rcf-val-${index}`}
-                            className="text-[11px] font-medium text-muted-foreground"
-                          >
-                            Isi / Nilai
-                          </label>
-                          <input
-                            id={`rcf-val-${index}`}
-                            type="text"
-                            maxLength={200}
-                            placeholder="Contoh: L0123045 / Informatika"
-                            value={field.value}
-                            onChange={(e) =>
-                              handleUpdateCustomField(index, {
-                                value: e.target.value,
-                              })
-                            }
-                            className="min-h-[38px] rounded-[var(--radius-button)] border border-input bg-background px-2.5 text-sm text-foreground"
-                          />
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveCustomField(index)}
-                          aria-label={`Hapus info ${field.label || index + 1}`}
-                          className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-[var(--radius-button)] border border-border bg-background text-muted-foreground hover:text-destructive hover:bg-muted transition-colors cursor-pointer"
-                        >
-                          <Trash2 className="h-4 w-4" aria-hidden="true" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-
-                <p className="text-[11px] text-muted-foreground">
-                  Tekan{" "}
-                  <strong className="font-medium text-foreground">
-                    Simpan Format Prodi
-                  </strong>{" "}
-                  di kanan atas panel untuk menyimpan seluruh perubahan kop dan
-                  kolom sekaligus.
+        {/* Panel Sesuaikan Format Prodi (Level 1 Custom Columns & Header Variables) */}
+        {formatPanelOpen ? (
+          <section
+            aria-label="Panel Sesuaikan Format Prodi"
+            className="rounded-xl border border-border bg-surface-subtle p-5 sm:p-6 space-y-5"
+          >
+            <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <h2 className="text-base font-semibold tracking-tight text-foreground">
+                  Sesuaikan Format Prodi
+                </h2>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Perubahan kop laporan, urutan, visibilitas, dan nama kolom
+                  langsung terlihat pada pratinjau di bawah dan ikut diterapkan
+                  ke file Excel (.xlsx).
                 </p>
               </div>
-            ) : null}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={resettingTemplate || savingTemplate}
+                  onClick={handleResetTemplate}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border bg-card px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  Reset ke Default
+                </button>
+                <button
+                  type="button"
+                  disabled={savingTemplate || resettingTemplate}
+                  onClick={handleSaveProdiFormat}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-primary px-4 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
+                >
+                  <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                  {savingTemplate ? "Menyimpan..." : "Simpan Format Prodi"}
+                </button>
+              </div>
+            </div>
+
+            {/* Custom Header Fields Selection & Inline Editor */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-foreground">
+                  Info Kop Program Studi
+                </h3>
+                <button
+                  type="button"
+                  aria-expanded={editingCustomFields}
+                  onClick={() => setEditingCustomFields((v) => !v)}
+                  className="inline-flex min-h-[44px] items-center rounded-lg px-2 text-xs font-medium text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                >
+                  {editingCustomFields ? "Tutup editor kop" : "Kelola info kop"}
+                </button>
+              </div>
+
+              {customFields.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  Belum ada info tambahan di kop laporan (seperti NIM, Program
+                  Studi, Fakultas, atau Divisi).{" "}
+                  {!editingCustomFields ? (
+                    <button
+                      type="button"
+                      onClick={() => setEditingCustomFields(true)}
+                      className="inline-flex min-h-[44px] items-center rounded px-1 font-medium text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                    >
+                      Tambahkan sekarang
+                    </button>
+                  ) : null}
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {customFields.map((field) => {
+                    const checked = template.header_fields.includes(field.key);
+                    return (
+                      <label
+                        key={field.key}
+                        className={cn(
+                          "inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3 text-xs transition-colors cursor-pointer",
+                          checked
+                            ? "border-border-strong bg-surface-active text-foreground font-medium"
+                            : "border-border bg-card text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                        )}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => handleToggleHeaderField(field.key)}
+                          className="h-4 w-4 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        />
+                        <span className="font-medium">{field.label}</span>
+                        {field.value ? (
+                          <span className="text-text-secondary">
+                            ({field.value})
+                          </span>
+                        ) : null}
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+
+              {editingCustomFields ? (
+                <div className="space-y-3 rounded-xl border border-border bg-card p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs text-text-secondary">
+                        Tambah cepat:
+                      </span>
+                      {CUSTOM_FIELD_PRESETS.map((preset) => (
+                        <button
+                          key={preset.key}
+                          type="button"
+                          disabled={customFields.length >= 10}
+                          onClick={() => handleAddCustomField(preset)}
+                          className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-border bg-surface-subtle px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
+                        >
+                          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                          {preset.label}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        disabled={customFields.length >= 10}
+                        onClick={() => handleAddCustomField()}
+                        className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-border bg-surface-active px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        Info Tambahan
+                      </button>
+                    </div>
+                    <span className="font-mono text-xs font-medium text-text-secondary tabular-nums">
+                      {customFields.length}/10 info
+                    </span>
+                  </div>
+
+                  {customFields.length > 0 ? (
+                    <div className="divide-y divide-border">
+                      {customFields.map((field, index) => (
+                        <div
+                          key={`${index}-${field.key}`}
+                          className="grid gap-2.5 py-3 first:pt-1 last:pb-0 sm:grid-cols-[1fr_1.4fr_auto] sm:items-end"
+                        >
+                          <div className="grid gap-1">
+                            <label
+                              htmlFor={`rcf-label-${index}`}
+                              className="text-[11px] font-medium uppercase tracking-wider text-text-secondary"
+                            >
+                              Label Kop
+                            </label>
+                            <input
+                              id={`rcf-label-${index}`}
+                              type="text"
+                              required
+                              maxLength={64}
+                              placeholder="Contoh: NIM / Program Studi"
+                              value={field.label}
+                              onChange={(e) =>
+                                handleUpdateCustomField(index, {
+                                  label: e.target.value,
+                                })
+                              }
+                              className="min-h-[44px] rounded-lg border border-border bg-background px-3 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            />
+                          </div>
+                          <div className="grid gap-1">
+                            <label
+                              htmlFor={`rcf-val-${index}`}
+                              className="text-[11px] font-medium uppercase tracking-wider text-text-secondary"
+                            >
+                              Isi / Nilai
+                            </label>
+                            <input
+                              id={`rcf-val-${index}`}
+                              type="text"
+                              maxLength={200}
+                              placeholder="Contoh: L0123045 / Informatika"
+                              value={field.value}
+                              onChange={(e) =>
+                                handleUpdateCustomField(index, {
+                                  value: e.target.value,
+                                })
+                              }
+                              className="min-h-[44px] rounded-lg border border-border bg-background px-3 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveCustomField(index)}
+                            aria-label={`Hapus info ${field.label || index + 1}`}
+                            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-border bg-surface-subtle text-muted-foreground transition-colors hover:bg-surface-hover hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                          >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  <p className="text-[11px] text-muted-foreground">
+                    Tekan{" "}
+                    <strong className="font-medium text-foreground">
+                      Simpan Format Prodi
+                    </strong>{" "}
+                    di kanan atas panel untuk menyimpan seluruh perubahan kop
+                    dan kolom sekaligus.
+                  </p>
+                </div>
+              ) : null}
+            </div>
+
+            {/* Sheet Columns Order & Label Customization */}
+            <div className="space-y-2.5 border-t border-border pt-4">
+              <h3 className="text-sm font-semibold text-foreground">
+                Kolom Tabel &amp; Urutan Export
+              </h3>
+              <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+                {orderedColumnsForEditor.map((col, idx) => (
+                  <li
+                    key={col.variable}
+                    className="flex flex-wrap items-center gap-3 px-3.5 py-2.5"
+                  >
+                    <label className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={col.visible}
+                        onChange={() => handleToggleColumnVisible(col.variable)}
+                        aria-label={`Tampilkan kolom ${col.label}`}
+                        className="h-4 w-4 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      />
+                    </label>
+
+                    <input
+                      type="text"
+                      maxLength={64}
+                      aria-label={`Nama kolom untuk ${describeTemplateVariable(col.variable, customFields)}`}
+                      value={col.label}
+                      onChange={(e) =>
+                        handleRenameColumn(col.variable, e.target.value)
+                      }
+                      className="min-h-[44px] min-w-[160px] flex-1 rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+
+                    <span className="rounded border border-border bg-surface-subtle px-2 py-1 font-mono text-[11px] text-text-secondary">
+                      {describeTemplateVariable(col.variable, customFields)}
+                    </span>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => handleMoveColumn(idx, -1)}
+                        aria-label={`Naikkan kolom ${col.label}`}
+                        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-border bg-surface-subtle text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 cursor-pointer"
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === orderedColumnsForEditor.length - 1}
+                        onClick={() => handleMoveColumn(idx, 1)}
+                        aria-label={`Turunkan kolom ${col.label}`}
+                        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-border bg-surface-subtle text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 cursor-pointer"
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </section>
+        ) : null}
+
+        {/* Live Kop Laporan Excel Preview */}
+        <section
+          aria-label="Pratinjau Kop Laporan Excel"
+          className="rounded-xl border border-border bg-surface-subtle p-4 sm:p-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+            <div>
+              <h2 className="text-sm font-semibold text-foreground">
+                Pratinjau Kop Laporan Excel
+              </h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Bagian atas file Excel (.xlsx) yang akan dicetak untuk program
+                studi.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setFormatPanelOpen(true);
+                setEditingCustomFields(true);
+              }}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border bg-card px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+              Ubah Kop &amp; Kolom
+            </button>
           </div>
 
-          {/* Sheet Columns Order & Label Customization */}
-          <div className="border-t border-border pt-4 space-y-2.5">
-            <h3 className="text-sm font-semibold text-foreground">
-              Kolom Tabel &amp; Urutan Export
-            </h3>
-            <ul className="divide-y divide-border rounded-[var(--radius-button)] border border-border bg-background">
-              {orderedColumnsForEditor.map((col, idx) => (
-                <li
-                  key={col.variable}
-                  className="flex flex-wrap items-center gap-3 px-3.5 py-2.5"
+          <dl className="mt-3 grid gap-x-6 gap-y-2 text-xs sm:grid-cols-2 lg:grid-cols-3">
+            <div className="flex items-baseline gap-2">
+              <dt className="shrink-0 text-text-secondary">Nama Mahasiswa:</dt>
+              <dd className="truncate font-medium text-foreground">
+                {data.studentName}
+              </dd>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <dt className="shrink-0 text-text-secondary">Instansi:</dt>
+              <dd className="truncate font-medium text-foreground">
+                {data.internship?.companyName ?? "Belum diisi"}
+              </dd>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <dt className="shrink-0 text-text-secondary">Posisi Magang:</dt>
+              <dd className="truncate font-medium text-foreground">
+                {data.internship?.position ?? "Belum diisi"}
+              </dd>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <dt className="shrink-0 text-text-secondary">Pembimbing:</dt>
+              <dd className="truncate font-medium text-foreground">
+                {data.internship?.supervisorName ?? "-"}
+              </dd>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <dt className="shrink-0 text-text-secondary">Periode Laporan:</dt>
+              <dd className="font-mono font-medium tabular-nums text-foreground">
+                {data.periodStart} s/d {data.periodEnd}
+              </dd>
+            </div>
+            {activeHeaderCustomFields.map((field) => (
+              <div key={field.key} className="flex items-baseline gap-2">
+                <dt className="shrink-0 text-text-secondary">{field.label}:</dt>
+                <dd className="truncate font-medium text-foreground">
+                  {field.value || "-"}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+
+        {/* Streamlined Filter & Search Bar */}
+        <section
+          aria-label="Filter dan pencarian logbook"
+          className="rounded-xl border border-border bg-surface-subtle p-4 space-y-3"
+        >
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+            <div className="relative min-w-0 flex-1">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-secondary"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                aria-label="Cari kata kunci logbook"
+                value={keyword}
+                onChange={(e) => setKeyword(e.target.value)}
+                placeholder="Cari judul, nama commit, ringkasan, atau catatan dampak..."
+                className="min-h-[44px] w-full rounded-lg border border-border bg-background pl-9 pr-3 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              <div
+                role="group"
+                aria-label="Mode tampilan logbook"
+                className="inline-flex rounded-lg border border-border bg-card p-1"
+              >
+                <button
+                  type="button"
+                  aria-pressed={viewMode === "table"}
+                  onClick={() => setViewMode("table")}
+                  className={cn(
+                    "inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
+                    viewMode === "table"
+                      ? "bg-surface-active text-foreground shadow-xs"
+                      : "text-text-secondary hover:bg-surface-hover hover:text-foreground"
+                  )}
                 >
-                  <label className="inline-flex min-h-[32px] items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={col.visible}
-                      onChange={() => handleToggleColumnVisible(col.variable)}
-                      aria-label={`Tampilkan kolom ${col.label}`}
-                      className="h-4 w-4 accent-primary"
-                    />
-                  </label>
+                  <Table2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Tabel</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={viewMode === "cards"}
+                  onClick={() => setViewMode("cards")}
+                  className={cn(
+                    "inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
+                    viewMode === "cards"
+                      ? "bg-surface-active text-foreground shadow-xs"
+                      : "text-text-secondary hover:bg-surface-hover hover:text-foreground"
+                  )}
+                >
+                  <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Kartu</span>
+                </button>
+              </div>
 
-                  <input
-                    type="text"
-                    maxLength={64}
-                    aria-label={`Nama kolom untuk ${describeTemplateVariable(col.variable, customFields)}`}
-                    value={col.label}
-                    onChange={(e) =>
-                      handleRenameColumn(col.variable, e.target.value)
-                    }
-                    className="min-h-[36px] flex-1 min-w-[160px] rounded-[var(--radius-button)] border border-input bg-card px-3 text-sm text-foreground"
-                  />
-
-                  <span className="rounded bg-muted px-2 py-1 text-[11px] text-muted-foreground">
-                    {describeTemplateVariable(col.variable, customFields)}
+              <button
+                type="button"
+                aria-expanded={filtersOpen}
+                onClick={() => setFiltersOpen((v) => !v)}
+                className={cn(
+                  "inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
+                  filtersOpen || activeAdvancedFilterCount > 0
+                    ? "border-border-strong bg-surface-active text-foreground"
+                    : "border-border bg-card text-foreground hover:bg-surface-hover"
+                )}
+              >
+                <Filter className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Filter</span>
+                {activeAdvancedFilterCount > 0 ? (
+                  <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-semibold tabular-nums text-primary-foreground">
+                    {activeAdvancedFilterCount}
                   </span>
+                ) : null}
+              </button>
+            </div>
+          </div>
 
-                  <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border pt-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border bg-background px-3 text-xs focus-within:ring-2 focus-within:ring-ring">
+                <span className="shrink-0 text-text-secondary">Dari</span>
+                <input
+                  id="f-start"
+                  aria-label="Dari tanggal"
+                  type="date"
+                  value={periodStart}
+                  onChange={(e) => {
+                    setPeriodStart(e.target.value);
+                    applySqlFilters({ start: e.target.value });
+                  }}
+                  className="min-h-[40px] bg-transparent font-mono text-xs tabular-nums text-foreground focus:outline-none"
+                />
+              </label>
+
+              <label className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border bg-background px-3 text-xs focus-within:ring-2 focus-within:ring-ring">
+                <span className="shrink-0 text-text-secondary">Sampai</span>
+                <input
+                  id="f-end"
+                  aria-label="Sampai tanggal"
+                  type="date"
+                  value={periodEnd}
+                  onChange={(e) => {
+                    setPeriodEnd(e.target.value);
+                    applySqlFilters({ end: e.target.value });
+                  }}
+                  className="min-h-[40px] bg-transparent font-mono text-xs tabular-nums text-foreground focus:outline-none"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(() => {
+                const allStart =
+                  data.historyBounds.earliestAcceptedDate ??
+                  data.internship?.startDate ??
+                  "2020-01-01";
+                const allEnd =
+                  data.historyBounds.latestAcceptedDate &&
+                  data.historyBounds.latestAcceptedDate >
+                    data.historyBounds.todayDate
+                    ? data.historyBounds.latestAcceptedDate
+                    : data.historyBounds.todayDate;
+                const isAllActive =
+                  periodStart === allStart && periodEnd === allEnd;
+                const recentStart = shiftIsoDate(
+                  data.historyBounds.todayDate,
+                  -29
+                );
+                const isRecentActive =
+                  periodStart === recentStart &&
+                  periodEnd === data.historyBounds.todayDate;
+
+                return (
+                  <>
                     <button
                       type="button"
-                      disabled={idx === 0}
-                      onClick={() => handleMoveColumn(idx, -1)}
-                      aria-label={`Naikkan kolom ${col.label}`}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-button)] border border-border bg-card text-foreground hover:bg-muted disabled:opacity-40 cursor-pointer"
+                      onClick={() => {
+                        setPeriodStart(allStart);
+                        setPeriodEnd(allEnd);
+                        applySqlFilters({ start: allStart, end: allEnd });
+                      }}
+                      className={cn(
+                        "inline-flex min-h-[44px] items-center rounded-lg border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
+                        isAllActive
+                          ? "border-border-strong bg-primary text-primary-foreground"
+                          : "border-border bg-card text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                      )}
                     >
-                      <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                      Semua Riwayat
                     </button>
+
                     <button
                       type="button"
-                      disabled={idx === orderedColumnsForEditor.length - 1}
-                      onClick={() => handleMoveColumn(idx, 1)}
-                      aria-label={`Turunkan kolom ${col.label}`}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-button)] border border-border bg-card text-foreground hover:bg-muted disabled:opacity-40 cursor-pointer"
+                      onClick={() => {
+                        const recentEnd = data.historyBounds.todayDate;
+                        setPeriodStart(recentStart);
+                        setPeriodEnd(recentEnd);
+                        applySqlFilters({ start: recentStart, end: recentEnd });
+                      }}
+                      className={cn(
+                        "inline-flex min-h-[44px] items-center rounded-lg border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
+                        isRecentActive
+                          ? "border-border-strong bg-primary text-primary-foreground"
+                          : "border-border bg-card text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                      )}
                     >
-                      <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                      30 Hari Terakhir
+                    </button>
+                  </>
+                );
+              })()}
+            </div>
+          </div>
+
+          {filtersOpen ? (
+            <div className="space-y-3 border-t border-border pt-3">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="grid min-w-0 gap-1">
+                  <label
+                    htmlFor="f-category"
+                    className="text-[11px] font-medium uppercase tracking-wider text-text-secondary"
+                  >
+                    Kategori
+                  </label>
+                  <select
+                    id="f-category"
+                    value={category}
+                    onChange={(e) => {
+                      const next = e.target.value as ActivityCategory | "all";
+                      setCategory(next);
+                      applySqlFilters({ category: next });
+                    }}
+                    className="min-h-[44px] w-full min-w-0 rounded-lg border border-border bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <option value="all">Semua kategori</option>
+                    <option value="coding">Coding</option>
+                    <option value="meeting">Rapat</option>
+                    <option value="document">Dokumen</option>
+                    <option value="manual">Manual</option>
+                  </select>
+                </div>
+
+                <div className="grid min-w-0 gap-1">
+                  <label
+                    htmlFor="f-source"
+                    className="text-[11px] font-medium uppercase tracking-wider text-text-secondary"
+                  >
+                    Sumber
+                  </label>
+                  <select
+                    id="f-source"
+                    value={source}
+                    onChange={(e) => {
+                      const next = e.target.value as ActivitySource | "all";
+                      setSource(next);
+                      applySqlFilters({ source: next });
+                    }}
+                    className="min-h-[44px] w-full min-w-0 rounded-lg border border-border bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <option value="all">Semua sumber</option>
+                    <option value="github">GitHub</option>
+                    <option value="calendar">Calendar</option>
+                    <option value="drive">Drive</option>
+                    <option value="manual">Manual</option>
+                  </select>
+                </div>
+
+                <div className="grid min-w-0 gap-1">
+                  <label
+                    htmlFor="f-account"
+                    className="text-[11px] font-medium uppercase tracking-wider text-text-secondary"
+                  >
+                    Akun tertaut
+                  </label>
+                  <select
+                    id="f-account"
+                    value={accountId}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setAccountId(next);
+                      applySqlFilters({ accountId: next });
+                    }}
+                    className="min-h-[44px] w-full min-w-0 rounded-lg border border-border bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <option value="all">Semua akun</option>
+                    {data.accounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.provider === "github" ? "GitHub" : "Google"} ·{" "}
+                        {acc.accountLabel}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  <span className="mr-1 text-text-secondary">Urutkan:</span>
+                  {(
+                    [
+                      { id: "date", label: "Tanggal" },
+                      { id: "duration", label: "Durasi" },
+                      { id: "category", label: "Kategori" },
+                      { id: "title", label: "Judul" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleSort(opt.id)}
+                      className={cn(
+                        "inline-flex min-h-[44px] items-center gap-1 rounded-lg border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
+                        sortBy === opt.id
+                          ? "border-border-strong bg-surface-active text-foreground"
+                          : "border-border bg-card text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                      )}
+                    >
+                      <span>{opt.label}</span>
+                      <ArrowUpDown className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
+
+                {activeAdvancedFilterCount > 0 ? (
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    Reset filter
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+        </section>
+
+        {/* Accepted Logbook DataTable */}
+        <section aria-label="Tabel logbook diterima" className="min-w-0">
+          {displayedEntries.length === 0 ? (
+            <div className="rounded-xl border border-border bg-surface-subtle p-10 text-center">
+              <p className="text-base font-medium text-foreground">
+                Belum ada draf yang diterima pada rentang tanggal ini.
+              </p>
+              <p className="mx-auto mt-1.5 max-w-md text-xs text-muted-foreground">
+                {data.historyBounds.totalPendingAllTime > 0
+                  ? `${data.historyBounds.totalPendingAllTime} draf aktivitas masih berstatus menunggu tinjauan. Setujui di halaman Draf Hari Ini agar masuk ke tabel Logbook dan siap diekspor ke Excel (.xlsx).`
+                  : "Tinjau dan terima draf aktivitas harian agar masuk ke tabel ini dan siap diekspor ke Excel (.xlsx)."}
+              </p>
+              <Link
+                href="/drafts/today"
+                className="mt-5 inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary px-4 text-xs sm:text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {data.historyBounds.totalPendingAllTime > 0
+                  ? `Tinjau ${data.historyBounds.totalPendingAllTime} Draf Menunggu`
+                  : "Ke Draf Hari Ini"}
+              </Link>
+            </div>
+          ) : viewMode === "cards" ? (
+            <div className="space-y-3">
+              {displayedEntries.map((entry) => (
+                <article
+                  key={entry.id}
+                  className="space-y-3 rounded-xl border border-border bg-surface-subtle p-4 transition-colors hover:bg-card sm:p-5"
+                >
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="rounded-full border border-border bg-card px-2.5 py-0.5 font-mono tabular-nums text-foreground">
+                          {entry.workDate}
+                        </span>
+                        <span
+                          className={cn(
+                            "rounded-full border px-2.5 py-0.5 font-medium",
+                            CATEGORY_PILL_CLASSES[entry.category]
+                          )}
+                        >
+                          {resolveTemplateCellValue(
+                            "{{kategori}}",
+                            entry,
+                            customFieldsMap
+                          )}
+                        </span>
+                        <span
+                          className={cn(
+                            "rounded-full border px-2.5 py-0.5 font-medium",
+                            SOURCE_PILL_CLASSES[entry.source]
+                          )}
+                        >
+                          {resolveTemplateCellValue(
+                            "{{sumber}}",
+                            entry,
+                            customFieldsMap
+                          )}
+                        </span>
+                        {entry.accountLabels.map((lbl) => (
+                          <span
+                            key={lbl}
+                            className="rounded-full border border-border bg-card px-2 py-0.5 font-mono text-[11px] text-text-secondary"
+                          >
+                            {lbl}
+                          </span>
+                        ))}
+                        <span className="font-mono font-medium tabular-nums text-foreground">
+                          {formatMinutesReadable(entry.durationMinutes)}
+                        </span>
+                      </div>
+
+                      <div>
+                        <h3 className="break-words text-base font-semibold text-foreground">
+                          {entry.title}
+                        </h3>
+                        <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
+                          {formatSummaryPrefix(entry.summary, entry.itemTitles)}
+                        </p>
+                      </div>
+
+                      {entry.itemTitles && entry.itemTitles.length > 1 ? (
+                        <ul
+                          className={cn(
+                            "space-y-1 border-l-2 border-border pl-3 text-xs text-foreground/85",
+                            entry.itemTitles.length > 8 &&
+                              "max-h-56 overflow-y-auto pr-1"
+                          )}
+                        >
+                          {entry.itemTitles.map((title, idx) => (
+                            <li key={`${entry.id}-card-item-${idx}`}>
+                              {title}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+
+                      {entry.impactNote ? (
+                        <p className="rounded-lg border border-border bg-card px-3 py-2 text-xs text-foreground/90">
+                          <span className="font-medium text-text-secondary">
+                            Dampak:{" "}
+                          </span>
+                          {entry.impactNote}
+                        </p>
+                      ) : null}
+                    </div>
+
+                    <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                      {entry.evidenceUrl ? (
+                        <a
+                          href={entry.evidenceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <span>Bukti</span>
+                          <ExternalLink
+                            className="h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
+                        </a>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(entry)}
+                        className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                      >
+                        <PenLine className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleReturnToDraft(entry)}
+                        className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Ke Draf</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteEntry(entry)}
+                        className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-card px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-hover hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Hapus</span>
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-xl border border-border bg-surface-subtle">
+              <table className="w-full border-collapse text-left text-xs sm:text-sm">
+                <thead className="border-b border-border bg-surface-subtle text-[11px] font-medium uppercase tracking-wider text-text-secondary">
+                  <tr>
+                    {visibleColumns.map((col) => (
+                      <th
+                        key={col.variable}
+                        scope="col"
+                        className="whitespace-nowrap px-3.5 py-3"
+                      >
+                        {col.label}
+                      </th>
+                    ))}
+                    <th
+                      scope="col"
+                      className="whitespace-nowrap px-3.5 py-3 text-right"
+                    >
+                      Aksi
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {displayedEntries.map((entry) => (
+                    <tr
+                      key={entry.id}
+                      className="transition-colors hover:bg-card"
+                    >
+                      {visibleColumns.map((col) => {
+                        const val = resolveTemplateCellValue(
+                          col.variable,
+                          entry,
+                          customFieldsMap
+                        );
+                        const isNumericCol =
+                          col.variable === "{{tanggal}}" ||
+                          col.variable === "{{jam_mulai}}" ||
+                          col.variable === "{{jam_selesai}}" ||
+                          col.variable === "{{durasi_menit}}";
+
+                        return (
+                          <td
+                            key={`${entry.id}-${col.variable}`}
+                            className={cn(
+                              "px-3.5 py-3 align-top text-xs leading-relaxed",
+                              isNumericCol &&
+                                "font-mono tabular-nums whitespace-nowrap",
+                              (col.variable === "{{kategori}}" ||
+                                col.variable === "{{sumber}}" ||
+                                col.variable === "{{tautan_bukti}}") &&
+                                "whitespace-nowrap",
+                              col.variable === "{{judul}}" &&
+                                "min-w-[125px] max-w-[180px] break-words font-medium text-foreground",
+                              col.variable === "{{ringkasan}}" &&
+                                "min-w-[230px] max-w-[380px] break-words text-muted-foreground",
+                              col.variable === "{{dampak}}" &&
+                                "min-w-[95px] max-w-[165px] break-words text-muted-foreground",
+                              col.variable !== "{{ringkasan}}" &&
+                                col.variable !== "{{dampak}}" &&
+                                "text-foreground"
+                            )}
+                          >
+                            {col.variable === "{{kategori}}" ? (
+                              <span
+                                className={cn(
+                                  "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                                  CATEGORY_PILL_CLASSES[entry.category]
+                                )}
+                              >
+                                {val || "-"}
+                              </span>
+                            ) : col.variable === "{{sumber}}" ? (
+                              <span
+                                className={cn(
+                                  "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                                  SOURCE_PILL_CLASSES[entry.source]
+                                )}
+                              >
+                                {val || "-"}
+                              </span>
+                            ) : col.variable === "{{tautan_bukti}}" ? (
+                              val ? (
+                                <a
+                                  href={val}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex min-h-[44px] items-center gap-1 rounded-md px-1.5 text-xs font-medium text-foreground underline underline-offset-4 transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  <span>Bukti</span>
+                                  <ExternalLink
+                                    className="h-3.5 w-3.5"
+                                    aria-hidden="true"
+                                  />
+                                </a>
+                              ) : (
+                                <span className="text-text-secondary">-</span>
+                              )
+                            ) : col.variable === "{{ringkasan}}" &&
+                              entry.itemTitles &&
+                              entry.itemTitles.length > 1 ? (
+                              <div className="space-y-1.5">
+                                <p className="font-medium text-foreground/90">
+                                  {formatSummaryPrefix(
+                                    entry.summary,
+                                    entry.itemTitles
+                                  )}
+                                </p>
+                                <ul
+                                  className={cn(
+                                    "space-y-1 border-l-2 border-border pl-2.5 text-[11px] leading-snug text-foreground/85",
+                                    entry.itemTitles.length > 6 &&
+                                      "max-h-48 overflow-y-auto pr-1"
+                                  )}
+                                >
+                                  {entry.itemTitles.map((title, idx) => (
+                                    <li key={`${entry.id}-item-${idx}`}>
+                                      {title}
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            ) : (
+                              val || "-"
+                            )}
+                          </td>
+                        );
+                      })}
+                      <td className="whitespace-nowrap px-3.5 py-2.5 text-right align-top">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(entry)}
+                            aria-label={`Edit ${entry.title}`}
+                            className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                          >
+                            <PenLine className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleReturnToDraft(entry)}
+                            aria-label={`Kembalikan ${entry.title} ke draf`}
+                            className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                          >
+                            <RotateCcw
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
+                            <span>Ke Draf</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteEntry(entry)}
+                            aria-label={`Hapus ${entry.title}`}
+                            title={`Hapus ${entry.title}`}
+                            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-border bg-card text-[11px] font-medium text-muted-foreground transition-colors hover:bg-surface-hover hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        {/* Export History (.xlsx) */}
+        <section
+          aria-label="Riwayat Export Excel"
+          className="rounded-xl border border-border bg-surface-subtle p-5 sm:p-6"
+        >
+          <h2 className="text-base font-semibold tracking-tight text-foreground">
+            Riwayat Export (.xlsx)
+          </h2>
+
+          {data.reportHistory.length === 0 ? (
+            <p className="mt-1.5 text-xs text-muted-foreground">
+              Belum ada file Excel (.xlsx) yang diekspor. Gunakan tombol Export
+              Excel (.xlsx) di atas setelah memilih rentang logbook.
+            </p>
+          ) : (
+            <ul className="mt-4 divide-y divide-border">
+              {data.reportHistory.map((rep) => (
+                <li
+                  key={rep.id}
+                  className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-foreground">
+                      {rep.title}
+                    </p>
+                    <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+                      {rep.periodStart} s/d {rep.periodEnd} · {rep.entryCount}{" "}
+                      entri · <span className="font-mono">{rep.filename}</span>
+                    </p>
+                    {rep.errorMessage ? (
+                      <p className="mt-1 text-xs text-destructive">
+                        {rep.errorMessage}
+                      </p>
+                    ) : null}
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span
+                      className={cn(
+                        "rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
+                        rep.status === "completed"
+                          ? "border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] text-[var(--badge-emerald-fg)]"
+                          : "border-[var(--error-fg)]/30 bg-[var(--error-bg)] text-[var(--error-fg)]"
+                      )}
+                    >
+                      {rep.status === "completed" ? "Selesai" : "Gagal"}
+                    </span>
+
+                    <button
+                      type="button"
+                      disabled={exporting}
+                      onClick={() =>
+                        handleExportExcel(
+                          rep.status === "completed"
+                            ? {
+                                reportId: rep.id,
+                                periodStart: rep.periodStart,
+                                periodEnd: rep.periodEnd,
+                              }
+                            : {
+                                periodStart: rep.periodStart,
+                                periodEnd: rep.periodEnd,
+                              }
+                        )
+                      }
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border bg-card px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      {rep.status === "completed"
+                        ? "Unduh Ulang .xlsx"
+                        : "Coba lagi"}
                     </button>
                   </div>
                 </li>
               ))}
             </ul>
-          </div>
+          )}
         </section>
-      ) : null}
-
-      {/* Live Kop Laporan Excel Preview */}
-      <section
-        aria-label="Pratinjau Kop Laporan Excel"
-        className="mt-6 rounded-[var(--radius-card)] border border-border bg-card p-4 sm:p-5"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-          <div>
-            <h2 className="text-sm font-semibold text-foreground">
-              Pratinjau Kop Laporan Excel
-            </h2>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Bagian atas file Excel (.xlsx) yang akan dicetak untuk program
-              studi.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setFormatPanelOpen(true);
-              setEditingCustomFields(true);
-            }}
-            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-            Ubah Kop &amp; Kolom
-          </button>
-        </div>
-
-        <dl className="mt-3 grid gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-3 text-xs">
-          <div className="flex items-baseline gap-2">
-            <dt className="text-muted-foreground shrink-0">Nama Mahasiswa:</dt>
-            <dd className="font-medium text-foreground truncate">
-              {data.studentName}
-            </dd>
-          </div>
-          <div className="flex items-baseline gap-2">
-            <dt className="text-muted-foreground shrink-0">Instansi:</dt>
-            <dd className="font-medium text-foreground truncate">
-              {data.internship?.companyName ?? "Belum diisi"}
-            </dd>
-          </div>
-          <div className="flex items-baseline gap-2">
-            <dt className="text-muted-foreground shrink-0">Posisi Magang:</dt>
-            <dd className="font-medium text-foreground truncate">
-              {data.internship?.position ?? "Belum diisi"}
-            </dd>
-          </div>
-          <div className="flex items-baseline gap-2">
-            <dt className="text-muted-foreground shrink-0">Pembimbing:</dt>
-            <dd className="font-medium text-foreground truncate">
-              {data.internship?.supervisorName ?? "—"}
-            </dd>
-          </div>
-          <div className="flex items-baseline gap-2">
-            <dt className="text-muted-foreground shrink-0">Periode Laporan:</dt>
-            <dd className="font-medium text-foreground font-mono tabular-nums">
-              {data.periodStart} s/d {data.periodEnd}
-            </dd>
-          </div>
-          {activeHeaderCustomFields.map((field) => (
-            <div key={field.key} className="flex items-baseline gap-2">
-              <dt className="text-muted-foreground shrink-0">
-                {field.label}:
-              </dt>
-              <dd className="font-medium text-foreground truncate">
-                {field.value || "—"}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-
-      {/* Streamlined Filter & Search Bar */}
-      <section
-        aria-label="Filter dan pencarian logbook"
-        className="mt-6 rounded-[var(--radius-card)] border border-border bg-card p-4 space-y-3"
-      >
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
-          <div className="relative flex-1 min-w-0">
-            <Search
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              aria-label="Cari kata kunci logbook"
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-              placeholder="Cari judul, nama commit, ringkasan, atau catatan dampak..."
-              className="min-h-[40px] w-full rounded-[var(--radius-button)] border border-input bg-background pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <div
-              role="group"
-              aria-label="Mode tampilan logbook"
-              className="inline-flex rounded-[var(--radius-button)] border border-border bg-muted p-0.5"
-            >
-              <button
-                type="button"
-                aria-pressed={viewMode === "table"}
-                onClick={() => setViewMode("table")}
-                className={cn(
-                  "inline-flex min-h-[34px] items-center gap-1.5 rounded-[6px] px-2.5 text-xs font-medium transition-colors cursor-pointer",
-                  viewMode === "table"
-                    ? "bg-card text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                <Table2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Tabel</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={viewMode === "cards"}
-                onClick={() => setViewMode("cards")}
-                className={cn(
-                  "inline-flex min-h-[34px] items-center gap-1.5 rounded-[6px] px-2.5 text-xs font-medium transition-colors cursor-pointer",
-                  viewMode === "cards"
-                    ? "bg-card text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Kartu</span>
-              </button>
-            </div>
-
-            <button
-              type="button"
-              aria-expanded={filtersOpen}
-              onClick={() => setFiltersOpen((v) => !v)}
-              className={cn(
-                "inline-flex min-h-[40px] items-center gap-2 rounded-[var(--radius-button)] border px-3.5 text-xs font-medium transition-colors cursor-pointer",
-                filtersOpen || activeAdvancedFilterCount > 0
-                  ? "border-primary bg-primary/5 text-foreground"
-                  : "border-border bg-background text-foreground hover:bg-muted"
-              )}
-            >
-              <Filter className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Filter</span>
-              {activeAdvancedFilterCount > 0 ? (
-                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-[var(--radius-pill)] bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground tabular-nums">
-                  {activeAdvancedFilterCount}
-                </span>
-              ) : null}
-            </button>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border/70 pt-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex items-center gap-2 rounded-[var(--radius-button)] border border-input bg-background px-2.5 min-h-[36px] text-xs">
-              <span className="text-muted-foreground shrink-0">Dari</span>
-              <input
-                id="f-start"
-                aria-label="Dari tanggal"
-                type="date"
-                value={periodStart}
-                onChange={(e) => {
-                  setPeriodStart(e.target.value);
-                  applySqlFilters({ start: e.target.value });
-                }}
-                className="bg-transparent text-xs text-foreground tabular-nums focus:outline-none"
-              />
-            </label>
-
-            <label className="inline-flex items-center gap-2 rounded-[var(--radius-button)] border border-input bg-background px-2.5 min-h-[36px] text-xs">
-              <span className="text-muted-foreground shrink-0">Sampai</span>
-              <input
-                id="f-end"
-                aria-label="Sampai tanggal"
-                type="date"
-                value={periodEnd}
-                onChange={(e) => {
-                  setPeriodEnd(e.target.value);
-                  applySqlFilters({ end: e.target.value });
-                }}
-                className="bg-transparent text-xs text-foreground tabular-nums focus:outline-none"
-              />
-            </label>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(() => {
-              const allStart =
-                data.historyBounds.earliestAcceptedDate ??
-                data.internship?.startDate ??
-                "2020-01-01";
-              const allEnd =
-                data.historyBounds.latestAcceptedDate &&
-                data.historyBounds.latestAcceptedDate >
-                  data.historyBounds.todayDate
-                  ? data.historyBounds.latestAcceptedDate
-                  : data.historyBounds.todayDate;
-              const isAllActive =
-                periodStart === allStart && periodEnd === allEnd;
-              const recentStart = shiftIsoDate(
-                data.historyBounds.todayDate,
-                -29
-              );
-              const isRecentActive =
-                periodStart === recentStart &&
-                periodEnd === data.historyBounds.todayDate;
-
-              return (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPeriodStart(allStart);
-                      setPeriodEnd(allEnd);
-                      applySqlFilters({ start: allStart, end: allEnd });
-                    }}
-                    className={cn(
-                      "inline-flex min-h-[36px] items-center rounded-[var(--radius-button)] border px-3 text-xs font-medium transition-colors cursor-pointer",
-                      isAllActive
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border bg-background text-foreground hover:bg-muted"
-                    )}
-                  >
-                    Semua Riwayat
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const recentEnd = data.historyBounds.todayDate;
-                      setPeriodStart(recentStart);
-                      setPeriodEnd(recentEnd);
-                      applySqlFilters({ start: recentStart, end: recentEnd });
-                    }}
-                    className={cn(
-                      "inline-flex min-h-[36px] items-center rounded-[var(--radius-button)] border px-3 text-xs font-medium transition-colors cursor-pointer",
-                      isRecentActive
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted"
-                    )}
-                  >
-                    30 Hari Terakhir
-                  </button>
-                </>
-              );
-            })()}
-          </div>
-        </div>
-
-        {filtersOpen ? (
-          <div className="border-t border-border pt-3 space-y-3">
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="grid gap-1 min-w-0">
-                <label
-                  htmlFor="f-category"
-                  className="text-[11px] font-medium text-muted-foreground"
-                >
-                  Kategori
-                </label>
-                <select
-                  id="f-category"
-                  value={category}
-                  onChange={(e) => {
-                    const next = e.target.value as ActivityCategory | "all";
-                    setCategory(next);
-                    applySqlFilters({ category: next });
-                  }}
-                  className="min-h-[40px] w-full min-w-0 rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground"
-                >
-                  <option value="all">Semua kategori</option>
-                  <option value="coding">Coding</option>
-                  <option value="meeting">Rapat</option>
-                  <option value="document">Dokumen</option>
-                  <option value="manual">Manual</option>
-                </select>
-              </div>
-
-              <div className="grid gap-1 min-w-0">
-                <label
-                  htmlFor="f-source"
-                  className="text-[11px] font-medium text-muted-foreground"
-                >
-                  Sumber
-                </label>
-                <select
-                  id="f-source"
-                  value={source}
-                  onChange={(e) => {
-                    const next = e.target.value as ActivitySource | "all";
-                    setSource(next);
-                    applySqlFilters({ source: next });
-                  }}
-                  className="min-h-[40px] w-full min-w-0 rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground"
-                >
-                  <option value="all">Semua sumber</option>
-                  <option value="github">GitHub</option>
-                  <option value="calendar">Calendar</option>
-                  <option value="drive">Drive</option>
-                  <option value="manual">Manual</option>
-                </select>
-              </div>
-
-              <div className="grid gap-1 min-w-0">
-                <label
-                  htmlFor="f-account"
-                  className="text-[11px] font-medium text-muted-foreground"
-                >
-                  Akun tertaut
-                </label>
-                <select
-                  id="f-account"
-                  value={accountId}
-                  onChange={(e) => {
-                    const next = e.target.value;
-                    setAccountId(next);
-                    applySqlFilters({ accountId: next });
-                  }}
-                  className="min-h-[40px] w-full min-w-0 rounded-[var(--radius-button)] border border-input bg-background px-3 text-xs text-foreground"
-                >
-                  <option value="all">Semua akun</option>
-                  {data.accounts.map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      {acc.provider === "github" ? "GitHub" : "Google"} ·{" "}
-                      {acc.accountLabel}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                <span className="text-muted-foreground mr-1">Urutkan:</span>
-                {(
-                  [
-                    { id: "date", label: "Tanggal" },
-                    { id: "duration", label: "Durasi" },
-                    { id: "category", label: "Kategori" },
-                    { id: "title", label: "Judul" },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => handleSort(opt.id)}
-                    className={cn(
-                      "inline-flex min-h-[34px] items-center gap-1 rounded-[var(--radius-button)] border px-2.5 text-xs font-medium transition-colors cursor-pointer",
-                      sortBy === opt.id
-                        ? "border-primary/50 bg-[var(--primary-soft)] text-[var(--primary-soft-fg)]"
-                        : "border-border bg-background text-foreground hover:bg-muted"
-                    )}
-                  >
-                    <span>{opt.label}</span>
-                    <ArrowUpDown className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                ))}
-              </div>
-
-              {activeAdvancedFilterCount > 0 ? (
-                <button
-                  type="button"
-                  onClick={handleResetFilters}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
-                >
-                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                  Reset filter
-                </button>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
-      </section>
-
-      {/* Accepted Logbook DataTable */}
-      <section aria-label="Tabel logbook diterima" className="mt-6 min-w-0">
-        {displayedEntries.length === 0 ? (
-          <div className="rounded-[var(--radius-card)] border border-border bg-card p-10 text-center">
-            <p className="text-base font-medium text-foreground">
-              Belum ada draf yang diterima pada rentang tanggal ini.
-            </p>
-            <p className="text-xs text-muted-foreground mt-1.5 max-w-md mx-auto">
-              {data.historyBounds.totalPendingAllTime > 0
-                ? `${data.historyBounds.totalPendingAllTime} draf aktivitas masih berstatus menunggu tinjauan. Setujui di halaman Draf Hari Ini agar masuk ke tabel Logbook dan siap diekspor ke Excel (.xlsx).`
-                : "Tinjau dan terima draf aktivitas harian agar masuk ke tabel ini dan siap diekspor ke Excel (.xlsx)."}
-            </p>
-            <Link
-              href="/drafts/today"
-              className="mt-5 inline-flex min-h-[42px] items-center justify-center rounded-[var(--radius-button)] bg-primary px-4 text-xs sm:text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity"
-            >
-              {data.historyBounds.totalPendingAllTime > 0
-                ? `Tinjau ${data.historyBounds.totalPendingAllTime} Draf Menunggu`
-                : "Ke Draf Hari Ini"}
-            </Link>
-          </div>
-        ) : viewMode === "cards" ? (
-          <div className="space-y-3">
-            {displayedEntries.map((entry) => (
-              <article
-                key={entry.id}
-                className="rounded-[var(--radius-card)] border border-border bg-card p-4 sm:p-5 space-y-3"
-              >
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="min-w-0 flex-1 space-y-2">
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="rounded-[var(--radius-pill)] border border-border bg-muted px-2.5 py-0.5 font-mono text-foreground tabular-nums">
-                        {entry.workDate}
-                      </span>
-                      <span className="rounded-[var(--radius-pill)] border border-border bg-background px-2 py-0.5 text-muted-foreground">
-                        {resolveTemplateCellValue(
-                          "{{kategori}}",
-                          entry,
-                          customFieldsMap
-                        )}
-                      </span>
-                      <span className="rounded-[var(--radius-pill)] border border-border bg-background px-2 py-0.5 text-muted-foreground">
-                        {resolveTemplateCellValue(
-                          "{{sumber}}",
-                          entry,
-                          customFieldsMap
-                        )}
-                      </span>
-                      {entry.accountLabels.map((lbl) => (
-                        <span
-                          key={lbl}
-                          className="rounded-[var(--radius-pill)] border border-border bg-background px-2 py-0.5 font-mono text-[11px] text-muted-foreground"
-                        >
-                          {lbl}
-                        </span>
-                      ))}
-                      <span className="font-mono font-medium text-foreground tabular-nums">
-                        {formatMinutesReadable(entry.durationMinutes)}
-                      </span>
-                    </div>
-
-                    <div>
-                      <h3 className="text-base font-semibold text-foreground break-words">
-                        {entry.title}
-                      </h3>
-                      <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-                        {formatSummaryPrefix(entry.summary, entry.itemTitles)}
-                      </p>
-                    </div>
-
-                    {entry.itemTitles && entry.itemTitles.length > 1 ? (
-                      <ul
-                        className={cn(
-                          "border-l-2 border-border pl-3 space-y-1 text-xs text-foreground/85",
-                          entry.itemTitles.length > 8 &&
-                            "max-h-56 overflow-y-auto pr-1"
-                        )}
-                      >
-                        {entry.itemTitles.map((title, idx) => (
-                          <li key={`${entry.id}-card-item-${idx}`}>
-                            {title}
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
-
-                    {entry.impactNote ? (
-                      <p className="text-xs text-foreground/90 rounded-[var(--radius-button)] border border-border/80 bg-background/70 px-3 py-2">
-                        <span className="font-medium text-muted-foreground">
-                          Dampak:{" "}
-                        </span>
-                        {entry.impactNote}
-                      </p>
-                    ) : null}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                    {entry.evidenceUrl ? (
-                      <a
-                        href={entry.evidenceUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-button)] border border-border bg-background px-2.5 text-xs font-medium text-foreground hover:bg-muted transition-colors"
-                      >
-                        <span>Bukti</span>
-                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                      </a>
-                    ) : null}
-                    <button
-                      type="button"
-                      onClick={() => openEditModal(entry)}
-                      className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-button)] border border-border bg-background px-2.5 text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
-                    >
-                      <PenLine className="h-3 w-3" aria-hidden="true" />
-                      <span>Edit</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleReturnToDraft(entry)}
-                      className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-button)] border border-border bg-background px-2.5 text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
-                    >
-                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                      <span>Ke Draf</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteEntry(entry)}
-                      className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-button)] border border-border bg-background px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-destructive transition-colors cursor-pointer"
-                    >
-                      <Trash2 className="h-3 w-3" aria-hidden="true" />
-                      <span>Hapus</span>
-                    </button>
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
-        ) : (
-          <div className="overflow-x-auto rounded-[var(--radius-card)] border border-border bg-card">
-            <table className="w-full border-collapse text-left text-xs sm:text-sm">
-              <thead className="border-b border-border bg-muted/60 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                <tr>
-                  {visibleColumns.map((col) => (
-                    <th
-                      key={col.variable}
-                      scope="col"
-                      className="whitespace-nowrap px-3 py-2.5"
-                    >
-                      {col.label}
-                    </th>
-                  ))}
-                  <th
-                    scope="col"
-                    className="whitespace-nowrap px-3 py-2.5 text-right"
-                  >
-                    Aksi
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {displayedEntries.map((entry) => (
-                  <tr
-                    key={entry.id}
-                    className="hover:bg-muted/35 transition-colors"
-                  >
-                    {visibleColumns.map((col) => {
-                      const val = resolveTemplateCellValue(
-                        col.variable,
-                        entry,
-                        customFieldsMap
-                      );
-                      const isNumericCol =
-                        col.variable === "{{tanggal}}" ||
-                        col.variable === "{{jam_mulai}}" ||
-                        col.variable === "{{jam_selesai}}" ||
-                        col.variable === "{{durasi_menit}}";
-
-                      return (
-                        <td
-                          key={`${entry.id}-${col.variable}`}
-                          className={cn(
-                            "px-3 py-3 align-top text-xs leading-relaxed",
-                            isNumericCol && "tabular-nums font-mono whitespace-nowrap",
-                            (col.variable === "{{kategori}}" ||
-                              col.variable === "{{sumber}}" ||
-                              col.variable === "{{tautan_bukti}}") &&
-                              "whitespace-nowrap",
-                            col.variable === "{{judul}}" &&
-                              "font-medium text-foreground min-w-[125px] max-w-[180px] break-words",
-                            col.variable === "{{ringkasan}}" &&
-                              "text-muted-foreground min-w-[230px] max-w-[380px] break-words",
-                            col.variable === "{{dampak}}" &&
-                              "text-muted-foreground min-w-[95px] max-w-[165px] break-words",
-                            col.variable !== "{{ringkasan}}" &&
-                              col.variable !== "{{dampak}}" &&
-                              "text-foreground"
-                          )}
-                        >
-                          {col.variable === "{{tautan_bukti}}" ? (
-                            val ? (
-                              <a
-                                href={val}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 text-xs underline text-foreground hover:opacity-80"
-                              >
-                                <span>Bukti</span>
-                                <ExternalLink
-                                  className="h-3 w-3"
-                                  aria-hidden="true"
-                                />
-                              </a>
-                            ) : (
-                              <span className="text-muted-foreground">—</span>
-                            )
-                          ) : col.variable === "{{ringkasan}}" &&
-                            entry.itemTitles &&
-                            entry.itemTitles.length > 1 ? (
-                            <div className="space-y-1.5">
-                              <p className="font-medium text-foreground/90">
-                                {formatSummaryPrefix(
-                                  entry.summary,
-                                  entry.itemTitles
-                                )}
-                              </p>
-                              <ul
-                                className={cn(
-                                  "border-l-2 border-border pl-2.5 space-y-1 text-[11px] leading-snug text-foreground/85",
-                                  entry.itemTitles.length > 6 &&
-                                    "max-h-48 overflow-y-auto pr-1"
-                                )}
-                              >
-                                {entry.itemTitles.map((title, idx) => (
-                                  <li key={`${entry.id}-item-${idx}`}>
-                                    {title}
-                                  </li>
-                                ))}
-                              </ul>
-                            </div>
-                          ) : (
-                            val || "—"
-                          )}
-                        </td>
-                      );
-                    })}
-                    <td className="px-3 py-3 align-top whitespace-nowrap text-right">
-                      <div className="inline-flex items-center justify-end gap-1">
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(entry)}
-                          aria-label={`Edit ${entry.title}`}
-                          className="inline-flex min-h-[30px] items-center gap-1 rounded-[var(--radius-button)] border border-border bg-background px-2 text-[11px] font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
-                        >
-                          <PenLine className="h-3 w-3" aria-hidden="true" />
-                          <span>Edit</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleReturnToDraft(entry)}
-                          aria-label={`Kembalikan ${entry.title} ke draf`}
-                          className="inline-flex min-h-[30px] items-center gap-1 rounded-[var(--radius-button)] border border-border bg-background px-2 text-[11px] font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
-                        >
-                          <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                          <span>Ke Draf</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteEntry(entry)}
-                          aria-label={`Hapus ${entry.title}`}
-                          title={`Hapus ${entry.title}`}
-                          className="inline-flex min-h-[30px] items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-2 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-destructive transition-colors cursor-pointer"
-                        >
-                          <Trash2 className="h-3 w-3" aria-hidden="true" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      {/* Export History (.xlsx) */}
-      <section
-        aria-label="Riwayat Export Excel"
-        className="mt-8 rounded-[var(--radius-card)] border border-border bg-card p-5 sm:p-6"
-      >
-        <h2 className="text-base font-semibold text-foreground">
-          Riwayat Export (.xlsx)
-        </h2>
-
-        {data.reportHistory.length === 0 ? (
-          <p className="text-xs text-muted-foreground mt-1.5">
-            Belum ada file Excel (.xlsx) yang diekspor. Gunakan tombol Export
-            Excel (.xlsx) di atas setelah memilih rentang logbook.
-          </p>
-        ) : (
-          <ul className="mt-4 divide-y divide-border">
-            {data.reportHistory.map((rep) => (
-              <li
-                key={rep.id}
-                className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div>
-                  <p className="text-sm font-medium text-foreground">
-                    {rep.title}
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-0.5 tabular-nums">
-                    {rep.periodStart} s/d {rep.periodEnd} · {rep.entryCount}{" "}
-                    entri · <span className="font-mono">{rep.filename}</span>
-                  </p>
-                  {rep.errorMessage ? (
-                    <p className="text-xs text-destructive mt-1">
-                      {rep.errorMessage}
-                    </p>
-                  ) : null}
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <span
-                    className={cn(
-                      "rounded-[var(--radius-pill)] border px-2.5 py-0.5 text-[11px] font-medium",
-                      rep.status === "completed"
-                        ? "border-border bg-muted text-foreground"
-                        : "border-[var(--error-fg)]/30 bg-[var(--error-bg)] text-[var(--error-fg)]"
-                    )}
-                  >
-                    {rep.status === "completed" ? "Selesai" : "Gagal"}
-                  </span>
-
-                  <button
-                    type="button"
-                    disabled={exporting}
-                    onClick={() =>
-                      handleExportExcel(
-                        rep.status === "completed"
-                          ? {
-                              reportId: rep.id,
-                              periodStart: rep.periodStart,
-                              periodEnd: rep.periodEnd,
-                            }
-                          : {
-                              periodStart: rep.periodStart,
-                              periodEnd: rep.periodEnd,
-                            }
-                      )
-                    }
-                    className="inline-flex min-h-[34px] items-center gap-1 rounded-[var(--radius-button)] border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 cursor-pointer"
-                  >
-                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                    {rep.status === "completed" ? "Unduh Ulang .xlsx" : "Coba lagi"}
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      </div>
 
       {editingEntry ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 py-6"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs px-4 py-6"
           role="presentation"
           onClick={(e) => {
             if (e.target === e.currentTarget && !savingEntry) {
@@ -1720,20 +1885,21 @@ export function ReportsClient({ data }: ReportsClientProps) {
           }}
         >
           <div
+            ref={editDialogRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="edit-report-entry-title"
-            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--radius-sheet)] border border-border bg-card p-6 text-card-foreground shadow-lg"
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-xl border border-border bg-surface-subtle p-6 text-foreground shadow-2xl"
           >
             <div className="flex items-start justify-between gap-4 border-b border-border pb-4">
               <div>
                 <h2
                   id="edit-report-entry-title"
-                  className="text-lg font-semibold text-foreground"
+                  className="text-lg font-semibold tracking-tight text-foreground"
                 >
                   Edit Entri Logbook
                 </h2>
-                <p className="text-xs text-muted-foreground mt-1">
+                <p className="mt-1 text-xs text-muted-foreground">
                   Perbarui catatan logbook sebelum diekspor ke Excel (.xlsx).
                 </p>
               </div>
@@ -1742,7 +1908,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
                 onClick={() => setEditingEntry(null)}
                 disabled={savingEntry}
                 aria-label="Tutup dialog edit"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-button)] border border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-border bg-card text-text-secondary transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -1752,11 +1918,12 @@ export function ReportsClient({ data }: ReportsClientProps) {
               <div>
                 <label
                   htmlFor="edit-entry-title"
-                  className="block text-xs font-medium text-foreground mb-1"
+                  className="mb-1.5 block text-xs font-medium text-foreground"
                 >
                   Judul aktivitas
                 </label>
                 <input
+                  ref={editTitleInputRef}
                   id="edit-entry-title"
                   type="text"
                   required
@@ -1764,14 +1931,14 @@ export function ReportsClient({ data }: ReportsClientProps) {
                   maxLength={140}
                   value={editTitle}
                   onChange={(e) => setEditTitle(e.target.value)}
-                  className="w-full min-h-[40px] rounded-[var(--radius-button)] border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="min-h-[44px] w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="edit-entry-summary"
-                  className="block text-xs font-medium text-foreground mb-1"
+                  className="mb-1.5 block text-xs font-medium text-foreground"
                 >
                   Ringkasan aktivitas
                 </label>
@@ -1782,14 +1949,14 @@ export function ReportsClient({ data }: ReportsClientProps) {
                   maxLength={500}
                   value={editSummary}
                   onChange={(e) => setEditSummary(e.target.value)}
-                  className="w-full rounded-[var(--radius-button)] border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="edit-entry-impact"
-                  className="block text-xs font-medium text-foreground mb-1"
+                  className="mb-1.5 block text-xs font-medium text-foreground"
                 >
                   Dampak / hasil
                 </label>
@@ -1800,14 +1967,14 @@ export function ReportsClient({ data }: ReportsClientProps) {
                   value={editImpactNote}
                   onChange={(e) => setEditImpactNote(e.target.value)}
                   placeholder="Hasil konkret untuk laporan prodi"
-                  className="w-full rounded-[var(--radius-button)] border border-input bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="edit-entry-duration"
-                  className="block text-xs font-medium text-foreground mb-1"
+                  className="mb-1.5 block text-xs font-medium text-foreground"
                 >
                   Durasi (menit)
                 </label>
@@ -1819,14 +1986,14 @@ export function ReportsClient({ data }: ReportsClientProps) {
                   max={720}
                   value={editDurationMinutes}
                   onChange={(e) => setEditDurationMinutes(e.target.value)}
-                  className="w-full min-h-[40px] tabular-nums rounded-[var(--radius-button)] border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="min-h-[44px] w-full rounded-lg border border-border bg-background px-3 text-sm tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
               </div>
 
               {entryError ? (
                 <p
                   role="alert"
-                  className="rounded-[var(--radius-button)] border border-[var(--error-fg)]/20 bg-[var(--error-bg)] px-3 py-2 text-xs text-[var(--error-fg)]"
+                  className="rounded-lg border border-[var(--error-fg)]/20 bg-[var(--error-bg)] px-3 py-2 text-xs text-[var(--error-fg)]"
                 >
                   {entryError}
                 </p>
@@ -1837,14 +2004,14 @@ export function ReportsClient({ data }: ReportsClientProps) {
                   type="button"
                   onClick={() => setEditingEntry(null)}
                   disabled={savingEntry}
-                  className="inline-flex min-h-[40px] items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-4 text-xs sm:text-sm font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-border bg-card px-4 text-xs sm:text-sm font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={savingEntry}
-                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-[var(--radius-button)] bg-primary px-4 text-xs sm:text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-primary px-4 text-xs sm:text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
                 >
                   <Save className="h-3.5 w-3.5" aria-hidden="true" />
                   {savingEntry ? "Menyimpan..." : "Simpan Perubahan"}
