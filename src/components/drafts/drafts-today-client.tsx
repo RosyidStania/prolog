@@ -14,7 +14,6 @@ import { toast } from "sonner";
 import {
   AlertCircle,
   AlertTriangle,
-  CalendarDays,
   CalendarRange,
   Check,
   CheckCheck,
@@ -41,6 +40,7 @@ import {
 } from "@/actions/drafts";
 import { DraftCard, formatDurationLabel } from "@/components/drafts/draft-card";
 import { ManualActivityDialog } from "@/components/drafts/manual-activity-dialog";
+import { StudioDatePickerButton } from "@/components/studio/studio-date-picker-button";
 import { StudioPageHeader } from "@/components/studio/studio-page-header";
 import { resolveDraftKeyboardCommand } from "@/lib/drafts/keyboard";
 import type { DraftsDayData, RichDraftEntryDTO } from "@/lib/drafts/service";
@@ -889,22 +889,13 @@ export function DraftsTodayClient({
                     <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                   </button>
 
-                  <label className="relative inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-surface-hover focus-within:ring-2 focus-within:ring-ring">
-                    <CalendarDays
-                      className="h-3.5 w-3.5 text-text-secondary"
-                      aria-hidden="true"
-                    />
-                    <span className="tabular-nums">
-                      {formatWorkDateHeading(initialData.workDate)}
-                    </span>
-                    <input
-                      type="date"
-                      aria-label="Pilih tanggal draf"
-                      value={initialData.workDate}
-                      onChange={(e) => navigateToDate(e.target.value)}
-                      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                    />
-                  </label>
+                  <StudioDatePickerButton
+                    value={initialData.workDate}
+                    icon="days"
+                    ariaLabel="Pilih tanggal draf"
+                    label={formatWorkDateHeading(initialData.workDate)}
+                    onSelectDate={(isoDate) => navigateToDate(isoDate)}
+                  />
 
                   <button
                     type="button"

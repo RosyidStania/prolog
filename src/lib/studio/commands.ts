@@ -41,9 +41,20 @@ export const STUDIO_COMMANDS: readonly StudioCommand[] = [
   {
     id: "nav-summary-weekly",
     group: "NAVIGASI",
-    label: "Ringkasan Mingguan",
+    label: "Ringkasan",
     description: "Pantau durasi kerja, target jam, dan sinyal ritme kerja",
-    keywords: ["ringkasan", "summary", "mingguan", "weekly", "wellbeing", "grafik", "ritme"],
+    keywords: [
+      "ringkasan",
+      "summary",
+      "harian",
+      "mingguan",
+      "bulanan",
+      "tahunan",
+      "weekly",
+      "wellbeing",
+      "grafik",
+      "ritme",
+    ],
     href: "/summary/weekly",
   },
   {

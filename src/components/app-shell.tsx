@@ -61,8 +61,8 @@ const WORKSPACE_NAV_ITEMS = [
   {
     href: "/summary/weekly",
     matchPrefix: "/summary",
-    label: "Ringkasan Mingguan",
-    shortLabel: "Mingguan",
+    label: "Ringkasan",
+    shortLabel: "Ringkasan",
     icon: CalendarRange,
   },
   {
@@ -89,7 +89,7 @@ const MOBILE_NAV_ITEMS = [
   {
     href: "/summary/weekly",
     matchPrefix: "/summary",
-    label: "Mingguan",
+    label: "Ringkasan",
     icon: CalendarRange,
   },
   {

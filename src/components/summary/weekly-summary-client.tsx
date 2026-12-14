@@ -9,7 +9,6 @@ import {
   ArrowRight,
   CalendarClock,
   CalendarDays,
-  CalendarRange,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -22,6 +21,7 @@ import {
 } from "lucide-react";
 import { dismissNudgeAction } from "@/actions/wellbeing";
 import type { DensityRuleCode } from "@/db/schema";
+import { StudioDatePickerButton } from "@/components/studio/studio-date-picker-button";
 import {
   StudioMetricStrip,
   type StudioMetricBadgeTone,
@@ -56,7 +56,7 @@ const PERIOD_COPY: Record<
   }
 > = {
   daily: {
-    title: "Ringkasan Harian",
+    title: "Ringkasan",
     durationLabel: "Durasi Hari Ini",
     chartTitle: "Distribusi Sumber Hari Ini",
     emptyText: "Belum ada aktivitas pada tanggal ini.",
@@ -64,7 +64,7 @@ const PERIOD_COPY: Record<
     noun: "hari ini",
   },
   weekly: {
-    title: "Ringkasan Mingguan",
+    title: "Ringkasan",
     durationLabel: "Durasi Pekan Ini",
     chartTitle: "Timeline 7 Hari",
     emptyText: "Belum ada aktivitas pada minggu ini.",
@@ -72,7 +72,7 @@ const PERIOD_COPY: Record<
     noun: "pekan ini",
   },
   monthly: {
-    title: "Ringkasan Bulanan",
+    title: "Ringkasan",
     durationLabel: "Durasi Bulan Ini",
     chartTitle: "Timeline Bulanan",
     emptyText: "Belum ada aktivitas pada bulan ini.",
@@ -80,7 +80,7 @@ const PERIOD_COPY: Record<
     noun: "bulan ini",
   },
   yearly: {
-    title: "Ringkasan Tahunan",
+    title: "Ringkasan",
     durationLabel: "Durasi Tahun Ini",
     chartTitle: "Timeline Tahunan (12 Bulan)",
     emptyText: "Belum ada aktivitas pada tahun ini.",
@@ -405,24 +405,22 @@ export function WeeklySummaryClient({ data }: WeeklySummaryClientProps) {
                 <ChevronLeft className="h-4 w-4" aria-hidden="true" />
               </button>
 
-              <span className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border bg-card px-3.5 text-xs font-medium text-foreground tabular-nums">
-                {isNavigating ? (
-                  <Loader2
-                    className="h-3.5 w-3.5 animate-spin text-foreground"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <CalendarRange
-                    className="h-3.5 w-3.5 text-text-secondary"
-                    aria-hidden="true"
-                  />
-                )}
-                {formatPeriodHeading(
+              <StudioDatePickerButton
+                value={data.periodStart}
+                disabled={isNavigating}
+                loading={isNavigating}
+                icon="range"
+                ariaLabel="Pilih tanggal periode dari kalender"
+                label={formatPeriodHeading(
                   data.period,
                   data.periodStart,
                   data.periodEnd
                 )}
-              </span>
+                onSelectDate={(isoDate) => {
+                  const bounds = getPeriodBounds(data.period, isoDate);
+                  navigateToSummary(data.period, bounds.start);
+                }}
+              />
 
               <button
                 type="button"
