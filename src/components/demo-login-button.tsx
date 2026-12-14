@@ -60,7 +60,7 @@ export function DemoLoginButton({
       aria-busy={loading}
       onClick={handleDemoLogin}
       className={cn(
-        "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-button)] px-5 text-sm font-medium transition-colors duration-150 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer",
+        "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-button)] px-5 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer",
         variant === "primary"
           ? "bg-primary text-primary-foreground hover:opacity-90"
           : "border border-border bg-background text-foreground hover:bg-muted",

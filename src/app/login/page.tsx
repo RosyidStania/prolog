@@ -18,14 +18,14 @@ function LoginFormSkeleton() {
   return (
     <div className="mt-6 flex flex-col gap-5 animate-pulse" aria-hidden="true">
       <div className="grid gap-2.5">
-        <div className="h-11 rounded-[var(--radius-button)] bg-muted" />
-        <div className="h-11 rounded-[var(--radius-button)] bg-muted" />
+        <div className="h-11 rounded-md border border-border bg-card" />
+        <div className="h-11 rounded-md border border-border bg-card" />
       </div>
-      <div className="h-4 rounded bg-muted/70 w-1/2 mx-auto" />
+      <div className="h-4 rounded bg-surface-active w-1/2 mx-auto" />
       <div className="flex flex-col gap-4">
-        <div className="h-11 rounded-[var(--radius-button)] bg-muted" />
-        <div className="h-11 rounded-[var(--radius-button)] bg-muted" />
-        <div className="h-11 rounded-[var(--radius-button)] bg-muted" />
+        <div className="h-11 rounded-md border border-border bg-background" />
+        <div className="h-11 rounded-md border border-border bg-background" />
+        <div className="h-11 rounded-md bg-surface-active" />
       </div>
     </div>
   );
@@ -151,7 +151,7 @@ function LoginForm() {
       {error && (
         <div
           role="alert"
-          className="rounded-[var(--radius-button)] bg-error-container px-4 py-3 text-sm text-on-error-container"
+          className="rounded-md border border-destructive/30 bg-error-container px-4 py-3 text-sm text-on-error-container"
         >
           {error}
         </div>
@@ -168,7 +168,7 @@ function LoginForm() {
 
       <div className="relative flex items-center py-1">
         <div className="flex-grow border-t border-border" />
-        <span className="mx-3 shrink text-xs text-muted-foreground">
+        <span className="mx-3 shrink font-mono text-[11px] uppercase tracking-wider text-text-secondary">
           atau masuk dengan email
         </span>
         <div className="flex-grow border-t border-border" />
@@ -192,7 +192,7 @@ function LoginForm() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="nama@kampus.ac.id"
-            className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground disabled:opacity-60"
+            className="min-h-[44px] rounded-md border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
           />
         </div>
 
@@ -206,7 +206,7 @@ function LoginForm() {
             </label>
             <Link
               href="/forgot-password"
-              className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-4"
+              className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
             >
               Lupa kata sandi?
             </Link>
@@ -221,14 +221,14 @@ function LoginForm() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Minimal 8 karakter"
-            className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground disabled:opacity-60"
+            className="min-h-[44px] rounded-md border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
           />
         </div>
 
         <button
           type="submit"
           disabled={isBusy}
-          className="mt-1 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-button)] bg-primary px-5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed transition-opacity cursor-pointer"
+          className="mt-1 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary px-5 text-sm font-medium text-primary-foreground hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 disabled:cursor-not-allowed transition-opacity cursor-pointer"
         >
           {authPhase !== "idle" && (
             <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />
@@ -257,7 +257,7 @@ export default function LoginPage() {
           Belum punya akun?{" "}
           <Link
             href="/register"
-            className="font-medium text-foreground underline underline-offset-4"
+            className="font-medium text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
           >
             Daftar sekarang
           </Link>
@@ -277,7 +277,7 @@ export default function LoginPage() {
           label="Coba Akun Demo (Data 2 Minggu)"
           className="w-full"
         />
-        <p className="text-[11px] text-muted-foreground leading-relaxed">
+        <p className="text-[11px] text-text-secondary leading-relaxed">
           Memuat contoh aktivitas GitHub, Calendar, sinyal kepadatan SDG 3, dan
           laporan Excel Prodi.
         </p>

@@ -2,10 +2,11 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
+import { Search } from "lucide-react";
 import { toast } from "sonner";
-import { PrologLogo } from "@/components/prolog-logo";
 import { GitHubIcon, GoogleIcon } from "@/components/provider-icons";
-import { ThemeToggle } from "@/components/theme-toggle";
+import { StudioPageHeader } from "@/components/studio/studio-page-header";
+import { StudioPublicHeader } from "@/components/studio/studio-public-header";
 import type { GoogleSourceConfig } from "@/db/schema";
 import { useUnlinkAccount } from "@/hooks/use-unlink-account";
 import { cn } from "@/lib/utils";
@@ -50,6 +51,9 @@ const TIMEZONE_OPTIONS = [
   { value: "UTC", label: "UTC" },
 ];
 
+const STUDIO_INPUT_CLASS =
+  "min-h-[44px] rounded-md border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
 function todayIsoDate(): string {
   return new Date().toISOString().slice(0, 10);
 }
@@ -58,6 +62,38 @@ function defaultEndIsoDate(): string {
   const dt = new Date();
   dt.setDate(dt.getDate() + 90);
   return dt.toISOString().slice(0, 10);
+}
+
+function renderAccountStatusBadge(isRelink: boolean) {
+  if (isRelink) {
+    return (
+      <span className="inline-flex items-center rounded border border-border bg-error-container px-2 py-0.5 font-mono text-[11px] font-medium text-on-error-container">
+        Perlu taut ulang
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center rounded border border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--badge-emerald-fg)]">
+      Terhubung
+    </span>
+  );
+}
+
+function OnboardingSkeleton() {
+  return (
+    <section className="mt-8 grid gap-6 animate-pulse" aria-hidden="true">
+      <div className="h-12 rounded-lg border border-border bg-surface-subtle" />
+      <div className="h-96 rounded-xl border border-border bg-surface-subtle p-6 space-y-5">
+        <div className="h-5 w-48 rounded bg-surface-active" />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="h-11 rounded-md bg-background border border-border" />
+          <div className="h-11 rounded-md bg-background border border-border" />
+          <div className="h-11 rounded-md bg-background border border-border" />
+          <div className="h-11 rounded-md bg-background border border-border" />
+        </div>
+      </div>
+    </section>
+  );
 }
 
 function OnboardingContent() {
@@ -442,11 +478,11 @@ function OnboardingContent() {
 
   return (
     <section className="mt-8 grid gap-6">
-      {/* Compact mobile stepper (320px-safe, RX-UX-20) + 3-column desktop stepper */}
+      {/* Geiger Studio 3-step segmented horizontal stepper */}
       <nav aria-label="Langkah onboarding">
-        <div className="sm:hidden flex items-center justify-between gap-2 rounded-[var(--radius-card)] border border-border bg-card px-3.5 py-2.5">
+        <div className="sm:hidden flex items-center justify-between gap-2 rounded-lg border border-border bg-surface-subtle p-1.5 pl-3">
           <div className="min-w-0">
-            <p className="text-[11px] font-mono text-muted-foreground tabular-nums">
+            <p className="text-[11px] font-mono uppercase tracking-wider text-text-secondary tabular-nums">
               Langkah {step} dari 3
             </p>
             <p className="text-xs font-semibold text-foreground truncate">
@@ -463,11 +499,12 @@ function OnboardingContent() {
                   onClick={() => setStep(item.id)}
                   aria-current={isCurrent ? "step" : undefined}
                   aria-label={item.label}
-                  className={`h-8 w-8 rounded-[var(--radius-button)] text-xs font-mono font-semibold border transition-colors cursor-pointer ${
+                  className={cn(
+                    "min-h-[44px] min-w-[44px] rounded-md text-xs font-mono font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
                     isCurrent
-                      ? "border-primary bg-[var(--primary-soft)] text-[var(--primary-soft-fg)]"
-                      : "border-border bg-background text-muted-foreground hover:text-foreground"
-                  }`}
+                      ? "border-border bg-card text-foreground"
+                      : "border-transparent bg-transparent text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                  )}
                 >
                   {item.id}
                 </button>
@@ -476,7 +513,7 @@ function OnboardingContent() {
           </div>
         </div>
 
-        <div className="hidden sm:grid sm:grid-cols-3 gap-2">
+        <div className="hidden sm:grid sm:grid-cols-3 rounded-lg border border-border bg-surface-subtle p-1 gap-1">
           {steps.map((item) => {
             const isCurrent = step === item.id;
             return (
@@ -485,11 +522,12 @@ function OnboardingContent() {
                 type="button"
                 onClick={() => setStep(item.id)}
                 aria-current={isCurrent ? "step" : undefined}
-                className={`min-h-[44px] rounded-[var(--radius-button)] px-4 text-left text-xs font-medium border transition-colors cursor-pointer ${
+                className={cn(
+                  "min-h-[44px] rounded-md border px-4 text-left text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
                   isCurrent
-                    ? "border-primary bg-[var(--primary-soft)] text-[var(--primary-soft-fg)] font-semibold"
-                    : "border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
-                }`}
+                    ? "border-border bg-card text-foreground font-semibold"
+                    : "border-transparent text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                )}
               >
                 {item.label}
               </button>
@@ -501,7 +539,7 @@ function OnboardingContent() {
       {githubNotice === "connected" && (
         <div
           role="status"
-          className="rounded-[var(--radius-card)] border border-border bg-card px-5 py-4 text-sm text-foreground"
+          className="rounded-xl border border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] px-5 py-3.5 text-sm text-[var(--badge-emerald-fg)]"
         >
           Akun GitHub berhasil ditautkan (hanya membaca judul commit &amp; PR,
           tanpa isi kode).
@@ -511,7 +549,7 @@ function OnboardingContent() {
       {githubNotice === "denied" && (
         <div
           role="alert"
-          className="rounded-[var(--radius-card)] bg-error-container px-5 py-4 text-sm text-on-error-container"
+          className="rounded-xl border border-destructive/30 bg-error-container px-5 py-3.5 text-sm text-on-error-container"
         >
           Otorisasi GitHub dibatalkan. Anda dapat mencoba menautkan kembali
           kapan saja.
@@ -521,7 +559,7 @@ function OnboardingContent() {
       {googleNotice === "connected" && (
         <div
           role="status"
-          className="rounded-[var(--radius-card)] border border-border bg-card px-5 py-4 text-sm text-foreground"
+          className="rounded-xl border border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] px-5 py-3.5 text-sm text-[var(--badge-emerald-fg)]"
         >
           Akun Google berhasil ditautkan untuk Calendar &amp; Drive (tanpa
           mengunduh isi dokumen dan nol akses Gmail).
@@ -531,7 +569,7 @@ function OnboardingContent() {
       {googleNotice === "denied" && (
         <div
           role="alert"
-          className="rounded-[var(--radius-card)] bg-error-container px-5 py-4 text-sm text-on-error-container"
+          className="rounded-xl border border-destructive/30 bg-error-container px-5 py-3.5 text-sm text-on-error-container"
         >
           Otorisasi Google dibatalkan. Anda dapat mencoba menautkan kembali
           kapan saja.
@@ -541,7 +579,7 @@ function OnboardingContent() {
       {googleNotice === "error" && (
         <div
           role="alert"
-          className="rounded-[var(--radius-card)] bg-error-container px-5 py-4 text-sm text-on-error-container"
+          className="rounded-xl border border-destructive/30 bg-error-container px-5 py-3.5 text-sm text-on-error-container"
         >
           Penautan Google gagal diproses. Silakan coba menautkan kembali.
         </div>
@@ -550,7 +588,7 @@ function OnboardingContent() {
       {loadError && (
         <div
           role="alert"
-          className="rounded-[var(--radius-card)] bg-error-container px-5 py-4 text-sm text-on-error-container"
+          className="rounded-xl border border-destructive/30 bg-error-container px-5 py-3.5 text-sm text-on-error-container"
         >
           {loadError}
         </div>
@@ -559,16 +597,16 @@ function OnboardingContent() {
       {step === 1 && (
         <form
           onSubmit={handleSaveProfile}
-          className="rounded-[var(--radius-card)] border border-border bg-card p-6 grid gap-5"
+          className="rounded-xl border border-border bg-surface-subtle p-5 sm:p-6 grid gap-5"
         >
-          <div>
-            <p className="text-xs font-medium text-muted-foreground">
+          <div className="border-b border-border pb-4">
+            <p className="font-mono text-[11px] font-medium uppercase tracking-wider text-text-secondary">
               Langkah 1 dari 3
             </p>
-            <h2 className="text-lg font-semibold text-foreground mt-1">
+            <h2 className="text-lg font-semibold tracking-tight text-foreground mt-1">
               Profil Magang &amp; Target Jam Mingguan
             </h2>
-            <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
+            <p className="text-xs sm:text-sm text-muted-foreground mt-1 leading-relaxed">
               Digunakan untuk header laporan logbook Excel (.xlsx) dan evaluasi
               sinyal kepadatan sesuai zona waktu Anda.
             </p>
@@ -577,7 +615,7 @@ function OnboardingContent() {
           {profileError && (
             <div
               role="alert"
-              className="rounded-[var(--radius-button)] bg-error-container px-4 py-3 text-sm text-on-error-container"
+              className="rounded-md border border-destructive/30 bg-error-container px-4 py-3 text-sm text-on-error-container"
             >
               {profileError}
             </div>
@@ -587,7 +625,7 @@ function OnboardingContent() {
             <div className="grid gap-1.5">
               <label
                 htmlFor="companyName"
-                className="text-xs font-medium text-foreground"
+                className="text-[11px] font-medium uppercase tracking-wider text-text-secondary"
               >
                 Nama perusahaan / instansi
               </label>
@@ -598,14 +636,14 @@ function OnboardingContent() {
                 value={companyName}
                 onChange={(e) => setCompanyName(e.target.value)}
                 placeholder="Contoh: PT Prolog Nusantara"
-                className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground"
+                className={STUDIO_INPUT_CLASS}
               />
             </div>
 
             <div className="grid gap-1.5">
               <label
                 htmlFor="position"
-                className="text-xs font-medium text-foreground"
+                className="text-[11px] font-medium uppercase tracking-wider text-text-secondary"
               >
                 Posisi / peran magang
               </label>
@@ -616,14 +654,14 @@ function OnboardingContent() {
                 value={position}
                 onChange={(e) => setPosition(e.target.value)}
                 placeholder="Contoh: Software Engineering Intern"
-                className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground"
+                className={STUDIO_INPUT_CLASS}
               />
             </div>
 
             <div className="grid gap-1.5">
               <label
                 htmlFor="supervisorName"
-                className="text-xs font-medium text-foreground"
+                className="text-[11px] font-medium uppercase tracking-wider text-text-secondary"
               >
                 Nama pembimbing (opsional)
               </label>
@@ -633,14 +671,14 @@ function OnboardingContent() {
                 value={supervisorName}
                 onChange={(e) => setSupervisorName(e.target.value)}
                 placeholder="Hanya untuk header laporan Excel"
-                className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground"
+                className={STUDIO_INPUT_CLASS}
               />
             </div>
 
             <div className="grid gap-1.5">
               <label
                 htmlFor="targetHoursPerWeek"
-                className="text-xs font-medium text-foreground"
+                className="text-[11px] font-medium uppercase tracking-wider text-text-secondary"
               >
                 Target jam per minggu
               </label>
@@ -652,14 +690,14 @@ function OnboardingContent() {
                 required
                 value={targetHoursPerWeek}
                 onChange={(e) => setTargetHoursPerWeek(e.target.value)}
-                className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground tabular-nums"
+                className={cn(STUDIO_INPUT_CLASS, "tabular-nums")}
               />
             </div>
 
             <div className="grid gap-1.5">
               <label
                 htmlFor="startDate"
-                className="text-xs font-medium text-foreground"
+                className="text-[11px] font-medium uppercase tracking-wider text-text-secondary"
               >
                 Tanggal mulai
               </label>
@@ -669,14 +707,14 @@ function OnboardingContent() {
                 required
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground tabular-nums"
+                className={cn(STUDIO_INPUT_CLASS, "tabular-nums")}
               />
             </div>
 
             <div className="grid gap-1.5">
               <label
                 htmlFor="endDate"
-                className="text-xs font-medium text-foreground"
+                className="text-[11px] font-medium uppercase tracking-wider text-text-secondary"
               >
                 Tanggal selesai
               </label>
@@ -686,7 +724,7 @@ function OnboardingContent() {
                 required
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
-                className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground tabular-nums"
+                className={cn(STUDIO_INPUT_CLASS, "tabular-nums")}
               />
             </div>
           </div>
@@ -694,7 +732,7 @@ function OnboardingContent() {
           <div className="grid gap-1.5 max-w-sm">
             <label
               htmlFor="timezone"
-              className="text-xs font-medium text-foreground"
+              className="text-[11px] font-medium uppercase tracking-wider text-text-secondary"
             >
               Zona waktu
             </label>
@@ -702,7 +740,7 @@ function OnboardingContent() {
               id="timezone"
               value={timezone}
               onChange={(e) => setTimezone(e.target.value)}
-              className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground"
+              className={STUDIO_INPUT_CLASS}
             >
               {TIMEZONE_OPTIONS.map((tz) => (
                 <option key={tz.value} value={tz.value}>
@@ -712,11 +750,11 @@ function OnboardingContent() {
             </select>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 pt-2">
+          <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
             <button
               type="submit"
               disabled={savingProfile || completing}
-              className="inline-flex items-center justify-center rounded-[var(--radius-button)] bg-primary px-5 min-h-[44px] text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center justify-center rounded-md bg-primary px-5 min-h-[44px] text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
             >
               {savingProfile ? "Menyimpan..." : "Simpan & Lanjut ke GitHub"}
             </button>
@@ -724,7 +762,7 @@ function OnboardingContent() {
               type="button"
               disabled={savingProfile || completing}
               onClick={handleFinishOnboarding}
-              className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-4 min-h-[44px] text-sm font-medium text-foreground hover:bg-muted transition-colors disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center justify-center rounded-md border border-border bg-card px-4 min-h-[44px] text-sm font-medium text-foreground hover:bg-surface-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
             >
               {completing ? "Membuka..." : "Lewati dulu"}
             </button>
@@ -733,27 +771,31 @@ function OnboardingContent() {
       )}
 
       {step === 2 && (
-        <div className="rounded-[var(--radius-card)] border border-border bg-card p-6 grid gap-6">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <p className="text-xs font-medium text-muted-foreground">
-                Langkah 2 dari 3
-              </p>
-              <h2 className="text-lg font-semibold text-foreground mt-1 flex items-center gap-2.5">
-                <GitHubIcon className="h-5 w-5 shrink-0 text-foreground" />
-                <span>Tautan GitHub &amp; Pilih Repository</span>
-              </h2>
-              <p className="text-sm text-muted-foreground mt-1 max-w-lg leading-relaxed">
-                Login aplikasi sebelumnya hanya untuk masuk akun. Tautkan satu
-                atau lebih akun GitHub di sini agar Prolog bisa menarik judul
-                commit, pull request, dan issue dari repository magang pilihan
-                Anda (tanpa isi kode).
-              </p>
+        <div className="rounded-xl border border-border bg-surface-subtle p-5 sm:p-6 grid gap-6">
+          <div className="flex flex-col gap-4 border-b border-border pb-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-foreground">
+                <GitHubIcon className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="font-mono text-[11px] font-medium uppercase tracking-wider text-text-secondary">
+                  Langkah 2 dari 3
+                </p>
+                <h2 className="text-lg font-semibold tracking-tight text-foreground mt-1">
+                  Tautan GitHub &amp; Pilih Repository
+                </h2>
+                <p className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-lg leading-relaxed">
+                  Login aplikasi sebelumnya hanya untuk masuk akun. Tautkan satu
+                  atau lebih akun GitHub di sini agar Prolog bisa menarik judul
+                  commit, pull request, dan issue dari repository magang pilihan
+                  Anda (tanpa isi kode).
+                </p>
+              </div>
             </div>
 
             <a
               href="/api/oauth/github/connect?mode=add&next=/onboarding"
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-[var(--radius-button)] bg-primary px-5 min-h-[44px] text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity"
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-md bg-primary px-5 min-h-[44px] text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <GitHubIcon className="h-4 w-4 shrink-0" />
               <span>
@@ -773,38 +815,30 @@ function OnboardingContent() {
               Belum ada akun GitHub yang ditautkan.
             </p>
           ) : (
-            <ul className="divide-y divide-border rounded-[var(--radius-button)] border border-border bg-background">
+            <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
               {githubAccounts.map((acc) => {
                 const isRelink = acc.status === "needs_relink";
                 const isActive = activeGithubAccountId === acc.id;
                 return (
                   <li
                     key={acc.id}
-                    className="flex flex-col gap-2.5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                    className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-medium text-foreground">
                         {acc.accountLabel}
                       </span>
-                      {isRelink ? (
-                        <span className="inline-flex items-center rounded-[var(--radius-pill)] bg-error-container px-2.5 py-0.5 text-[11px] font-medium text-on-error-container">
-                          Perlu taut ulang
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center rounded-[var(--radius-pill)] border border-border bg-card px-2.5 py-0.5 text-[11px] font-medium text-foreground">
-                          Terhubung
-                        </span>
-                      )}
+                      {renderAccountStatusBadge(isRelink)}
                       {connectedGithubAccounts.length > 1 &&
                         acc.status === "connected" && (
                           <button
                             type="button"
                             onClick={() => setSelectedGithubAccountId(acc.id)}
                             className={cn(
-                              "inline-flex min-h-[28px] items-center rounded-[var(--radius-pill)] border px-2.5 text-[11px] font-medium transition-colors cursor-pointer",
+                              "inline-flex min-h-[44px] items-center rounded-md border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
                               isActive
-                                ? "border-primary bg-primary text-primary-foreground"
-                                : "border-border bg-card text-muted-foreground hover:text-foreground"
+                                ? "border-border-strong bg-surface-active text-foreground"
+                                : "border-border bg-background text-muted-foreground hover:bg-surface-hover hover:text-foreground"
                             )}
                           >
                             {isActive ? "Sedang dipilih" : "Pilih repo"}
@@ -816,7 +850,7 @@ function OnboardingContent() {
                       {isRelink && (
                         <a
                           href="/api/oauth/github/connect?mode=relink&next=/onboarding"
-                          className="inline-flex items-center justify-center rounded-[var(--radius-button)] bg-primary px-3 min-h-[34px] text-xs font-medium text-primary-foreground hover:opacity-90 transition-opacity"
+                          className="inline-flex items-center justify-center rounded-md bg-primary px-3.5 min-h-[44px] text-xs font-medium text-primary-foreground hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           Taut Ulang Sekarang
                         </a>
@@ -841,7 +875,7 @@ function OnboardingContent() {
                             },
                           })
                         }
-                        className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-card px-3 min-h-[34px] text-xs font-medium text-muted-foreground hover:bg-muted hover:text-destructive transition-colors cursor-pointer"
+                        className="inline-flex items-center justify-center rounded-md border border-border bg-background px-3.5 min-h-[44px] text-xs font-medium text-muted-foreground hover:bg-surface-hover hover:text-destructive transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                       >
                         Putuskan tautan
                       </button>
@@ -854,7 +888,7 @@ function OnboardingContent() {
 
           {githubConnected && (
             <div className="grid gap-4 border-t border-border pt-5">
-              <div className="rounded-[var(--radius-button)] border border-border bg-background p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="rounded-lg border border-border bg-card p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="max-w-lg">
                   <p className="text-xs font-semibold text-foreground">
                     {hasPrivateScope
@@ -870,7 +904,7 @@ function OnboardingContent() {
                 {!hasPrivateScope && (
                   <a
                     href="/api/oauth/github/connect?mode=upgrade&private=true&next=/onboarding"
-                    className="inline-flex shrink-0 items-center justify-center rounded-[var(--radius-button)] border border-border bg-card px-4 min-h-[40px] text-xs font-medium text-foreground hover:bg-muted transition-colors"
+                    className="inline-flex shrink-0 items-center justify-center rounded-md border border-border bg-background px-4 min-h-[44px] text-xs font-medium text-foreground hover:bg-surface-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     Aktifkan repo privat
                   </a>
@@ -880,28 +914,34 @@ function OnboardingContent() {
               {reposError && (
                 <div
                   role="alert"
-                  className="rounded-[var(--radius-button)] bg-error-container px-4 py-3 text-sm text-on-error-container"
+                  className="rounded-lg border border-destructive/30 bg-error-container px-4 py-3 text-sm text-on-error-container"
                 >
                   {reposError}
                 </div>
               )}
 
               <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-                <input
-                  type="search"
-                  aria-label="Cari repository GitHub"
-                  value={repoSearch}
-                  onChange={(e) => setRepoSearch(e.target.value)}
-                  placeholder="Cari repository (owner/nama)..."
-                  className="min-h-[44px] w-full sm:max-w-sm rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground"
-                />
-                <span className="inline-flex shrink-0 items-center self-start sm:self-auto rounded-[var(--radius-pill)] border border-border bg-muted px-3 py-1 text-xs font-medium text-foreground tabular-nums">
+                <div className="relative w-full sm:max-w-sm">
+                  <Search
+                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-secondary"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    aria-label="Cari repository GitHub"
+                    value={repoSearch}
+                    onChange={(e) => setRepoSearch(e.target.value)}
+                    placeholder="Cari repository (owner/nama)..."
+                    className={cn(STUDIO_INPUT_CLASS, "w-full pl-9")}
+                  />
+                </div>
+                <span className="inline-flex shrink-0 min-h-[44px] items-center self-start sm:self-auto rounded-md border border-border bg-card px-3 font-mono text-xs font-medium text-foreground tabular-nums">
                   {selectedRepos.size} dipilih
                 </span>
               </div>
 
               {selectedRepos.size === 0 && !loadingRepos && (
-                <p className="rounded-[var(--radius-button)] border border-[var(--signal-border)] bg-[var(--signal-bg)]/40 px-3.5 py-2.5 text-xs text-[var(--signal-fg)]">
+                <p className="rounded-lg border border-[var(--signal-border)] bg-[var(--signal-bg)] px-4 py-3 text-xs text-[var(--signal-fg)]">
                   Pilih minimal 1 repository magang agar commit dan pull request
                   dapat ditarik saat sinkronisasi.
                 </p>
@@ -916,25 +956,25 @@ function OnboardingContent() {
                   Tidak ada repository yang cocok.
                 </p>
               ) : (
-                <ul className="divide-y divide-border rounded-[var(--radius-button)] border border-border bg-background max-h-72 overflow-y-auto">
+                <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card max-h-72 overflow-y-auto">
                   {filteredRepos.map((repo) => {
                     const checked = selectedRepos.has(repo.fullName);
                     return (
                       <li key={repo.fullName}>
-                        <label className="flex items-start gap-3 px-4 py-3 min-h-[44px] cursor-pointer hover:bg-muted/60 transition-colors">
+                        <label className="flex items-start gap-3 px-4 py-3 min-h-[44px] cursor-pointer hover:bg-surface-hover transition-colors">
                           <input
                             type="checkbox"
                             checked={checked}
                             onChange={() => toggleRepo(repo.fullName)}
-                            className="mt-1 h-4 w-4 accent-primary"
+                            className="mt-0.5 h-4 w-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           />
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-sm font-medium text-foreground break-all">
+                              <span className="font-mono text-xs sm:text-sm font-medium text-foreground break-all">
                                 {repo.fullName}
                               </span>
                               {repo.isPrivate && (
-                                <span className="inline-flex items-center rounded-[var(--radius-pill)] border border-border bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground">
+                                <span className="inline-flex items-center rounded border border-border bg-surface-subtle px-1.5 py-0.5 font-mono text-[10px] font-medium text-text-secondary">
                                   Private
                                 </span>
                               )}
@@ -958,7 +998,7 @@ function OnboardingContent() {
             <button
               type="button"
               onClick={() => setStep(1)}
-              className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-4 min-h-[44px] text-sm font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center rounded-md border border-border bg-card px-4 min-h-[44px] text-sm font-medium text-foreground hover:bg-surface-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
             >
               Kembali
             </button>
@@ -968,7 +1008,7 @@ function OnboardingContent() {
                 <button
                   type="button"
                   onClick={() => setStep(3)}
-                  className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-4 min-h-[44px] text-sm font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center rounded-md border border-border bg-card px-4 min-h-[44px] text-sm font-medium text-foreground hover:bg-surface-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                 >
                   Lewati dulu
                 </button>
@@ -978,7 +1018,7 @@ function OnboardingContent() {
                     type="button"
                     disabled={savingAllowlist}
                     onClick={() => setStep(3)}
-                    className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-4 min-h-[44px] text-sm font-medium text-foreground hover:bg-muted transition-colors disabled:opacity-50 cursor-pointer"
+                    className="inline-flex items-center justify-center rounded-md border border-border bg-card px-4 min-h-[44px] text-sm font-medium text-foreground hover:bg-surface-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
                   >
                     Lewati pilih repo dulu
                   </button>
@@ -986,7 +1026,7 @@ function OnboardingContent() {
                     type="button"
                     disabled={savingAllowlist}
                     onClick={handleSaveAllowlistAndContinue}
-                    className="inline-flex items-center justify-center rounded-[var(--radius-button)] bg-primary px-5 min-h-[44px] text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity disabled:opacity-50 cursor-pointer"
+                    className="inline-flex items-center justify-center rounded-md bg-primary px-5 min-h-[44px] text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
                   >
                     {savingAllowlist
                       ? "Menyimpan..."
@@ -1000,26 +1040,30 @@ function OnboardingContent() {
       )}
 
       {step === 3 && (
-        <div className="rounded-[var(--radius-card)] border border-border bg-card p-6 grid gap-6">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <p className="text-xs font-medium text-muted-foreground">
-                Langkah 3 dari 3
-              </p>
-              <h2 className="text-lg font-semibold text-foreground mt-1 flex items-center gap-2.5">
-                <GoogleIcon className="h-5 w-5 shrink-0" />
-                <span>Tautan Google Calendar &amp; Drive</span>
-              </h2>
-              <p className="text-sm text-muted-foreground mt-1 max-w-lg leading-relaxed">
-                Tautkan akun Google pribadi maupun kantor/kampus, lalu pilih
-                layanan yang ingin dicatat (tanpa mengunduh isi dokumen dan nol
-                akses Gmail).
-              </p>
+        <div className="rounded-xl border border-border bg-surface-subtle p-5 sm:p-6 grid gap-6">
+          <div className="flex flex-col gap-4 border-b border-border pb-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-card">
+                <GoogleIcon className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="font-mono text-[11px] font-medium uppercase tracking-wider text-text-secondary">
+                  Langkah 3 dari 3
+                </p>
+                <h2 className="text-lg font-semibold tracking-tight text-foreground mt-1">
+                  Tautan Google Calendar &amp; Drive
+                </h2>
+                <p className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-lg leading-relaxed">
+                  Tautkan akun Google pribadi maupun kantor/kampus, lalu pilih
+                  layanan yang ingin dicatat (tanpa mengunduh isi dokumen dan
+                  nol akses Gmail).
+                </p>
+              </div>
             </div>
 
             <a
               href="/api/oauth/google/connect?mode=add&next=/onboarding"
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-[var(--radius-button)] bg-primary px-5 min-h-[44px] text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity"
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-md bg-primary px-5 min-h-[44px] text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <GoogleIcon className="h-4 w-4 shrink-0" />
               <span>
@@ -1049,29 +1093,21 @@ function OnboardingContent() {
                 return (
                   <div
                     key={acc.id}
-                    className="rounded-[var(--radius-button)] border border-border bg-background p-4 space-y-3"
+                    className="rounded-lg border border-border bg-card p-4 space-y-3"
                   >
-                    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-medium text-foreground">
                           {acc.accountLabel}
                         </span>
-                        {isRelink ? (
-                          <span className="inline-flex items-center rounded-[var(--radius-pill)] bg-error-container px-2.5 py-0.5 text-[11px] font-medium text-on-error-container">
-                            Perlu taut ulang
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center rounded-[var(--radius-pill)] border border-border bg-card px-2.5 py-0.5 text-[11px] font-medium text-foreground">
-                            Terhubung
-                          </span>
-                        )}
+                        {renderAccountStatusBadge(isRelink)}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
                         {isRelink && (
                           <a
                             href="/api/oauth/google/connect?mode=add&next=/onboarding"
-                            className="inline-flex items-center justify-center rounded-[var(--radius-button)] bg-primary px-3 min-h-[34px] text-xs font-medium text-primary-foreground hover:opacity-90 transition-opacity"
+                            className="inline-flex items-center justify-center rounded-md bg-primary px-3.5 min-h-[44px] text-xs font-medium text-primary-foreground hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             Taut Ulang Sekarang
                           </a>
@@ -1089,7 +1125,7 @@ function OnboardingContent() {
                               },
                             })
                           }
-                          className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-card px-3 min-h-[34px] text-xs font-medium text-muted-foreground hover:bg-muted hover:text-destructive transition-colors cursor-pointer"
+                          className="inline-flex items-center justify-center rounded-md border border-border bg-background px-3.5 min-h-[44px] text-xs font-medium text-muted-foreground hover:bg-surface-hover hover:text-destructive transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                         >
                           Putuskan tautan
                         </button>
@@ -1097,8 +1133,8 @@ function OnboardingContent() {
                     </div>
 
                     {acc.status === "connected" && (
-                      <div className="flex flex-wrap items-center gap-4 border-t border-border pt-3 text-xs">
-                        <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <div className="flex flex-wrap items-center gap-3 border-t border-border pt-3 text-xs">
+                        <label className="inline-flex min-h-[44px] items-center gap-2.5 rounded-md border border-border bg-background px-3 py-2 hover:bg-surface-hover transition-colors cursor-pointer">
                           <input
                             type="checkbox"
                             disabled={busyThis}
@@ -1108,14 +1144,14 @@ function OnboardingContent() {
                                 calendarEnabled: e.target.checked,
                               })
                             }
-                            className="h-4 w-4 accent-primary"
+                            className="h-4 w-4 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           />
                           <span className="font-medium text-foreground">
                             Catat jadwal Google Calendar
                           </span>
                         </label>
 
-                        <label className="inline-flex items-center gap-2 cursor-pointer">
+                        <label className="inline-flex min-h-[44px] items-center gap-2.5 rounded-md border border-border bg-background px-3 py-2 hover:bg-surface-hover transition-colors cursor-pointer">
                           <input
                             type="checkbox"
                             disabled={busyThis}
@@ -1125,7 +1161,7 @@ function OnboardingContent() {
                                 driveEnabled: e.target.checked,
                               })
                             }
-                            className="h-4 w-4 accent-primary"
+                            className="h-4 w-4 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           />
                           <span className="font-medium text-foreground">
                             Catat perubahan file Google Drive
@@ -1143,7 +1179,7 @@ function OnboardingContent() {
             <button
               type="button"
               onClick={() => setStep(2)}
-              className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-4 min-h-[44px] text-sm font-medium text-foreground hover:bg-muted transition-colors"
+              className="inline-flex items-center justify-center rounded-md border border-border bg-card px-4 min-h-[44px] text-sm font-medium text-foreground hover:bg-surface-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
             >
               Kembali
             </button>
@@ -1154,7 +1190,7 @@ function OnboardingContent() {
                   type="button"
                   disabled={completing}
                   onClick={handleFinishOnboarding}
-                  className="inline-flex items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-4 min-h-[44px] text-sm font-medium text-foreground hover:bg-muted transition-colors disabled:opacity-50"
+                  className="inline-flex items-center justify-center rounded-md border border-border bg-card px-4 min-h-[44px] text-sm font-medium text-foreground hover:bg-surface-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
                 >
                   {completing ? "Menyelesaikan..." : "Lewati dulu"}
                 </button>
@@ -1164,7 +1200,7 @@ function OnboardingContent() {
                   type="button"
                   disabled={completing}
                   onClick={handleFinishOnboarding}
-                  className="inline-flex items-center justify-center rounded-[var(--radius-button)] bg-primary px-5 min-h-[44px] text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity disabled:opacity-50"
+                  className="inline-flex items-center justify-center rounded-md bg-primary px-5 min-h-[44px] text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
                 >
                   {completing ? "Menyelesaikan..." : "Selesai & ke Draf Hari Ini"}
                 </button>
@@ -1173,51 +1209,26 @@ function OnboardingContent() {
           </div>
         </div>
       )}
-
     </section>
   );
 }
 
 export default function OnboardingPage() {
   return (
-    <main className="min-h-screen bg-background text-foreground px-4 py-8 sm:py-12">
-      <div className="w-full max-w-3xl mx-auto">
-        <div className="flex items-center justify-between mb-6">
-          <div className="inline-flex items-center gap-2.5 text-foreground">
-            <PrologLogo className="h-7 w-auto" />
-            <span className="text-base font-semibold tracking-tight">
-              Prolog
-            </span>
-          </div>
-          <ThemeToggle compact />
-        </div>
+    <div className="studio-theme min-h-screen bg-background text-foreground flex flex-col">
+      <StudioPublicHeader maxWidthClass="max-w-4xl" />
 
-        <header className="border-b border-border pb-6">
-          <p className="text-xs font-medium text-muted-foreground">
-            Pengaturan Awal
-          </p>
-          <h1 className="type-expressive-title text-2xl sm:text-3xl text-foreground mt-1">
-            Siapkan Akun Prolog Anda
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1.5 leading-relaxed">
-            Masuk aplikasi hanya memverifikasi identitas Anda. Di sini Anda
-            dapat mengisi profil magang dan menautkan sumber aktivitas dari
-            GitHub, Google Calendar, serta Google Drive (hanya judul &amp; waktu,
-            tanpa isi kode/dokumen dan nol akses Gmail). Semua tautan bersifat
-            opsional dan dapat dilewati dulu.
-          </p>
-        </header>
+      <main className="flex-1 mx-auto w-full max-w-4xl px-4 sm:px-8 py-8 sm:py-10">
+        <StudioPageHeader
+          title="Setup Magang"
+          badge="ONBOARDING"
+          subtitle="Masuk aplikasi hanya memverifikasi identitas Anda. Di sini Anda dapat mengisi profil magang dan menautkan sumber aktivitas dari GitHub, Google Calendar, serta Google Drive (hanya judul & waktu, tanpa isi kode/dokumen dan nol akses Gmail). Semua tautan bersifat opsional dan dapat dilewati dulu."
+        />
 
-        <Suspense
-          fallback={
-            <p className="mt-8 text-sm text-muted-foreground">
-              Memuat status onboarding...
-            </p>
-          }
-        >
+        <Suspense fallback={<OnboardingSkeleton />}>
           <OnboardingContent />
         </Suspense>
-      </div>
-    </main>
+      </main>
+    </div>
   );
 }

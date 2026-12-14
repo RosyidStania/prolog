@@ -290,7 +290,7 @@ export function OAuthLoginButtons({
               type="button"
               disabled={isLocked}
               onClick={() => handleOAuthSignIn("google")}
-              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-[var(--radius-button)] border border-border bg-background px-4 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-60 disabled:cursor-not-allowed transition-colors duration-150 cursor-pointer"
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-md border border-border bg-card px-4 text-sm font-medium text-foreground hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 disabled:cursor-not-allowed transition-colors duration-150 cursor-pointer"
             >
               <GoogleIcon className="h-4 w-4 shrink-0" />
               <span>Lanjutkan dengan Google</span>
@@ -302,7 +302,7 @@ export function OAuthLoginButtons({
           type="button"
           disabled={isLocked}
           onClick={() => handleOAuthSignIn("google")}
-          className="inline-flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-[var(--radius-button)] border border-border bg-background px-4 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-60 disabled:cursor-not-allowed transition-colors duration-150 cursor-pointer"
+          className="inline-flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-md border border-border bg-card px-4 text-sm font-medium text-foreground hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 disabled:cursor-not-allowed transition-colors duration-150 cursor-pointer"
         >
           {loadingProvider === "google" ? (
             <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />
@@ -321,7 +321,7 @@ export function OAuthLoginButtons({
         type="button"
         disabled={isLocked}
         onClick={() => handleOAuthSignIn("github")}
-        className="inline-flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-[var(--radius-button)] border border-border bg-background px-4 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-60 disabled:cursor-not-allowed transition-colors duration-150 cursor-pointer"
+        className="inline-flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-md border border-border bg-card px-4 text-sm font-medium text-foreground hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 disabled:cursor-not-allowed transition-colors duration-150 cursor-pointer"
       >
         {loadingProvider === "github" ? (
           <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />
@@ -335,7 +335,7 @@ export function OAuthLoginButtons({
         </span>
       </button>
 
-      <p className="text-[11px] text-muted-foreground text-center leading-relaxed">
+      <p className="text-[11px] text-text-secondary text-center leading-relaxed">
         Login 1-klik hanya meminta identitas dasar (email &amp; profil) dan
         terpisah dari tautan data magang.
       </p>

@@ -65,7 +65,7 @@ export default function ForgotPasswordPage() {
           Ingat kata sandi Anda?{" "}
           <Link
             href="/login"
-            className="font-medium text-foreground underline underline-offset-4"
+            className="font-medium text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
           >
             Kembali ke halaman masuk
           </Link>
@@ -75,7 +75,7 @@ export default function ForgotPasswordPage() {
       {sent ? (
         <div
           role="status"
-          className="mt-6 rounded-[var(--radius-button)] border border-border bg-muted px-4 py-3 text-sm text-foreground"
+          className="mt-6 rounded-md border border-border bg-card px-4 py-3 text-sm text-foreground"
         >
           Jika email terdaftar, tautan reset kata sandi telah dikirim. Periksa
           kotak masuk atau folder spam Anda.
@@ -89,7 +89,7 @@ export default function ForgotPasswordPage() {
           {error && (
             <div
               role="alert"
-              className="rounded-[var(--radius-button)] bg-error-container px-4 py-3 text-sm text-on-error-container"
+              className="rounded-md border border-destructive/30 bg-error-container px-4 py-3 text-sm text-on-error-container"
             >
               {error}
             </div>
@@ -112,7 +112,7 @@ export default function ForgotPasswordPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="nama@kampus.ac.id"
-              className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground disabled:opacity-60"
+              className="min-h-[44px] rounded-md border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
             />
           </div>
 
@@ -120,7 +120,7 @@ export default function ForgotPasswordPage() {
             type="submit"
             disabled={submitting}
             aria-busy={submitting}
-            className="mt-1 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-button)] bg-primary px-5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed transition-opacity cursor-pointer"
+            className="mt-1 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary px-5 text-sm font-medium text-primary-foreground hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 disabled:cursor-not-allowed transition-opacity cursor-pointer"
           >
             {submitting && (
               <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />

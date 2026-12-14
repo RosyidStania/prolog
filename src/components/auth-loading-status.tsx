@@ -15,10 +15,10 @@ export function AuthLoadingStatus({ message }: AuthLoadingStatusProps) {
     <div
       role="status"
       aria-live="polite"
-      className="flex items-center gap-2.5 rounded-[var(--radius-button)] border border-border bg-muted/70 px-3.5 py-2.5 text-xs font-medium text-foreground"
+      className="flex items-center gap-2.5 rounded-md border border-border bg-card px-3.5 py-2.5 text-xs font-medium text-foreground"
     >
       <Loader2
-        className="h-4 w-4 animate-spin text-primary shrink-0"
+        className="h-4 w-4 animate-spin text-foreground shrink-0"
         aria-hidden="true"
       />
       <span>{message}</span>
