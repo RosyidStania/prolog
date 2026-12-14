@@ -270,6 +270,32 @@ pre {
     background-color var(--duration-fast) var(--ease-standard);
 }
 
+/* Radial theme reveal via View Transitions API (Light <-> Dark) */
+html.theme-radial-transition::view-transition-old(root),
+html.theme-radial-transition::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+html.theme-radial-transition::view-transition-old(root) {
+  z-index: 1;
+}
+
+html.theme-radial-transition::view-transition-new(root) {
+  z-index: 9999;
+}
+
+/* Fallback crossfade for browsers without View Transitions API */
+html.theme-color-fallback *,
+html.theme-color-fallback *::before,
+html.theme-color-fallback *::after {
+  transition: background-color 240ms var(--ease-standard),
+    color 240ms var(--ease-standard),
+    border-color 240ms var(--ease-standard),
+    fill 240ms var(--ease-standard),
+    stroke 240ms var(--ease-standard) !important;
+}
+
 /* WCAG 2.2 AA SC 2.4.11: visible focus never obscured */
 :focus-visible {
   outline: 2px solid var(--ring);
