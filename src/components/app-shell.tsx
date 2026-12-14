@@ -36,9 +36,9 @@ const NAV_ITEMS = [
     icon: ClipboardCheck,
   },
   {
-    href: "/summary/weekly",
-    label: "Ringkasan Mingguan",
-    shortLabel: "Mingguan",
+    href: "/summary",
+    label: "Ringkasan",
+    shortLabel: "Ringkasan",
     icon: CalendarRange,
   },
   {

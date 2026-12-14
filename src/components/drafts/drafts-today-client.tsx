@@ -1575,11 +1575,11 @@ export function DraftsTodayClient({
               ) : null}
 
               <Link
-                href="/summary/weekly"
+                href="/summary"
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground underline underline-offset-4 hover:opacity-80"
               >
                 <CalendarRange className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                <span>Buka Ringkasan 7 Hari</span>
+                <span>Buka Ringkasan</span>
               </Link>
             </section>
 

@@ -27,6 +27,7 @@ import type {
 function safeRevalidateDraftRoutes() {
   try {
     revalidatePath("/drafts/today");
+    revalidatePath("/summary");
     revalidatePath("/summary/weekly");
     revalidatePath("/reports");
   } catch {

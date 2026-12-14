@@ -34,6 +34,14 @@ describe("Next.js 16 route protection proxy", () => {
       "http://localhost:3000/login?next=%2Fdrafts%2Ftoday"
     );
 
+    const resSummary = await proxy(
+      new NextRequest("http://localhost:3000/summary?period=monthly")
+    );
+    expect(resSummary.status).toBe(307);
+    expect(resSummary.headers.get("location")).toBe(
+      "http://localhost:3000/login?next=%2Fsummary%3Fperiod%3Dmonthly"
+    );
+
     const resWeekly = await proxy(
       new NextRequest("http://localhost:3000/summary/weekly?week=2026-W49")
     );

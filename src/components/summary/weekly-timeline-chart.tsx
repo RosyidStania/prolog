@@ -11,12 +11,14 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import type { WeeklyTimelineDay } from "@/lib/wellbeing/weekly-summary";
+import type { SummaryPeriod } from "@/lib/wellbeing/summary-periods";
+import type { SummaryBucket } from "@/lib/wellbeing/weekly-summary";
 
 interface WeeklyTimelineChartProps {
-  days: readonly WeeklyTimelineDay[];
-  weekStart: string;
-  weekEnd: string;
+  buckets: readonly SummaryBucket[];
+  period: SummaryPeriod;
+  periodStart: string;
+  periodEnd: string;
 }
 
 const emptySubscribe = () => () => {};
@@ -36,22 +38,46 @@ const SOURCE_SERIES = [
   { key: "manualHours", name: "Manual", color: "var(--chart-manual)" },
 ] as const;
 
+function getCaptionText(
+  period: SummaryPeriod,
+  periodStart: string,
+  periodEnd: string
+): string {
+  if (period === "daily") {
+    return `Distribusi jam aktivitas magang harian per sumber (${periodStart})`;
+  }
+  if (period === "weekly") {
+    return `Distribusi jam aktivitas magang 7 hari (${periodStart} sampai ${periodEnd})`;
+  }
+  if (period === "monthly") {
+    return `Distribusi jam aktivitas magang bulanan (${periodStart} sampai ${periodEnd})`;
+  }
+  return `Distribusi jam aktivitas magang tahunan per bulan (${periodStart.slice(0, 4)})`;
+}
+
+function getBucketColumnLabel(period: SummaryPeriod): string {
+  if (period === "daily") return "Sumber Aktivitas";
+  if (period === "yearly") return "Bulan";
+  return "Hari dan Tanggal";
+}
+
 export function WeeklyTimelineChart({
-  days,
-  weekStart,
-  weekEnd,
+  buckets,
+  period,
+  periodStart,
+  periodEnd,
 }: WeeklyTimelineChartProps) {
   const isClient = useIsClient();
 
   return (
     <div className="w-full min-w-0 relative">
-      {/* Recharts 7-day stacked bar chart (non-focusable decorative layer; screen readers read sr-only table below) */}
+      {/* Recharts stacked bar chart (non-focusable decorative layer; screen readers read sr-only table below) */}
       <div className="h-72 w-full min-w-0 overflow-hidden" aria-hidden="true">
         {isClient ? (
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
               accessibilityLayer={false}
-              data={[...days]}
+              data={[...buckets]}
               margin={{ top: 8, right: 12, left: -12, bottom: 4 }}
             >
               <CartesianGrid
@@ -60,7 +86,9 @@ export function WeeklyTimelineChart({
                 vertical={false}
               />
               <XAxis
-                dataKey="dayShort"
+                dataKey="shortLabel"
+                interval={period === "monthly" ? "preserveStartEnd" : 0}
+                minTickGap={period === "monthly" ? 12 : 4}
                 tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
                 axisLine={{ stroke: "var(--border)" }}
                 tickLine={false}
@@ -81,15 +109,16 @@ export function WeeklyTimelineChart({
                   color: "var(--popover-foreground)",
                   fontSize: "12px",
                 }}
-                formatter={(value, name) => [`${Number(value ?? 0).toFixed(2)} jam`, String(name ?? "")]}
+                formatter={(value, name) => [
+                  `${Number(value ?? 0).toFixed(2)} jam`,
+                  String(name ?? ""),
+                ]}
                 labelFormatter={(_label, payload) => {
-                  const first = payload?.[0]?.payload as WeeklyTimelineDay | undefined;
-                  return first ? `${first.dayLabel} (${first.date})` : "";
+                  const first = payload?.[0]?.payload as SummaryBucket | undefined;
+                  return first ? first.fullLabel : "";
                 }}
               />
-              <Legend
-                wrapperStyle={{ fontSize: "12px", paddingTop: "8px" }}
-              />
+              <Legend wrapperStyle={{ fontSize: "12px", paddingTop: "8px" }} />
               {SOURCE_SERIES.map((series) => (
                 <Bar
                   key={series.key}
@@ -111,12 +140,10 @@ export function WeeklyTimelineChart({
       {/* Accessible identical HTML table for screen readers (WCAG 2.2 AA / AC-5.2) */}
       <div className="sr-only">
         <table>
-          <caption>
-            Distribusi jam aktivitas magang 7 hari ({weekStart} sampai {weekEnd})
-          </caption>
+          <caption>{getCaptionText(period, periodStart, periodEnd)}</caption>
           <thead>
             <tr>
-              <th scope="col">Hari dan Tanggal</th>
+              <th scope="col">{getBucketColumnLabel(period)}</th>
               <th scope="col">GitHub (jam)</th>
               <th scope="col">Calendar (jam)</th>
               <th scope="col">Drive (jam)</th>
@@ -126,17 +153,15 @@ export function WeeklyTimelineChart({
             </tr>
           </thead>
           <tbody>
-            {days.map((day) => (
-              <tr key={day.date}>
-                <th scope="row">
-                  {day.dayLabel} ({day.date})
-                </th>
-                <td>{day.githubHours.toFixed(2)}</td>
-                <td>{day.calendarHours.toFixed(2)}</td>
-                <td>{day.driveHours.toFixed(2)}</td>
-                <td>{day.manualHours.toFixed(2)}</td>
-                <td>{day.totalHours.toFixed(2)}</td>
-                <td>{day.densityScore}/3</td>
+            {buckets.map((bucket) => (
+              <tr key={bucket.bucketKey}>
+                <td>{bucket.fullLabel}</td>
+                <td>{bucket.githubHours.toFixed(2)}</td>
+                <td>{bucket.calendarHours.toFixed(2)}</td>
+                <td>{bucket.driveHours.toFixed(2)}</td>
+                <td>{bucket.manualHours.toFixed(2)}</td>
+                <td>{bucket.totalHours.toFixed(2)}</td>
+                <td>{bucket.densityScore}/3</td>
               </tr>
             ))}
           </tbody>

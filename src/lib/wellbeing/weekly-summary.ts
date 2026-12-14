@@ -13,16 +13,26 @@ import {
   getUserSyncStatusPayload,
   type SyncStatusPayload,
 } from "@/lib/sync/status";
+import {
+  computePeriodTargetHours,
+  formatMonthLong,
+  formatMonthShort,
+  getMondayOfIsoWeek,
+  getPeriodBounds,
+  ISO_DATE_RE,
+  shiftIsoDate,
+  type SummaryPeriod,
+} from "./summary-periods";
+
+export { getMondayOfIsoWeek, type SummaryPeriod };
 
 type DbInstance = ReturnType<typeof getDb>;
-
-const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export const dismissNudgeSchema = z.object({
   signalDates: z
     .array(z.string().regex(ISO_DATE_RE, "Format tanggal tidak valid."))
     .min(1, "Minimal satu tanggal sinyal diperlukan.")
-    .max(7, "Maksimal 7 tanggal per permintaan."),
+    .max(366, "Maksimal 366 tanggal per permintaan."),
 });
 
 export interface WeeklyTimelineDay {
@@ -47,6 +57,12 @@ export interface WeeklyTimelineDay {
   nudgeDismissedAt: string | null;
 }
 
+export interface SummaryBucket extends WeeklyTimelineDay {
+  bucketKey: string;
+  shortLabel: string;
+  fullLabel: string;
+}
+
 export interface WeeklyTriggeredSummaryItem {
   code: DensityRuleCode;
   reason: string;
@@ -62,6 +78,7 @@ export interface WeeklyAllTimeSummary {
   earliestWorkDate: string | null;
   latestWorkDate: string | null;
   latestActiveWeekStart: string | null;
+  latestActivePeriodStart?: string | null;
 }
 
 export interface WeeklySummaryData {
@@ -84,17 +101,27 @@ export interface WeeklySummaryData {
   syncStatus: SyncStatusPayload;
 }
 
-function shiftIsoDate(isoDate: string, deltaDays: number): string {
-  const dt = new Date(`${isoDate}T12:00:00Z`);
-  dt.setUTCDate(dt.getUTCDate() + deltaDays);
-  return dt.toISOString().slice(0, 10);
-}
-
-export function getMondayOfIsoWeek(isoDate: string): string {
-  const dt = new Date(`${isoDate}T12:00:00Z`);
-  const day = dt.getUTCDay(); // 0=Sun, 1=Mon..6=Sat
-  const offsetToMonday = (day + 6) % 7;
-  return shiftIsoDate(isoDate, -offsetToMonday);
+export interface PeriodSummaryData {
+  period: SummaryPeriod;
+  periodStart: string;
+  periodEnd: string;
+  currentPeriodStart: string;
+  totalDaysInPeriod: number;
+  timezone: string;
+  targetHoursPerWeek: number;
+  targetHoursForPeriod: number;
+  buckets: SummaryBucket[];
+  totalMinutes: number;
+  totalHours: number;
+  acceptedCount: number;
+  pendingCount: number;
+  peakScore: 0 | 1 | 2 | 3;
+  activeSignalDays: number;
+  triggeredSummary: WeeklyTriggeredSummaryItem[];
+  undismissedSignalDates: string[];
+  nudgeVisible: boolean;
+  allTimeSummary: WeeklyAllTimeSummary;
+  syncStatus: SyncStatusPayload;
 }
 
 function formatDayShort(isoDate: string): string {
@@ -119,14 +146,131 @@ function minutesToHours(minutes: number): number {
   return Math.round((minutes / 60) * 100) / 100;
 }
 
-export async function getWeeklySummaryForUser(opts: {
+function createEmptyBucket(params: {
+  bucketKey: string;
+  date: string;
+  shortLabel: string;
+  fullLabel: string;
+}): SummaryBucket {
+  return {
+    bucketKey: params.bucketKey,
+    date: params.date,
+    dayShort: params.shortLabel,
+    dayLabel: params.fullLabel,
+    shortLabel: params.shortLabel,
+    fullLabel: params.fullLabel,
+    githubMinutes: 0,
+    calendarMinutes: 0,
+    driveMinutes: 0,
+    manualMinutes: 0,
+    githubHours: 0,
+    calendarHours: 0,
+    driveHours: 0,
+    manualHours: 0,
+    totalMinutes: 0,
+    totalHours: 0,
+    acceptedCount: 0,
+    pendingCount: 0,
+    densityScore: 0,
+    hasDensityFlag: false,
+    reasons: [],
+    nudgeDismissedAt: null,
+  };
+}
+
+const DAILY_SOURCE_BUCKETS = [
+  { key: "github", shortLabel: "GitHub", fullLabel: "Coding (GitHub)" },
+  { key: "calendar", shortLabel: "Calendar", fullLabel: "Rapat (Calendar)" },
+  { key: "drive", shortLabel: "Drive", fullLabel: "Dokumen (Drive)" },
+  { key: "manual", shortLabel: "Manual", fullLabel: "Aktivitas Manual" },
+] as const;
+
+function buildInitialBuckets(
+  period: SummaryPeriod,
+  periodStart: string,
+  totalDaysInPeriod: number
+): Map<string, SummaryBucket> {
+  const bucketMap = new Map<string, SummaryBucket>();
+
+  if (period === "daily") {
+    for (const src of DAILY_SOURCE_BUCKETS) {
+      bucketMap.set(
+        src.key,
+        createEmptyBucket({
+          bucketKey: src.key,
+          date: periodStart,
+          shortLabel: src.shortLabel,
+          fullLabel: src.fullLabel,
+        })
+      );
+    }
+    return bucketMap;
+  }
+
+  if (period === "weekly" || period === "monthly") {
+    for (let i = 0; i < totalDaysInPeriod; i += 1) {
+      const date = shiftIsoDate(periodStart, i);
+      const shortLabel =
+        period === "weekly" ? formatDayShort(date) : String(Number(date.slice(8, 10)));
+      const fullLabel = `${formatDayLabel(date)} (${date})`;
+      bucketMap.set(
+        date,
+        createEmptyBucket({
+          bucketKey: date,
+          date,
+          shortLabel,
+          fullLabel,
+        })
+      );
+    }
+    return bucketMap;
+  }
+
+  // Yearly: 12 month buckets (YYYY-01 .. YYYY-12)
+  const year = Number(periodStart.slice(0, 4));
+  for (let m = 0; m < 12; m += 1) {
+    const monthStr = String(m + 1).padStart(2, "0");
+    const key = `${year}-${monthStr}`;
+    bucketMap.set(
+      key,
+      createEmptyBucket({
+        bucketKey: key,
+        date: `${key}-01`,
+        shortLabel: formatMonthShort(m, year),
+        fullLabel: formatMonthLong(m, year),
+      })
+    );
+  }
+  return bucketMap;
+}
+
+function resolveBucketKey(
+  period: SummaryPeriod,
+  workDate: string,
+  source?: string
+): string {
+  if (period === "daily") {
+    if (source === "github" || source === "calendar" || source === "drive") {
+      return source;
+    }
+    return "manual";
+  }
+  if (period === "yearly") {
+    return workDate.slice(0, 7);
+  }
+  return workDate;
+}
+
+export async function getPeriodSummaryForUser(opts: {
   userId: string;
+  period?: SummaryPeriod;
   startDate?: string;
   db?: DbInstance;
   now?: Date;
-}): Promise<WeeklySummaryData> {
+}): Promise<PeriodSummaryData> {
   const db = opts.db ?? getDb();
   const now = opts.now ?? new Date();
+  const period: SummaryPeriod = opts.period ?? "weekly";
 
   const [userRow] = await db
     .select({ timezone: users.timezone })
@@ -136,13 +280,17 @@ export async function getWeeklySummaryForUser(opts: {
 
   const timezone = userRow?.timezone ?? "Asia/Jakarta";
   const todayLocal = formatLocalWorkDate(now, timezone);
-  const currentWeekStart = getMondayOfIsoWeek(todayLocal);
 
-  const weekStart =
+  const currentBounds = getPeriodBounds(period, todayLocal);
+  const anchorDate =
     opts.startDate && ISO_DATE_RE.test(opts.startDate)
       ? opts.startDate
-      : currentWeekStart;
-  const weekEnd = shiftIsoDate(weekStart, 6);
+      : todayLocal;
+  const activeBounds = getPeriodBounds(period, anchorDate);
+
+  const periodStart = activeBounds.start;
+  const periodEnd = activeBounds.end;
+  const totalDaysInPeriod = activeBounds.totalDays;
 
   const [internshipRow] = await db
     .select({ targetHoursPerWeek: internships.targetHoursPerWeek })
@@ -151,35 +299,14 @@ export async function getWeeklySummaryForUser(opts: {
     .limit(1);
 
   const targetHoursPerWeek = internshipRow?.targetHoursPerWeek ?? 40;
-
-  // Build 7 consecutive date buckets
-  const dateList = Array.from({ length: 7 }, (_, i) =>
-    shiftIsoDate(weekStart, i)
+  const targetHoursForPeriod = computePeriodTargetHours(
+    period,
+    targetHoursPerWeek,
+    periodStart,
+    periodEnd
   );
-  const dayMap = new Map<string, WeeklyTimelineDay>();
-  for (const date of dateList) {
-    dayMap.set(date, {
-      date,
-      dayShort: formatDayShort(date),
-      dayLabel: formatDayLabel(date),
-      githubMinutes: 0,
-      calendarMinutes: 0,
-      driveMinutes: 0,
-      manualMinutes: 0,
-      githubHours: 0,
-      calendarHours: 0,
-      driveHours: 0,
-      manualHours: 0,
-      totalMinutes: 0,
-      totalHours: 0,
-      acceptedCount: 0,
-      pendingCount: 0,
-      densityScore: 0,
-      hasDensityFlag: false,
-      reasons: [],
-      nudgeDismissedAt: null,
-    });
-  }
+
+  const bucketMap = buildInitialBuckets(period, periodStart, totalDaysInPeriod);
 
   const draftRows = await db
     .select({
@@ -194,8 +321,8 @@ export async function getWeeklySummaryForUser(opts: {
       and(
         eq(draftEntries.userId, opts.userId),
         ne(draftEntries.status, "dismissed"),
-        gte(draftEntries.workDate, weekStart),
-        lte(draftEntries.workDate, weekEnd)
+        gte(draftEntries.workDate, periodStart),
+        lte(draftEntries.workDate, periodEnd)
       )
     );
 
@@ -204,29 +331,25 @@ export async function getWeeklySummaryForUser(opts: {
   let pendingCount = 0;
 
   for (const row of draftRows) {
-    const bucket = dayMap.get(row.workDate);
-    if (!bucket) continue;
-
+    const bucketKey = resolveBucketKey(period, row.workDate, row.source);
+    const bucket = bucketMap.get(bucketKey);
     const mins = Math.max(0, row.durationMinutes);
-    if (row.source === "github") bucket.githubMinutes += mins;
-    else if (row.source === "calendar") bucket.calendarMinutes += mins;
-    else if (row.source === "drive") bucket.driveMinutes += mins;
-    else bucket.manualMinutes += mins;
 
-    bucket.totalMinutes += mins;
+    if (bucket) {
+      if (row.source === "github") bucket.githubMinutes += mins;
+      else if (row.source === "calendar") bucket.calendarMinutes += mins;
+      else if (row.source === "drive") bucket.driveMinutes += mins;
+      else bucket.manualMinutes += mins;
+
+      bucket.totalMinutes += mins;
+      if (row.status === "accepted") bucket.acceptedCount += 1;
+      else if (row.status === "pending") bucket.pendingCount += 1;
+      if (row.hasDensityFlag) bucket.hasDensityFlag = true;
+    }
+
     totalMinutes += mins;
-
-    if (row.status === "accepted") {
-      bucket.acceptedCount += 1;
-      acceptedCount += 1;
-    } else if (row.status === "pending") {
-      bucket.pendingCount += 1;
-      pendingCount += 1;
-    }
-
-    if (row.hasDensityFlag) {
-      bucket.hasDensityFlag = true;
-    }
+    if (row.status === "accepted") acceptedCount += 1;
+    else if (row.status === "pending") pendingCount += 1;
   }
 
   const signalRows = await db
@@ -241,8 +364,8 @@ export async function getWeeklySummaryForUser(opts: {
     .where(
       and(
         eq(wellbeingSignals.userId, opts.userId),
-        gte(wellbeingSignals.signalDate, weekStart),
-        lte(wellbeingSignals.signalDate, weekEnd)
+        gte(wellbeingSignals.signalDate, periodStart),
+        lte(wellbeingSignals.signalDate, periodEnd)
       )
     )
     .orderBy(asc(wellbeingSignals.signalDate));
@@ -253,15 +376,28 @@ export async function getWeeklySummaryForUser(opts: {
   const triggeredAgg = new Map<DensityRuleCode, WeeklyTriggeredSummaryItem>();
 
   for (const sig of signalRows) {
-    const bucket = dayMap.get(sig.signalDate);
     const clampedScore = Math.max(0, Math.min(3, sig.score)) as 0 | 1 | 2 | 3;
 
-    if (bucket) {
-      bucket.densityScore = clampedScore;
-      bucket.reasons = sig.reasons ?? [];
-      bucket.nudgeDismissedAt = sig.nudgeDismissedAt
-        ? sig.nudgeDismissedAt.toISOString()
-        : null;
+    if (period === "weekly" || period === "monthly") {
+      const bucket = bucketMap.get(sig.signalDate);
+      if (bucket) {
+        bucket.densityScore = clampedScore;
+        bucket.reasons = sig.reasons ?? [];
+        bucket.nudgeDismissedAt = sig.nudgeDismissedAt
+          ? sig.nudgeDismissedAt.toISOString()
+          : null;
+      }
+    } else if (period === "yearly") {
+      const bucket = bucketMap.get(sig.signalDate.slice(0, 7));
+      if (bucket && clampedScore > bucket.densityScore) {
+        bucket.densityScore = clampedScore;
+      }
+    } else if (period === "daily") {
+      for (const bucket of bucketMap.values()) {
+        if (clampedScore > bucket.densityScore) {
+          bucket.densityScore = clampedScore;
+        }
+      }
     }
 
     if (clampedScore > peakScore) {
@@ -331,30 +467,34 @@ export async function getWeeklySummaryForUser(opts: {
   const latestActiveWeekStart = latestWorkDate
     ? getMondayOfIsoWeek(latestWorkDate)
     : null;
+  const latestActivePeriodStart = latestWorkDate
+    ? getPeriodBounds(period, latestWorkDate).start
+    : null;
+
   const syncStatus = await getUserSyncStatusPayload(opts.userId, {
     db,
     nowMs: now.getTime(),
   });
 
-  const days = dateList.map((date) => {
-    const bucket = dayMap.get(date)!;
-    return {
-      ...bucket,
-      githubHours: minutesToHours(bucket.githubMinutes),
-      calendarHours: minutesToHours(bucket.calendarMinutes),
-      driveHours: minutesToHours(bucket.driveMinutes),
-      manualHours: minutesToHours(bucket.manualMinutes),
-      totalHours: minutesToHours(bucket.totalMinutes),
-    };
-  });
+  const buckets = Array.from(bucketMap.values()).map((bucket) => ({
+    ...bucket,
+    githubHours: minutesToHours(bucket.githubMinutes),
+    calendarHours: minutesToHours(bucket.calendarMinutes),
+    driveHours: minutesToHours(bucket.driveMinutes),
+    manualHours: minutesToHours(bucket.manualMinutes),
+    totalHours: minutesToHours(bucket.totalMinutes),
+  }));
 
   return {
-    weekStart,
-    weekEnd,
-    currentWeekStart,
+    period,
+    periodStart,
+    periodEnd,
+    currentPeriodStart: currentBounds.start,
+    totalDaysInPeriod,
     timezone,
     targetHoursPerWeek,
-    days,
+    targetHoursForPeriod,
+    buckets,
     totalMinutes,
     totalHours: minutesToHours(totalMinutes),
     acceptedCount,
@@ -373,8 +513,44 @@ export async function getWeeklySummaryForUser(opts: {
       earliestWorkDate,
       latestWorkDate,
       latestActiveWeekStart,
+      latestActivePeriodStart,
     },
     syncStatus,
+  };
+}
+
+export async function getWeeklySummaryForUser(opts: {
+  userId: string;
+  startDate?: string;
+  db?: DbInstance;
+  now?: Date;
+}): Promise<WeeklySummaryData> {
+  const result = await getPeriodSummaryForUser({
+    userId: opts.userId,
+    period: "weekly",
+    startDate: opts.startDate,
+    db: opts.db,
+    now: opts.now,
+  });
+
+  return {
+    weekStart: result.periodStart,
+    weekEnd: result.periodEnd,
+    currentWeekStart: result.currentPeriodStart,
+    timezone: result.timezone,
+    targetHoursPerWeek: result.targetHoursPerWeek,
+    days: result.buckets,
+    totalMinutes: result.totalMinutes,
+    totalHours: result.totalHours,
+    acceptedCount: result.acceptedCount,
+    pendingCount: result.pendingCount,
+    peakScore: result.peakScore,
+    activeSignalDays: result.activeSignalDays,
+    triggeredSummary: result.triggeredSummary,
+    undismissedSignalDates: result.undismissedSignalDates,
+    nudgeVisible: result.nudgeVisible,
+    allTimeSummary: result.allTimeSummary,
+    syncStatus: result.syncStatus,
   };
 }
 

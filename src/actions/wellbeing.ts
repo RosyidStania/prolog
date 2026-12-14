@@ -10,6 +10,7 @@ import type { ActionResult } from "@/types/contracts";
 
 function safeRevalidateWeekly() {
   try {
+    revalidatePath("/summary");
     revalidatePath("/summary/weekly");
   } catch {
     // Ignore outside Next.js request context (e.g. Vitest)

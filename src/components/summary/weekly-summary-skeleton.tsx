@@ -1,6 +1,6 @@
 export function WeeklySummarySkeleton() {
   return (
-    <div aria-busy="true" aria-label="Memuat ringkasan mingguan" className="space-y-6">
+    <div aria-busy="true" aria-label="Memuat ringkasan" className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-border pb-6">
         <div className="space-y-2.5">
           <div className="h-3.5 w-36 rounded bg-muted animate-pulse" />
