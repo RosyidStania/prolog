@@ -232,7 +232,7 @@ export function ManualActivityDialog({
               Tambah Aktivitas Manual
             </h2>
             <p className="mt-1 text-xs text-muted-foreground">
-              Catat pekerjaan atau rapat langsung ke logbook hari ini.
+              Catat aktivitas atau rapat langsung ke daftar hari ini.
             </p>
           </div>
           <button
@@ -368,7 +368,7 @@ export function ManualActivityDialog({
               maxLength={500}
               value={impactNote}
               onChange={(e) => setImpactNote(e.target.value)}
-              placeholder="Hasil konkret atau catatan singkat untuk logbook"
+              placeholder="Hasil konkret atau catatan singkat"
               className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
           </div>
@@ -381,7 +381,7 @@ export function ManualActivityDialog({
               className="h-4 w-4 shrink-0 accent-primary"
             />
             <span>
-              Simpan sebagai draf dulu (tinjau nanti sebelum masuk logbook)
+              Simpan sebagai draf dulu (tinjau nanti)
             </span>
           </label>
 
@@ -413,7 +413,7 @@ export function ManualActivityDialog({
                 ? "Menyimpan..."
                 : saveAsDraft
                   ? "Simpan sebagai Draf"
-                  : "Simpan ke Logbook"}
+                  : "Simpan Catatan"}
             </button>
           </div>
         </form>

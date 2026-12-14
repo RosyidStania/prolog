@@ -218,10 +218,10 @@ function OnboardingContent() {
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setProfileError(data.error ?? "Gagal menyimpan profil magang.");
+        setProfileError(data.error ?? "Gagal menyimpan profil.");
         return;
       }
-      toast("Profil magang tersimpan.");
+      toast("Profil tersimpan.");
       setStep(2);
     } catch {
       setProfileError("Tidak dapat terhubung ke server.");
@@ -471,7 +471,7 @@ function OnboardingContent() {
   }
 
   const steps: Array<{ id: WizardStep; label: string }> = [
-    { id: 1, label: "1. Profil Magang" },
+    { id: 1, label: "1. Profil Kerja" },
     { id: 2, label: "2. Tautan GitHub" },
     { id: 3, label: "3. Tautan Google" },
   ];
@@ -604,10 +604,10 @@ function OnboardingContent() {
               Langkah 1 dari 3
             </p>
             <h2 className="text-lg font-semibold tracking-tight text-foreground mt-1">
-              Profil Magang &amp; Target Jam Mingguan
+              Profil Kerja &amp; Target Jam Mingguan
             </h2>
             <p className="text-xs sm:text-sm text-muted-foreground mt-1 leading-relaxed">
-              Digunakan untuk header laporan logbook Excel (.xlsx) dan evaluasi
+              Digunakan untuk header laporan Excel (.xlsx) dan evaluasi
               sinyal kepadatan sesuai zona waktu Anda.
             </p>
           </div>
@@ -627,7 +627,7 @@ function OnboardingContent() {
                 htmlFor="companyName"
                 className="text-[11px] font-medium uppercase tracking-wider text-text-secondary"
               >
-                Nama perusahaan / instansi
+                Organisasi / Tim
               </label>
               <input
                 id="companyName"
@@ -635,7 +635,7 @@ function OnboardingContent() {
                 required
                 value={companyName}
                 onChange={(e) => setCompanyName(e.target.value)}
-                placeholder="Contoh: PT Prolog Nusantara"
+                placeholder="Contoh: Tim Produk / PT Prolog"
                 className={STUDIO_INPUT_CLASS}
               />
             </div>
@@ -645,7 +645,7 @@ function OnboardingContent() {
                 htmlFor="position"
                 className="text-[11px] font-medium uppercase tracking-wider text-text-secondary"
               >
-                Posisi / peran magang
+                Peran / Posisi
               </label>
               <input
                 id="position"
@@ -653,7 +653,7 @@ function OnboardingContent() {
                 required
                 value={position}
                 onChange={(e) => setPosition(e.target.value)}
-                placeholder="Contoh: Software Engineering Intern"
+                placeholder="Contoh: Software Engineer"
                 className={STUDIO_INPUT_CLASS}
               />
             </div>
@@ -663,7 +663,7 @@ function OnboardingContent() {
                 htmlFor="supervisorName"
                 className="text-[11px] font-medium uppercase tracking-wider text-text-secondary"
               >
-                Nama pembimbing (opsional)
+                Penanggung jawab (opsional)
               </label>
               <input
                 id="supervisorName"
@@ -785,9 +785,8 @@ function OnboardingContent() {
                   Tautan GitHub &amp; Pilih Repository
                 </h2>
                 <p className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-lg leading-relaxed">
-                  Login aplikasi sebelumnya hanya untuk masuk akun. Tautkan satu
-                  atau lebih akun GitHub di sini agar Prolog bisa menarik judul
-                  commit, pull request, dan issue dari repository magang pilihan
+                  Tautkan satu atau lebih akun GitHub agar Prolog dapat menarik
+                  judul commit, pull request, dan issue dari repository pilihan
                   Anda (tanpa isi kode).
                 </p>
               </div>
@@ -898,7 +897,7 @@ function OnboardingContent() {
                   <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
                     {hasPrivateScope
                       ? "Repository privat ditandai dengan badge Private. Prolog tetap hanya membaca judul commit dan PR tanpa isi kode."
-                      : "Secara bawaan hanya repository publik yang tampil. Aktifkan izin tambahan bila repository magang Anda bersifat privat."}
+                      : "Secara bawaan hanya repository publik yang tampil. Aktifkan izin tambahan bila repository Anda bersifat privat."}
                   </p>
                 </div>
                 {!hasPrivateScope && (
@@ -942,8 +941,8 @@ function OnboardingContent() {
 
               {selectedRepos.size === 0 && !loadingRepos && (
                 <p className="rounded-lg border border-[var(--signal-border)] bg-[var(--signal-bg)] px-4 py-3 text-xs text-[var(--signal-fg)]">
-                  Pilih minimal 1 repository magang agar commit dan pull request
-                  dapat ditarik saat sinkronisasi.
+                  Pilih minimal 1 repository agar commit dan pull request dapat
+                  ditarik saat sinkronisasi.
                 </p>
               )}
 
@@ -1054,9 +1053,9 @@ function OnboardingContent() {
                   Tautan Google Calendar &amp; Drive
                 </h2>
                 <p className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-lg leading-relaxed">
-                  Tautkan akun Google pribadi maupun kantor/kampus, lalu pilih
-                  layanan yang ingin dicatat (tanpa mengunduh isi dokumen dan
-                  nol akses Gmail).
+                  Tautkan akun Google pribadi maupun kerja, lalu pilih layanan
+                  yang ingin dicatat (tanpa mengunduh isi dokumen dan nol akses
+                  Gmail).
                 </p>
               </div>
             </div>
@@ -1220,8 +1219,8 @@ export default function OnboardingPage() {
 
       <main className="flex-1 mx-auto w-full max-w-4xl px-4 sm:px-8 py-8 sm:py-10">
         <StudioPageHeader
-          title="Setup Magang"
-          subtitle="Lengkapi profil magang dan tautkan sumber aktivitas (opsional, hanya metadata judul & waktu)."
+          title="Setup Awal"
+          subtitle="Lengkapi profil dan tautkan sumber aktivitas (opsional, hanya metadata judul & waktu)."
         />
 
         <Suspense fallback={<OnboardingSkeleton />}>

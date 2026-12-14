@@ -30,14 +30,14 @@ export const CUSTOM_FIELD_PRESETS: ReadonlyArray<{
   label: string;
   placeholder: string;
 }> = [
-  { key: "nim", label: "NIM", placeholder: "L0123045" },
-  { key: "prodi", label: "Program Studi", placeholder: "Informatika" },
-  { key: "fakultas", label: "Fakultas", placeholder: "Teknologi Informasi" },
-  { key: "divisi", label: "Divisi / Unit", placeholder: "Product Engineering" },
+  { key: "id_anggota", label: "ID / Kode", placeholder: "USR-0123" },
+  { key: "proyek", label: "Proyek / Program", placeholder: "Platform Web" },
+  { key: "departemen", label: "Departemen / Unit", placeholder: "Engineering" },
+  { key: "tim", label: "Tim", placeholder: "Core Product" },
   {
-    key: "dosen_pembimbing",
-    label: "Dosen Pembimbing",
-    placeholder: "Dr. Ahmad Fauzi",
+    key: "penanggung_jawab",
+    label: "Penanggung Jawab",
+    placeholder: "Nama Koordinator",
   },
 ];
 
@@ -62,7 +62,7 @@ export const customFieldItemSchema = z.object({
 
 export const customFieldsArraySchema = z
   .array(customFieldItemSchema)
-  .max(10, "Maksimal 10 variabel header custom prodi.")
+  .max(10, "Maksimal 10 variabel header kustom.")
   .refine(
     (items) => new Set(items.map((item) => item.key)).size === items.length,
     "Setiap key variabel header harus unik."
@@ -337,8 +337,8 @@ export function describeTemplateVariable(
   const customMatch = variable.match(CUSTOM_VARIABLE_RE);
   if (customMatch) {
     const found = customFields.find((f) => f.key === customMatch[1]);
-    return found?.label ? `Info Prodi: ${found.label}` : "Info Header Prodi";
+    return found?.label ? `Info Header: ${found.label}` : "Info Header";
   }
 
-  return "Kolom logbook";
+  return "Kolom laporan";
 }

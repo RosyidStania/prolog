@@ -24,9 +24,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Prolog | SDG Digital Wellbeing Internship Log",
+  title: "Prolog | Log Aktivitas & Ritme Kerja",
   description:
-    "Ruang kerja logbook magang otomatis berbasis metadata untuk mahasiswa dengan deteksi sinyal kepadatan kerja (UN SDG 3) dan export Excel (.xlsx) sesuai format prodi.",
+    "Ruang kerja pencatatan aktivitas otomatis berbasis metadata dengan deteksi kepadatan kerja dan export Excel (.xlsx) yang dapat disesuaikan.",
 };
 
 const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("prolog-theme");if(t==="light"||t==="dark"){document.documentElement.dataset.theme=t;}}catch(e){}})();`;

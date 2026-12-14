@@ -6,7 +6,7 @@ import { StudioPublicHeader } from "@/components/studio/studio-public-header";
 export const metadata: Metadata = {
   title: "Kebijakan Privasi | Prolog",
   description:
-    "Kebijakan privasi Prolog (Project Log) mengenai autentikasi Google, sinkronisasi metadata kerja, enkripsi token, dan kontrol data mahasiswa.",
+    "Kebijakan privasi Prolog (Project Log) mengenai autentikasi Google, sinkronisasi metadata kerja, enkripsi token, dan kontrol data pengguna.",
 };
 
 const PRIVACY_SECTIONS = [
@@ -14,7 +14,7 @@ const PRIVACY_SECTIONS = [
     id: "01",
     title: "Identitas & Ruang Lingkup Layanan",
     paragraphs: [
-      "Prolog (Project Log) adalah aplikasi logbook magang mahasiswa yang merangkum aktivitas kerja dari sumber yang dipilih mahasiswa menjadi draf logbook harian dan memantau kepadatan jam kerja.",
+      "Prolog (Project Log) adalah aplikasi log aktivitas yang merangkum aktivitas kerja dari sumber pilihan Anda menjadi draf harian dan memantau kepadatan jam kerja.",
       "Kebijakan ini menjelaskan data apa saja yang diakses saat Anda masuk menggunakan akun Google atau menautkan sumber kerja, bagaimana data tersebut dilindungi, serta bagaimana Anda dapat mengendalikannya.",
     ],
   },
@@ -23,14 +23,14 @@ const PRIVACY_SECTIONS = [
     title: "Data yang Diakses saat Masuk dengan Google",
     paragraphs: [
       "Saat Anda memilih masuk atau mendaftar dengan Google, Prolog hanya meminta cakupan identitas dasar (openid, email, dan profil) untuk mengenali akun Anda dan membuat sesi masuk yang aman.",
-      "Proses autentikasi login dipisahkan dari tautan sumber data magang. Login dengan Google tidak otomatis mengakses kalender, berkas Drive, maupun email Anda.",
+      "Proses autentikasi login dipisahkan dari tautan sumber aktivitas. Login dengan Google tidak otomatis mengakses kalender, berkas Drive, maupun email Anda.",
     ],
   },
   {
     id: "03",
     title: "Integrasi Sumber Kerja Opsional (Metadata Saja)",
     paragraphs: [
-      "Jika Anda menautkan Google Calendar atau Google Drive melalui halaman Onboarding atau Pengaturan, Prolog hanya membaca metadata yang diperlukan untuk menyusun draf aktivitas, seperti judul acara, waktu mulai dan selesai, serta nama dan waktu ubah berkas (calendar.readonly dan drive.metadata.readonly).",
+      "Jika Anda menautkan Google Calendar atau Google Drive melalui halaman Setup Awal atau Pengaturan, Prolog hanya membaca metadata yang diperlukan untuk menyusun draf aktivitas, seperti judul acara, waktu mulai dan selesai, serta nama dan waktu ubah berkas (calendar.readonly dan drive.metadata.readonly).",
       "Prolog tidak pernah meminta izin Gmail, tidak membaca isi email, tidak membaca isi dokumen Drive, dan tidak mengambil isi kode sumber maupun diff commit GitHub.",
     ],
   },
@@ -39,7 +39,7 @@ const PRIVACY_SECTIONS = [
     title: "Penyimpanan, Enkripsi, dan Retensi Data",
     paragraphs: [
       "Token OAuth yang ditautkan disimpan dalam bentuk terenkripsi menggunakan AES-256-GCM sebelum disimpan di basis data. Data aktivitas yang ditarik dari sumber eksternal tunduk pada kebijakan retensi 90 hari dan diisolasi per akun pengguna.",
-      "Prolog tidak menjual, menyewakan, atau membagikan data aktivitas maupun identitas Anda kepada pihak ketiga, pengiklan, atau mentor/dosen eksternal tanpa persetujuan Anda melalui file ekspor yang Anda unduh sendiri.",
+      "Prolog tidak menjual, menyewakan, atau membagikan data aktivitas maupun identitas Anda kepada pihak ketiga, pengiklan, atau pihak eksternal tanpa persetujuan Anda melalui file ekspor yang Anda unduh sendiri.",
     ],
   },
   {
@@ -71,7 +71,7 @@ export default function PrivacyPolicyPage() {
         <article className="space-y-8">
           <StudioPageHeader
             title="Kebijakan Privasi"
-            subtitle="Diperbarui 14 Desember 2026. Prolog hanya mencatat metadata aktivitas untuk logbook magang, tanpa membaca isi kode, dokumen, atau email."
+            subtitle="Diperbarui 14 Desember 2026. Prolog hanya mencatat metadata aktivitas untuk log kerja, tanpa membaca isi kode, dokumen, atau email."
             className="border-b border-border pb-6"
           />
 
@@ -121,8 +121,7 @@ export default function PrivacyPolicyPage() {
       <footer className="border-t border-border bg-surface-subtle">
         <div className="mx-auto flex max-w-4xl flex-col gap-3 px-4 sm:px-8 py-6 text-xs text-text-secondary sm:flex-row sm:items-center sm:justify-between">
           <p>
-            Prolog (Project Log) · Logbook Magang &amp; Kesejahteraan Digital UN
-            SDG 3
+            Prolog (Project Log) · Log Aktivitas &amp; Ritme Kerja
           </p>
           <div className="flex flex-wrap items-center gap-4">
             <Link

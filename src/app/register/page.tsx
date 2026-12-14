@@ -26,9 +26,9 @@ export default function RegisterPage() {
   const statusBannerMessage =
     oauthStatus ??
     (authPhase === "submitting"
-      ? "Membuat akun mahasiswa..."
+      ? "Membuat akun..."
       : authPhase === "redirecting"
-        ? "Akun dibuat, menyiapkan onboarding..."
+        ? "Akun dibuat, menyiapkan ruang kerja..."
         : null);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -120,8 +120,8 @@ export default function RegisterPage() {
   return (
     <AuthFrame
       eyebrow="Pendaftaran Baru"
-      title="Buat akun mahasiswa"
-      subtitle="Satu akun pribadi untuk logbook magang otomatis tanpa pelacakan mentor."
+      title="Buat akun baru"
+      subtitle="Satu akun pribadi untuk pencatatan aktivitas otomatis tanpa pelacakan pihak eksternal."
       footer={
         <p className="text-center text-sm text-muted-foreground">
           Sudah punya akun?{" "}
@@ -191,7 +191,7 @@ export default function RegisterPage() {
                   disabled={isBusy}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Nama mahasiswa"
+                  placeholder="Nama lengkap"
                   className="min-h-[44px] rounded-md border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                 />
               </div>
@@ -201,7 +201,7 @@ export default function RegisterPage() {
                   htmlFor="register-email"
                   className="text-xs font-medium text-foreground"
                 >
-                  Email mahasiswa
+                  Email
                 </label>
                 <input
                   id="register-email"
@@ -212,7 +212,7 @@ export default function RegisterPage() {
                   disabled={isBusy}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="nama@kampus.ac.id"
+                  placeholder="nama@domain.com"
                   className="min-h-[44px] rounded-md border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                 />
               </div>

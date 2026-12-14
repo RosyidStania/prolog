@@ -48,15 +48,15 @@ function getCaptionText(
   periodEnd: string
 ): string {
   if (period === "daily") {
-    return `Distribusi jam aktivitas magang harian per sumber (${periodStart})`;
+    return `Distribusi jam aktivitas harian per sumber (${periodStart})`;
   }
   if (period === "weekly") {
-    return `Distribusi jam aktivitas magang 7 hari (${periodStart} sampai ${periodEnd})`;
+    return `Distribusi jam aktivitas 7 hari (${periodStart} sampai ${periodEnd})`;
   }
   if (period === "monthly") {
-    return `Distribusi jam aktivitas magang bulanan (${periodStart} sampai ${periodEnd})`;
+    return `Distribusi jam aktivitas bulanan (${periodStart} sampai ${periodEnd})`;
   }
-  return `Distribusi jam aktivitas magang tahunan per bulan (${periodStart.slice(0, 4)})`;
+  return `Distribusi jam aktivitas tahunan per bulan (${periodStart.slice(0, 4)})`;
 }
 
 function getBucketColumnLabel(period: SummaryPeriod): string {

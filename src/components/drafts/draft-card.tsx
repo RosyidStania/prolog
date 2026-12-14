@@ -178,7 +178,7 @@ function DraftInlineEditor({
           maxLength={500}
           value={summaryInput}
           onChange={(e) => setSummaryInput(e.target.value)}
-          placeholder="Ringkasan singkat aktivitas untuk logbook"
+          placeholder="Ringkasan singkat aktivitas"
           className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
       </div>
@@ -197,7 +197,7 @@ function DraftInlineEditor({
           maxLength={500}
           value={impactInput}
           onChange={(e) => setImpactInput(e.target.value)}
-          placeholder="Tuliskan dampak atau hasil konkret aktivitas ini untuk logbook"
+          placeholder="Tuliskan dampak atau hasil konkret aktivitas ini"
           className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
       </div>

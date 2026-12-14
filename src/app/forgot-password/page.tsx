@@ -18,7 +18,7 @@ export default function ForgotPasswordPage() {
     setError(null);
 
     if (!email.trim()) {
-      setError("Masukkan alamat email mahasiswa Anda.");
+      setError("Masukkan alamat email Anda.");
       return;
     }
 
@@ -59,7 +59,7 @@ export default function ForgotPasswordPage() {
     <AuthFrame
       eyebrow="Pemulihan Akun"
       title="Reset kata sandi"
-      subtitle="Masukkan email mahasiswa yang terdaftar untuk menerima tautan pengaturan ulang kata sandi."
+      subtitle="Masukkan email terdaftar untuk menerima tautan pengaturan ulang kata sandi."
       footer={
         <p className="text-center text-sm text-muted-foreground">
           Ingat kata sandi Anda?{" "}
@@ -100,7 +100,7 @@ export default function ForgotPasswordPage() {
               htmlFor="forgot-email"
               className="text-xs font-medium text-foreground"
             >
-              Email mahasiswa
+              Email
             </label>
             <input
               id="forgot-email"
@@ -111,7 +111,7 @@ export default function ForgotPasswordPage() {
               disabled={submitting}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="nama@kampus.ac.id"
+              placeholder="nama@domain.com"
               className="min-h-[44px] rounded-md border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
             />
           </div>

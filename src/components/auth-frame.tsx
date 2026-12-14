@@ -32,7 +32,7 @@ export function AuthFrame({
           <aside className="hidden lg:block space-y-6 pr-6">
             <div className="space-y-3">
               <h2 className="text-3xl font-bold tracking-tight text-foreground leading-tight">
-                Ruang kerja logbook magang yang tenang dan menjaga privasi.
+                Ruang kerja pencatatan aktivitas yang tenang dan menjaga privasi.
               </h2>
               <p className="text-sm text-muted-foreground leading-relaxed">
                 Otomatiskan draf harian dari jejak GitHub, Google Calendar, dan
@@ -58,7 +58,7 @@ export function AuthFrame({
                 />
                 <span>
                   Nol akses Gmail, tanpa gamifikasi toksik, dan terenkripsi
-                  AES-256-GCM per mahasiswa.
+                  AES-256-GCM per pengguna.
                 </span>
               </li>
             </ul>

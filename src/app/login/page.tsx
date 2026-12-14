@@ -180,7 +180,7 @@ function LoginForm() {
             htmlFor="login-email"
             className="text-xs font-medium text-foreground"
           >
-            Email mahasiswa
+            Email
           </label>
           <input
             id="login-email"
@@ -191,7 +191,7 @@ function LoginForm() {
             disabled={isBusy}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="nama@kampus.ac.id"
+            placeholder="nama@domain.com"
             className="min-h-[44px] rounded-md border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
           />
         </div>
@@ -249,9 +249,9 @@ function LoginForm() {
 export default function LoginPage() {
   return (
     <AuthFrame
-      eyebrow="Akses Mahasiswa"
+      eyebrow="Masuk Akun"
       title="Masuk ke akun Anda"
-      subtitle="Catat aktivitas magang harian dan pantau kepadatan kerja Anda dengan tenang."
+      subtitle="Catat aktivitas harian dan pantau kepadatan kerja Anda dengan tenang."
       footer={
         <p className="text-center text-sm text-muted-foreground">
           Belum punya akun?{" "}
@@ -278,8 +278,8 @@ export default function LoginPage() {
           className="w-full"
         />
         <p className="text-[11px] text-text-secondary leading-relaxed">
-          Memuat contoh aktivitas GitHub, Calendar, sinyal kepadatan SDG 3, dan
-          laporan Excel Prodi.
+          Memuat contoh aktivitas GitHub, Calendar, sinyal kepadatan kerja, dan
+          laporan Excel.
         </p>
       </div>
     </AuthFrame>

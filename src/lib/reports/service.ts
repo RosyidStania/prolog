@@ -144,7 +144,7 @@ export async function getReportsScreenDataForUser(
     .where(eq(users.id, opts.userId))
     .limit(1);
 
-  const studentName = userRow?.name ?? "Mahasiswa";
+  const studentName = userRow?.name ?? "Pengguna";
   const timezone = userRow?.timezone ?? "Asia/Jakarta";
   const todayLocal = formatLocalWorkDate(now, timezone);
   const defaultStart = shiftIsoDate(todayLocal, -29);
@@ -527,7 +527,7 @@ export async function saveExportTemplateForUser(
 
   if (!existing) {
     throw new Error(
-      "Lengkapi profil magang terlebih dahulu sebelum menyesuaikan format laporan prodi."
+      "Lengkapi profil kerja terlebih dahulu sebelum menyesuaikan format laporan."
     );
   }
 
@@ -583,7 +583,7 @@ export async function saveCustomFieldsForUser(
   if (!parsed.success) {
     throw new Error(
       parsed.error.issues[0]?.message ??
-        "Variabel header custom prodi tidak valid."
+        "Variabel header kustom tidak valid."
     );
   }
 
@@ -596,7 +596,7 @@ export async function saveCustomFieldsForUser(
 
   if (!existing) {
     throw new Error(
-      "Lengkapi dan simpan profil magang terlebih dahulu sebelum menambahkan variabel prodi."
+      "Lengkapi dan simpan profil kerja terlebih dahulu sebelum menambahkan info header."
     );
   }
 
@@ -623,7 +623,7 @@ export async function saveProdiFormatForUser(
   if (!parsedCustom.success) {
     throw new Error(
       parsedCustom.error.issues[0]?.message ??
-        "Informasi kop program studi tidak valid."
+        "Informasi header laporan tidak valid."
     );
   }
 
@@ -631,7 +631,7 @@ export async function saveProdiFormatForUser(
   if (!parsedTemplate.success) {
     throw new Error(
       parsedTemplate.error.issues[0]?.message ??
-        "Pengaturan kolom laporan prodi tidak valid."
+        "Pengaturan kolom laporan tidak valid."
     );
   }
 
@@ -644,7 +644,7 @@ export async function saveProdiFormatForUser(
 
   if (!existing) {
     throw new Error(
-      "Lengkapi dan simpan profil magang terlebih dahulu sebelum menyesuaikan format laporan prodi."
+      "Lengkapi dan simpan profil kerja terlebih dahulu sebelum menyesuaikan format laporan."
     );
   }
 

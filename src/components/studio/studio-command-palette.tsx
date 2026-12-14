@@ -277,7 +277,7 @@ function StudioCommandPalettePanel({
                 setActiveIndex(0);
               }}
               aria-label="Cari halaman atau aksi cepat"
-              placeholder="Cari halaman, logbook, sync, atau tema..."
+              placeholder="Cari halaman, laporan, sync, atau tema..."
               className="min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-text-secondary focus:outline-none"
             />
           </div>

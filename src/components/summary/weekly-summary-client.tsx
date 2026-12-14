@@ -117,7 +117,7 @@ function formatTargetHint(data: PeriodSummaryData): string {
     return `Target harian ~${data.targetHoursForPeriod} jam (dari ${data.targetHoursPerWeek} jam/minggu)`;
   }
   if (data.period === "weekly") {
-    return `Target magang ${data.targetHoursPerWeek} jam/minggu`;
+    return `Target ${data.targetHoursPerWeek} jam/minggu`;
   }
   if (data.period === "monthly") {
     return `Estimasi target ~${data.targetHoursForPeriod} jam (${data.targetHoursPerWeek} jam/minggu)`;

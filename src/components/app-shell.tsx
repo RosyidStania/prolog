@@ -72,14 +72,14 @@ const WORKSPACE_NAV_ITEMS = [
   {
     href: "/reports",
     matchPrefix: "/reports",
-    label: "Logbook & Export",
+    label: "Log & Export",
     shortLabel: "Laporan",
     icon: FileSpreadsheet,
   },
 ] as const;
 
 const SETTINGS_SUB_ITEMS = [
-  { href: "/settings/internship", label: "Profil Magang" },
+  { href: "/settings/internship", label: "Profil Kerja" },
   { href: "/settings/internship?tab=integrations", label: "Integrasi & Repo" },
 ] as const;
 
@@ -237,7 +237,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           };
           if (!cancelled && meData.user?.email) {
             setUserInfo({
-              name: meData.user.name || "Mahasiswa",
+              name: meData.user.name || "Pengguna",
               email: meData.user.email,
             });
           }
@@ -699,7 +699,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               <div className="border-b border-border px-2.5 py-2">
                 <p className="truncate text-sm font-medium text-foreground">
-                  {userInfo?.name ?? "Mahasiswa"}
+                  {userInfo?.name ?? "Pengguna"}
                 </p>
                 <p className="truncate text-xs text-muted-foreground">
                   {userInfo?.email ?? "Akun Prolog"}
@@ -712,7 +712,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   onClick={() => setOpenPopover(null)}
                   className="flex min-h-[44px] items-center rounded-lg px-2.5 text-sm text-foreground transition-colors hover:bg-surface-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  Setup Magang
+                  Setup Awal
                 </Link>
                 <Link
                   href="/privacy"

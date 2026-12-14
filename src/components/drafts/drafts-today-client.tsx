@@ -366,7 +366,7 @@ export function DraftsTodayClient({
         setDrafts((prev) =>
           prev.map((d) => (d.id === draftId ? { ...d, status: "accepted" } : d))
         );
-        toast.success("Draf diterima ke logbook.");
+        toast.success("Draf diterima ke catatan.");
         window.setTimeout(() => {
           setJustAcceptedId((curr) => (curr === draftId ? null : curr));
         }, 350);
@@ -394,7 +394,7 @@ export function DraftsTodayClient({
         )
       );
       setEditingDraftId(null);
-      toast.success(`${res.data.count} draf diterima ke logbook.`);
+      toast.success(`${res.data.count} draf diterima ke catatan.`);
       router.refresh();
     } finally {
       setAcceptingAll(false);
@@ -429,7 +429,7 @@ export function DraftsTodayClient({
       );
       setEditingDraftId(null);
       toast.success(
-        `${res.data.count} draf dari ${res.data.dateCount} tanggal masuk ke Logbook.`
+        `${res.data.count} draf dari ${res.data.dateCount} tanggal disimpan ke Log.`
       );
       router.refresh();
     } finally {
@@ -620,7 +620,7 @@ export function DraftsTodayClient({
       setDrafts((prev) => [res.data, ...prev]);
       setFocusedDraftId(res.data.id);
       if (res.data.status === "accepted") {
-        toast.success("Aktivitas langsung disimpan ke Logbook.");
+        toast.success("Aktivitas langsung disimpan ke catatan.");
         if (pendingDrafts.length === 0) {
           setActiveStatusTab("accepted");
         }
@@ -676,7 +676,7 @@ export function DraftsTodayClient({
         setupReadiness.googleConnectedCount === 0
       ) {
         toast.message(
-          "GitHub sudah terhubung, tetapi belum ada repository magang yang dipilih.",
+          "GitHub sudah terhubung, tetapi belum ada repository yang dipilih.",
           {
             action: {
               label: "Pilih Repo",
@@ -1076,7 +1076,7 @@ export function DraftsTodayClient({
                           )}
                         </span>
                         <span className="text-xs font-medium text-foreground sm:text-sm">
-                          Lengkapi Profil Magang
+                          Lengkapi Profil Kerja
                         </span>
                       </div>
                       {setupReadiness.hasInternshipProfile ? (
@@ -1144,7 +1144,7 @@ export function DraftsTodayClient({
                           )}
                         </span>
                         <span className="text-xs font-medium text-foreground sm:text-sm">
-                          Pilih Repository Magang (Allowlist GitHub)
+                          Pilih Repository (Allowlist GitHub)
                         </span>
                       </div>
                       {setupReadiness.githubConnectedCount > 0 &&
@@ -1250,7 +1250,7 @@ export function DraftsTodayClient({
                         : "text-text-secondary hover:bg-surface-hover hover:text-foreground"
                     )}
                   >
-                    <span>Sudah Masuk Logbook ({acceptedDrafts.length})</span>
+                    <span>Sudah Diterima ({acceptedDrafts.length})</span>
                   </button>
                 </div>
 
@@ -1305,13 +1305,13 @@ export function DraftsTodayClient({
                         {searchQuery.trim()
                           ? `Tidak ada aktivitas menunggu yang cocok dengan "${searchQuery.trim()}".`
                           : isAllDatesView
-                            ? `Semua aktivitas yang tercatat sudah masuk ke Logbook (${acceptedDrafts.length} entri).`
-                            : `Semua aktivitas pada tanggal ini sudah masuk ke Logbook (${acceptedDrafts.length} entri).`}
+                            ? `Semua aktivitas tercatat sudah diterima (${acceptedDrafts.length} entri).`
+                            : `Semua aktivitas pada tanggal ini sudah diterima (${acceptedDrafts.length} entri).`}
                       </p>
                       <p className="mx-auto mt-1.5 max-w-lg text-xs text-muted-foreground sm:text-sm">
                         {searchQuery.trim()
                           ? "Hapus kata kunci pencarian untuk menampilkan kembali seluruh aktivitas."
-                          : "Anda dapat melihat atau mengedit entri yang sudah diterima, atau langsung membuka halaman Logbook & Export Excel."}
+                          : "Anda dapat meninjau ulang entri yang sudah diterima atau membuka halaman Log & Export Excel."}
                       </p>
                       <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
                         {searchQuery.trim() ? (
@@ -1332,7 +1332,7 @@ export function DraftsTodayClient({
                                 className="h-4 w-4"
                                 aria-hidden="true"
                               />
-                              Buka Logbook &amp; Export Excel
+                              Buka Log &amp; Export Excel
                             </Link>
                             <button
                               type="button"
@@ -1404,7 +1404,7 @@ export function DraftsTodayClient({
                       <strong className="font-semibold text-foreground">
                         {acceptedDrafts.length}
                       </strong>{" "}
-                      entri masuk logbook &amp; siap ekspor.
+                      entri diterima &amp; siap ekspor.
                     </p>
                     <Link
                       href="/reports"
@@ -1414,7 +1414,7 @@ export function DraftsTodayClient({
                         className="h-3.5 w-3.5"
                         aria-hidden="true"
                       />
-                      Buka Logbook &amp; Export Excel
+                      Buka Log &amp; Export Excel
                     </Link>
                   </div>
 
@@ -1422,10 +1422,10 @@ export function DraftsTodayClient({
                     <section className="rounded-xl border border-border bg-surface-subtle p-6 text-center">
                       <p className="text-sm font-medium text-foreground">
                         {searchQuery.trim()
-                          ? `Tidak ada entri logbook yang cocok dengan "${searchQuery.trim()}".`
+                          ? `Tidak ada catatan yang cocok dengan "${searchQuery.trim()}".`
                           : isAllDatesView
-                            ? "Belum ada entri yang masuk Logbook dari seluruh tanggal."
-                            : "Belum ada entri yang masuk Logbook pada tanggal ini."}
+                            ? "Belum ada entri diterima dari seluruh tanggal."
+                            : "Belum ada entri diterima pada tanggal ini."}
                       </p>
                       <p className="mt-1 text-xs text-muted-foreground">
                         Tinjau draf yang menunggu atau tambahkan aktivitas baru.
@@ -1506,7 +1506,7 @@ export function DraftsTodayClient({
                         aria-hidden="true"
                       />
                     )}
-                    <span>Ritme Kerja · UN SDG 3</span>
+                    <span>Ritme Kerja</span>
                   </span>
                   <p className="text-xs leading-relaxed text-muted-foreground">
                     {hasDailyDensitySignal

@@ -284,7 +284,7 @@ export default function DevTokensPage() {
                 Panel (12px / xl)
               </p>
               <p className="text-xs text-muted-foreground mt-1">
-                Kontainer strip metrik, tabel logbook, dan kartu form studio.
+                Kontainer strip metrik, tabel laporan, dan kartu form studio.
               </p>
             </div>
             <div className="rounded-lg border border-border bg-card p-4">

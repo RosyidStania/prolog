@@ -41,7 +41,7 @@ export function DemoLoginButton({
       }
 
       setPhase("redirecting");
-      toast.success("Masuk ke akun demo (skenario magang 2 minggu).");
+      toast.success("Masuk ke akun demo (data contoh 2 minggu).");
       router.push(data.redirectTo ?? "/drafts/today");
       router.refresh();
     } catch {

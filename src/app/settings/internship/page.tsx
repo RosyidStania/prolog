@@ -372,10 +372,10 @@ function SettingsContent() {
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        toast.error(data.error ?? "Gagal menyimpan profil magang.");
+        toast.error(data.error ?? "Gagal menyimpan profil.");
         return;
       }
-      toast.success("Profil magang dan zona waktu diperbarui.");
+      toast.success("Profil dan zona waktu diperbarui.");
     } catch {
       toast.error("Tidak dapat terhubung ke server.");
     } finally {
@@ -418,7 +418,7 @@ function SettingsContent() {
                   : "border-transparent text-muted-foreground hover:text-foreground"
               )}
             >
-              Profil Magang
+              Profil Kerja
             </button>
 
             <button
@@ -460,10 +460,10 @@ function SettingsContent() {
           >
             <div className="border-b border-border pb-4">
               <h2 className="text-base font-semibold tracking-tight text-foreground">
-                Profil Magang &amp; Zona Waktu
+                Profil &amp; Zona Waktu
               </h2>
               <p className="mt-1 text-xs text-muted-foreground">
-                Digunakan untuk kop export logbook dan batas waktu lokal.
+                Digunakan untuk header export laporan dan batas waktu lokal.
               </p>
             </div>
 
@@ -473,7 +473,7 @@ function SettingsContent() {
                   htmlFor="s-company"
                   className="text-[11px] font-medium uppercase tracking-wider text-text-secondary"
                 >
-                  Nama instansi / perusahaan
+                  Organisasi / Tim
                 </label>
                 <input
                   id="s-company"
@@ -490,7 +490,7 @@ function SettingsContent() {
                   htmlFor="s-position"
                   className="text-[11px] font-medium uppercase tracking-wider text-text-secondary"
                 >
-                  Posisi magang
+                  Peran / Posisi
                 </label>
                 <input
                   id="s-position"
@@ -507,7 +507,7 @@ function SettingsContent() {
                   htmlFor="s-supervisor"
                   className="text-[11px] font-medium uppercase tracking-wider text-text-secondary"
                 >
-                  Pembimbing (opsional)
+                  Penanggung jawab (opsional)
                 </label>
                 <input
                   id="s-supervisor"
@@ -616,8 +616,8 @@ function SettingsContent() {
               role="status"
               className="rounded-xl border border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] px-5 py-3.5 text-sm text-[var(--badge-emerald-fg)]"
             >
-              Akun GitHub berhasil diperbarui. Pilih repository magang yang
-              ingin dicatat di bawah.
+              Akun GitHub berhasil diperbarui. Pilih repository yang ingin
+              dicatat di bawah.
             </div>
           )}
 
@@ -746,7 +746,7 @@ function SettingsContent() {
                     <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
                       {hasPrivateScope
                         ? "Repository privat tampil dengan label Private. Prolog tetap hanya mencatat judul commit, PR, dan issue tanpa membaca isi kode."
-                        : "Secara bawaan hanya repository publik yang tampil. Aktifkan akses tambahan bila repository magang Anda bersifat privat."}
+                        : "Secara bawaan hanya repository publik yang tampil. Aktifkan akses tambahan bila repository Anda bersifat privat."}
                     </p>
                   </div>
                   {!hasPrivateScope && (

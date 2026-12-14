@@ -458,7 +458,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
       setCustomFields(res.data.customFields);
       setTemplate(res.data.exportTemplate);
       setEditingCustomFields(false);
-      toast.success("Format kop dan kolom laporan prodi berhasil disimpan.");
+      toast.success("Format header dan kolom laporan berhasil disimpan.");
       router.refresh();
     } finally {
       setSavingTemplate(false);
@@ -483,7 +483,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
 
   function handleAddCustomField(preset?: { key: string; label: string }) {
     if (customFields.length >= 10) {
-      toast.error("Maksimal 10 informasi tambahan di kop program studi.");
+      toast.error("Maksimal 10 informasi tambahan di header laporan.");
       return;
     }
     if (preset && customFields.some((item) => item.key === preset.key)) {
@@ -621,7 +621,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
             : row
         )
       );
-      toast.success("Entri logbook diperbarui.");
+      toast.success("Catatan diperbarui.");
       setEditingEntry(null);
       router.refresh();
     } finally {
@@ -649,7 +649,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
             return;
           }
           setEntries((prev) => [entry, ...prev]);
-          toast.success("Entri dikembalikan ke Logbook.");
+          toast.success("Entri dikembalikan ke daftar laporan.");
           router.refresh();
         },
       },
@@ -661,11 +661,11 @@ export function ReportsClient({ data }: ReportsClientProps) {
     const res = await dismissDraftAction({ draftId: entry.id });
     if (!res.ok) {
       setEntries((prev) => [entry, ...prev]);
-      toast.error(res.error || "Gagal menghapus entri dari logbook.");
+      toast.error(res.error || "Gagal menghapus catatan.");
       return;
     }
     router.refresh();
-    toast("Entri dihapus dari Logbook.", {
+    toast("Catatan dihapus dari daftar.", {
       duration: 5_000,
       action: {
         label: "Urungkan",
@@ -676,7 +676,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
             return;
           }
           setEntries((prev) => [entry, ...prev]);
-          toast.success("Entri dikembalikan ke Logbook.");
+          toast.success("Catatan dikembalikan ke daftar.");
           router.refresh();
         },
       },
@@ -714,7 +714,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
         const url = window.URL.createObjectURL(blob);
         const anchor = document.createElement("a");
         anchor.href = url;
-        anchor.download = `logbook-magang-${targetStart}-sd-${targetEnd}.xlsx`;
+        anchor.download = `log-aktivitas-${targetStart}-sd-${targetEnd}.xlsx`;
         document.body.appendChild(anchor);
         anchor.click();
         anchor.remove();
@@ -764,7 +764,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
       hint: `${visibleColumns.length} kolom aktif`,
     },
     {
-      label: "Instansi & Periode",
+      label: "Organisasi & Periode",
       value: data.internship ? data.internship.companyName : "Belum diatur",
       hint: `${periodDayCount} hari · ${data.periodStart} s/d ${data.periodEnd}`,
       badge: data.internship ? undefined : { label: "Perlu Setup", tone: "amber" },
@@ -776,7 +776,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
     <>
       <div className="space-y-6">
         <StudioPageHeader
-          title="Logbook & Export"
+          title="Log & Export"
           actions={
             <>
               <button
@@ -786,7 +786,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
                 className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 text-xs sm:text-sm font-medium text-foreground transition-colors duration-150 hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
               >
                 <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-                Format Prodi
+                Format Laporan
               </button>
 
               <button
@@ -804,15 +804,15 @@ export function ReportsClient({ data }: ReportsClientProps) {
 
         <StudioMetricStrip items={metricStripItems} columns={3} />
 
-        {/* Panel Sesuaikan Format Prodi (Level 1 Custom Columns & Header Variables) */}
+        {/* Panel Format Laporan (Level 1 Custom Columns & Header Variables) */}
         {formatPanelOpen ? (
           <section
-            aria-label="Panel Format Prodi"
+            aria-label="Panel Format Laporan"
             className="rounded-xl border border-border bg-surface-subtle p-5 sm:p-6 space-y-5"
           >
             <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
               <h2 className="text-base font-semibold tracking-tight text-foreground">
-                Format Prodi
+                Format Laporan
               </h2>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -840,7 +840,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-foreground">
-                  Info Kop Program Studi
+                  Info Header Laporan
                 </h3>
                 <button
                   type="button"
@@ -848,14 +848,14 @@ export function ReportsClient({ data }: ReportsClientProps) {
                   onClick={() => setEditingCustomFields((v) => !v)}
                   className="inline-flex min-h-[44px] items-center rounded-lg px-2 text-xs font-medium text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                 >
-                  {editingCustomFields ? "Tutup editor kop" : "Kelola info kop"}
+                  {editingCustomFields ? "Tutup editor" : "Kelola info header"}
                 </button>
               </div>
 
               {customFields.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  Belum ada info tambahan di kop laporan (seperti NIM, Program
-                  Studi, Fakultas, atau Divisi).{" "}
+                  Belum ada info tambahan di header laporan (seperti Proyek,
+                  Departemen, Tim, atau ID Anggota).{" "}
                   {!editingCustomFields ? (
                     <button
                       type="button"
@@ -944,14 +944,14 @@ export function ReportsClient({ data }: ReportsClientProps) {
                               htmlFor={`rcf-label-${index}`}
                               className="text-[11px] font-medium uppercase tracking-wider text-text-secondary"
                             >
-                              Label Kop
+                              Label Header
                             </label>
                             <input
                               id={`rcf-label-${index}`}
                               type="text"
                               required
                               maxLength={64}
-                              placeholder="Contoh: NIM / Program Studi"
+                              placeholder="Contoh: Proyek / Departemen"
                               value={field.label}
                               onChange={(e) =>
                                 handleUpdateCustomField(index, {
@@ -1070,7 +1070,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
                 aria-hidden="true"
               />
               <span className="font-semibold text-foreground shrink-0">
-                Pratinjau Kop Excel
+                Pratinjau Header Excel
               </span>
               <span className="truncate text-muted-foreground">
                 {data.studentName}
@@ -1086,25 +1086,25 @@ export function ReportsClient({ data }: ReportsClientProps) {
 
           <dl className="grid gap-x-6 gap-y-2 border-t border-border px-4 py-3.5 text-xs sm:grid-cols-2 lg:grid-cols-3">
             <div className="flex min-w-0 items-baseline gap-2">
-              <dt className="shrink-0 text-text-secondary">Nama Mahasiswa:</dt>
+              <dt className="shrink-0 text-text-secondary">Nama:</dt>
               <dd className="truncate font-medium text-foreground">
                 {data.studentName}
               </dd>
             </div>
             <div className="flex min-w-0 items-baseline gap-2">
-              <dt className="shrink-0 text-text-secondary">Instansi:</dt>
+              <dt className="shrink-0 text-text-secondary">Organisasi / Tim:</dt>
               <dd className="truncate font-medium text-foreground">
                 {data.internship?.companyName ?? "Belum diisi"}
               </dd>
             </div>
             <div className="flex min-w-0 items-baseline gap-2">
-              <dt className="shrink-0 text-text-secondary">Posisi Magang:</dt>
+              <dt className="shrink-0 text-text-secondary">Peran / Posisi:</dt>
               <dd className="truncate font-medium text-foreground">
                 {data.internship?.position ?? "Belum diisi"}
               </dd>
             </div>
             <div className="flex min-w-0 items-baseline gap-2">
-              <dt className="shrink-0 text-text-secondary">Pembimbing:</dt>
+              <dt className="shrink-0 text-text-secondary">Penanggung Jawab:</dt>
               <dd className="truncate font-medium text-foreground">
                 {data.internship?.supervisorName ?? "-"}
               </dd>
@@ -1128,7 +1128,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
 
         {/* Streamlined Filter & Search Bar */}
         <section
-          aria-label="Filter dan pencarian logbook"
+          aria-label="Filter dan pencarian catatan"
           className="rounded-xl border border-border bg-surface-subtle p-4 space-y-3"
         >
           <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
@@ -1139,7 +1139,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
               />
               <input
                 type="search"
-                aria-label="Cari kata kunci logbook"
+                aria-label="Cari kata kunci catatan"
                 value={keyword}
                 onChange={(e) => setKeyword(e.target.value)}
                 placeholder="Cari judul, nama commit, ringkasan, atau catatan dampak..."
@@ -1150,7 +1150,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
             <div className="flex shrink-0 items-center gap-2">
               <div
                 role="group"
-                aria-label="Mode tampilan logbook"
+                aria-label="Mode tampilan catatan"
                 className="inline-flex rounded-lg border border-border bg-card p-1"
               >
                 <button
@@ -1426,8 +1426,8 @@ export function ReportsClient({ data }: ReportsClientProps) {
           ) : null}
         </section>
 
-        {/* Accepted Logbook DataTable */}
-        <section aria-label="Tabel logbook diterima" className="min-w-0">
+        {/* Accepted Records DataTable */}
+        <section aria-label="Tabel catatan diterima" className="min-w-0">
           {displayedEntries.length === 0 ? (
             <div className="rounded-xl border border-border bg-surface-subtle p-10 text-center">
               <p className="text-base font-medium text-foreground">
@@ -1435,8 +1435,8 @@ export function ReportsClient({ data }: ReportsClientProps) {
               </p>
               <p className="mx-auto mt-1.5 max-w-md text-xs text-muted-foreground">
                 {data.historyBounds.totalPendingAllTime > 0
-                  ? `${data.historyBounds.totalPendingAllTime} draf aktivitas masih berstatus menunggu tinjauan. Setujui di halaman Draf Hari Ini agar masuk ke tabel Logbook dan siap diekspor ke Excel (.xlsx).`
-                  : "Tinjau dan terima draf aktivitas harian agar masuk ke tabel ini dan siap diekspor ke Excel (.xlsx)."}
+                  ? `${data.historyBounds.totalPendingAllTime} draf aktivitas masih menunggu tinjauan. Setujui di halaman Draf Hari Ini agar siap diekspor ke Excel (.xlsx).`
+                  : "Tinjau dan terima draf aktivitas harian agar siap diekspor ke Excel (.xlsx)."}
               </p>
               <Link
                 href="/drafts/today"
@@ -1584,7 +1584,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
               className="overflow-x-auto rounded-xl border border-border bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               tabIndex={0}
               role="region"
-              aria-label="Tabel logbook diterima"
+              aria-label="Tabel catatan diterima"
             >
               <table className="w-full border-collapse text-left text-xs sm:text-sm">
                 <thead className="border-b border-border bg-surface-subtle text-[11px] font-medium uppercase tracking-wider text-text-secondary">
@@ -1855,10 +1855,10 @@ export function ReportsClient({ data }: ReportsClientProps) {
                   id="edit-report-entry-title"
                   className="text-lg font-semibold tracking-tight text-foreground"
                 >
-                  Edit Entri Logbook
+                  Edit Catatan
                 </h2>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Perbarui catatan logbook sebelum diekspor ke Excel (.xlsx).
+                  Perbarui catatan sebelum diekspor ke Excel (.xlsx).
                 </p>
               </div>
               <button
@@ -1924,7 +1924,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
                   maxLength={500}
                   value={editImpactNote}
                   onChange={(e) => setEditImpactNote(e.target.value)}
-                  placeholder="Hasil konkret untuk laporan prodi"
+                  placeholder="Hasil konkret untuk laporan"
                   className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
               </div>

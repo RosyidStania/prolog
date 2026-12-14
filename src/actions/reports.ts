@@ -39,7 +39,7 @@ export async function saveExportTemplateAction(input: {
     safeRevalidateReportsAndSettings();
     return { ok: true, data: saved };
   } catch (err) {
-    return handleActionError(err, "Gagal menyimpan format laporan prodi.");
+    return handleActionError(err, "Gagal menyimpan format laporan.");
   }
 }
 
@@ -52,7 +52,7 @@ export async function resetExportTemplateAction(): Promise<
     safeRevalidateReportsAndSettings();
     return { ok: true, data: reset };
   } catch (err) {
-    return handleActionError(err, "Gagal mereset format laporan prodi.");
+    return handleActionError(err, "Gagal mereset format laporan.");
   }
 }
 
@@ -67,7 +67,7 @@ export async function saveCustomFieldsAction(input: {
   } catch (err) {
     return handleActionError(
       err,
-      "Gagal menyimpan informasi header program studi."
+      "Gagal menyimpan informasi header laporan."
     );
   }
 }
@@ -87,6 +87,6 @@ export async function saveProdiFormatAction(input: {
     safeRevalidateReportsAndSettings();
     return { ok: true, data: saved };
   } catch (err) {
-    return handleActionError(err, "Gagal menyimpan format laporan prodi.");
+    return handleActionError(err, "Gagal menyimpan format laporan.");
   }
 }

@@ -2,7 +2,7 @@ export function ReportsSkeleton() {
   return (
     <div
       aria-busy="true"
-      aria-label="Memuat logbook dan laporan"
+      aria-label="Memuat catatan dan laporan"
       className="space-y-6"
     >
       {/* StudioPageHeader skeleton */}
