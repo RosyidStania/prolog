@@ -33,7 +33,11 @@ function useIsClient(): boolean {
 
 const SOURCE_SERIES = [
   { key: "githubHours", name: "Coding (GitHub)", color: "var(--chart-github)" },
-  { key: "calendarHours", name: "Rapat (Calendar)", color: "var(--chart-calendar)" },
+  {
+    key: "calendarHours",
+    name: "Rapat (Calendar)",
+    color: "var(--chart-calendar)",
+  },
   { key: "driveHours", name: "Dokumen (Drive)", color: "var(--chart-drive)" },
   { key: "manualHours", name: "Manual", color: "var(--chart-manual)" },
 ] as const;
@@ -89,36 +93,65 @@ export function WeeklyTimelineChart({
                 dataKey="shortLabel"
                 interval={period === "monthly" ? "preserveStartEnd" : 0}
                 minTickGap={period === "monthly" ? 12 : 4}
-                tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
+                tick={{
+                  fill: "var(--text-secondary)",
+                  fontSize: 12,
+                  fontFamily: "var(--font-mono)",
+                }}
                 axisLine={{ stroke: "var(--border)" }}
                 tickLine={false}
               />
               <YAxis
                 unit="j"
                 allowDecimals
-                tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
+                tick={{
+                  fill: "var(--text-secondary)",
+                  fontSize: 12,
+                  fontFamily: "var(--font-mono)",
+                }}
                 axisLine={false}
                 tickLine={false}
               />
               <Tooltip
-                cursor={{ fill: "var(--muted)", opacity: 0.45 }}
+                cursor={{ fill: "var(--surface-hover)", opacity: 0.55 }}
                 contentStyle={{
                   backgroundColor: "var(--popover)",
                   borderColor: "var(--border)",
                   borderRadius: "8px",
                   color: "var(--popover-foreground)",
                   fontSize: "12px",
+                  boxShadow: "0 8px 24px rgba(0, 0, 0, 0.24)",
+                }}
+                labelStyle={{
+                  color: "var(--popover-foreground)",
+                  fontWeight: 600,
+                  marginBottom: "4px",
+                }}
+                itemStyle={{
+                  color: "var(--popover-foreground)",
+                  padding: "1px 0",
                 }}
                 formatter={(value, name) => [
                   `${Number(value ?? 0).toFixed(2)} jam`,
                   String(name ?? ""),
                 ]}
                 labelFormatter={(_label, payload) => {
-                  const first = payload?.[0]?.payload as SummaryBucket | undefined;
+                  const first = payload?.[0]?.payload as
+                    | SummaryBucket
+                    | undefined;
                   return first ? first.fullLabel : "";
                 }}
               />
-              <Legend wrapperStyle={{ fontSize: "12px", paddingTop: "8px" }} />
+              <Legend
+                wrapperStyle={{
+                  fontSize: "12px",
+                  paddingTop: "10px",
+                  color: "var(--muted-foreground)",
+                }}
+                formatter={(value) => (
+                  <span className="text-xs text-muted-foreground">{value}</span>
+                )}
+              />
               {SOURCE_SERIES.map((series) => (
                 <Bar
                   key={series.key}
@@ -133,7 +166,7 @@ export function WeeklyTimelineChart({
             </BarChart>
           </ResponsiveContainer>
         ) : (
-          <div className="h-full w-full rounded-[var(--radius-button)] bg-muted/40 animate-pulse" />
+          <div className="h-full w-full rounded-lg bg-surface-active/60 animate-pulse" />
         )}
       </div>
 
