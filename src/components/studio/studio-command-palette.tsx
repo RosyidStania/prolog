@@ -46,16 +46,41 @@ const COMMAND_ICONS: Record<string, LucideIcon> = {
 
 const GROUP_ORDER: readonly StudioCommandGroup[] = ["NAVIGASI", "AKSI CEPAT"];
 
+const FOCUSABLE_SELECTOR = [
+  "a[href]",
+  "button:not([disabled])",
+  "input:not([disabled])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  '[tabindex]:not([tabindex="-1"])',
+].join(", ");
+
+function getFocusableElements(container: HTMLElement | null): HTMLElement[] {
+  if (!container) return [];
+  return Array.from(
+    container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+  ).filter(
+    (el) =>
+      !el.hasAttribute("disabled") && el.getAttribute("aria-hidden") !== "true"
+  );
+}
+
 function StudioCommandPalettePanel({
   onClose,
   onTriggerSync,
   onToggleTheme,
 }: Omit<StudioCommandPaletteProps, "open">) {
   const router = useRouter();
+  const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const onCloseRef = useRef(onClose);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   const groupedSections = useMemo(() => {
     const filtered = filterStudioCommands(query);
@@ -104,7 +129,23 @@ function StudioCommandPalettePanel({
     function handleWindowKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
+        return;
+      }
+
+      if (
+        event.key === "Tab" &&
+        dialogRef.current &&
+        !dialogRef.current.contains(document.activeElement)
+      ) {
+        const focusables = getFocusableElements(dialogRef.current);
+        if (focusables.length > 0) {
+          event.preventDefault();
+          const target = event.shiftKey
+            ? focusables[focusables.length - 1]
+            : focusables[0];
+          target.focus();
+        }
       }
     }
 
@@ -113,7 +154,7 @@ function StudioCommandPalettePanel({
       window.removeEventListener("keydown", handleWindowKeyDown);
       previousFocus?.focus();
     };
-  }, [onClose]);
+  }, []);
 
   useEffect(() => {
     if (safeActiveIndex >= 0) {
@@ -122,7 +163,7 @@ function StudioCommandPalettePanel({
   }, [safeActiveIndex]);
 
   function executeCommand(command: StudioCommand) {
-    onClose();
+    onCloseRef.current();
     if (command.href) {
       router.push(command.href);
       return;
@@ -136,10 +177,40 @@ function StudioCommandPalettePanel({
     }
   }
 
+  function isFocusOnCommandRow(): boolean {
+    const active = document.activeElement;
+    return itemRefs.current
+      .slice(0, orderedCommands.length)
+      .some((node) => node === active);
+  }
+
   function handleDialogKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
     if (event.key === "Escape") {
       event.preventDefault();
-      onClose();
+      event.stopPropagation();
+      onCloseRef.current();
+      return;
+    }
+
+    if (event.key === "Tab") {
+      const focusables = getFocusableElements(dialogRef.current);
+      if (focusables.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+
+      if (event.shiftKey) {
+        if (active === first || !dialogRef.current?.contains(active)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !dialogRef.current?.contains(active)) {
+        event.preventDefault();
+        first.focus();
+      }
       return;
     }
 
@@ -147,15 +218,22 @@ function StudioCommandPalettePanel({
 
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActiveIndex((prev) => (prev + 1) % orderedCommands.length);
+      const nextIndex = (safeActiveIndex + 1) % orderedCommands.length;
+      setActiveIndex(nextIndex);
+      if (isFocusOnCommandRow()) {
+        itemRefs.current[nextIndex]?.focus();
+      }
       return;
     }
 
     if (event.key === "ArrowUp") {
       event.preventDefault();
-      setActiveIndex(
-        (prev) => (prev - 1 + orderedCommands.length) % orderedCommands.length
-      );
+      const nextIndex =
+        (safeActiveIndex - 1 + orderedCommands.length) % orderedCommands.length;
+      setActiveIndex(nextIndex);
+      if (isFocusOnCommandRow()) {
+        itemRefs.current[nextIndex]?.focus();
+      }
       return;
     }
 
@@ -172,41 +250,46 @@ function StudioCommandPalettePanel({
     <div className="fixed inset-0 z-50">
       <div
         aria-hidden="true"
-        onClick={onClose}
+        onClick={() => onCloseRef.current()}
         className="fixed inset-0 bg-black/60 backdrop-blur-xs"
       />
 
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Cari workspace"
         onKeyDown={handleDialogKeyDown}
         className="fixed top-[14vh] left-1/2 z-50 w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 overflow-hidden rounded-xl border border-border bg-surface-subtle shadow-2xl"
       >
-        <div className="flex items-center gap-3 border-b border-border px-4 py-3">
-          <Search
-            className="h-4 w-4 shrink-0 text-text-secondary"
-            aria-hidden="true"
-          />
-          <input
-            ref={inputRef}
-            type="text"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setActiveIndex(0);
-            }}
-            aria-label="Cari halaman atau aksi cepat"
-            placeholder="Cari halaman, logbook, sync, atau tema..."
-            className="min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-text-secondary focus:outline-none"
-          />
+        <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-2 focus-within:ring-2 focus-within:ring-ring">
+            <Search
+              className="h-4 w-4 shrink-0 text-text-secondary"
+              aria-hidden="true"
+            />
+            <input
+              ref={inputRef}
+              type="text"
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setActiveIndex(0);
+              }}
+              aria-label="Cari halaman atau aksi cepat"
+              placeholder="Cari halaman, logbook, sync, atau tema..."
+              className="min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-text-secondary focus:outline-none"
+            />
+          </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => onCloseRef.current()}
             aria-label="Tutup dialog pencarian"
-            className="inline-flex h-7 items-center rounded border border-border bg-card px-2 font-mono text-[10px] text-text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+            className="group inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            Esc
+            <kbd className="inline-flex h-7 items-center rounded border border-border bg-card px-2 font-mono text-[10px] text-text-secondary transition-colors group-hover:bg-surface-hover group-hover:text-foreground">
+              Esc
+            </kbd>
           </button>
         </div>
 
@@ -235,10 +318,11 @@ function StudioCommandPalettePanel({
                             itemRefs.current[flatIndex] = node;
                           }}
                           data-active={isActive ? "true" : "false"}
+                          onFocus={() => setActiveIndex(flatIndex)}
                           onMouseEnter={() => setActiveIndex(flatIndex)}
                           onClick={() => executeCommand(command)}
                           className={cn(
-                            "flex min-h-[40px] w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left transition-colors",
+                            "flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                             isActive
                               ? "bg-surface-active text-foreground"
                               : "text-muted-foreground hover:bg-surface-hover hover:text-foreground"
