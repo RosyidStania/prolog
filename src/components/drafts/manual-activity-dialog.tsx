@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Plus, X } from "lucide-react";
+import { StudioSelect } from "@/components/studio/studio-select";
 import type { ActivityCategory } from "@/types/contracts";
 
 export interface ManualActivityDialogProps {
@@ -277,20 +278,18 @@ export function ManualActivityDialog({
               >
                 Kategori
               </label>
-              <select
+              <StudioSelect
                 id="manual-category"
-                name="category"
+                ariaLabel="Pilih kategori aktivitas"
                 value={category}
-                onChange={(e) =>
-                  setCategory(e.target.value as ActivityCategory)
-                }
-                className="min-h-[44px] w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <option value="manual">Manual / Umum</option>
-                <option value="meeting">Rapat &amp; Diskusi</option>
-                <option value="document">Dokumen &amp; Laporan</option>
-                <option value="coding">Coding &amp; Teknis</option>
-              </select>
+                options={[
+                  { value: "manual", label: "Manual / Umum" },
+                  { value: "meeting", label: "Rapat & Diskusi" },
+                  { value: "document", label: "Dokumen & Laporan" },
+                  { value: "coding", label: "Coding & Teknis" },
+                ]}
+                onChange={(val) => setCategory(val as ActivityCategory)}
+              />
             </div>
 
             <div>

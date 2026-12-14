@@ -43,7 +43,9 @@ import {
   StudioMetricStrip,
   type StudioMetricItem,
 } from "@/components/studio/studio-metric-strip";
+import { StudioDatePickerButton } from "@/components/studio/studio-date-picker-button";
 import { StudioPageHeader } from "@/components/studio/studio-page-header";
+import { StudioSelect } from "@/components/studio/studio-select";
 import type {
   ActivityCategory,
   ActivitySource,
@@ -1207,35 +1209,33 @@ export function ReportsClient({ data }: ReportsClientProps) {
 
           <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border pt-3">
             <div className="flex flex-wrap items-center gap-2">
-              <label className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border bg-background px-3 text-xs focus-within:ring-2 focus-within:ring-ring">
-                <span className="shrink-0 text-text-secondary">Dari</span>
-                <input
-                  id="f-start"
-                  aria-label="Dari tanggal"
-                  type="date"
-                  value={periodStart}
-                  onChange={(e) => {
-                    setPeriodStart(e.target.value);
-                    applySqlFilters({ start: e.target.value });
-                  }}
-                  className="min-h-[40px] bg-transparent font-mono text-xs tabular-nums text-foreground focus:outline-none"
-                />
-              </label>
+              <StudioDatePickerButton
+                id="f-start"
+                prefixLabel="Dari"
+                ariaLabel="Dari tanggal"
+                value={periodStart}
+                rangeStart={periodStart}
+                rangeEnd={periodEnd}
+                onSelectDate={(nextDate) => {
+                  setPeriodStart(nextDate);
+                  applySqlFilters({ start: nextDate });
+                }}
+                className="bg-background"
+              />
 
-              <label className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border bg-background px-3 text-xs focus-within:ring-2 focus-within:ring-ring">
-                <span className="shrink-0 text-text-secondary">Sampai</span>
-                <input
-                  id="f-end"
-                  aria-label="Sampai tanggal"
-                  type="date"
-                  value={periodEnd}
-                  onChange={(e) => {
-                    setPeriodEnd(e.target.value);
-                    applySqlFilters({ end: e.target.value });
-                  }}
-                  className="min-h-[40px] bg-transparent font-mono text-xs tabular-nums text-foreground focus:outline-none"
-                />
-              </label>
+              <StudioDatePickerButton
+                id="f-end"
+                prefixLabel="Sampai"
+                ariaLabel="Sampai tanggal"
+                value={periodEnd}
+                rangeStart={periodStart}
+                rangeEnd={periodEnd}
+                onSelectDate={(nextDate) => {
+                  setPeriodEnd(nextDate);
+                  applySqlFilters({ end: nextDate });
+                }}
+                className="bg-background"
+              />
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -1312,22 +1312,24 @@ export function ReportsClient({ data }: ReportsClientProps) {
                   >
                     Kategori
                   </label>
-                  <select
+                  <StudioSelect
                     id="f-category"
+                    size="sm"
+                    ariaLabel="Filter kategori"
                     value={category}
-                    onChange={(e) => {
-                      const next = e.target.value as ActivityCategory | "all";
+                    options={[
+                      { value: "all", label: "Semua kategori" },
+                      { value: "coding", label: "Coding" },
+                      { value: "meeting", label: "Rapat" },
+                      { value: "document", label: "Dokumen" },
+                      { value: "manual", label: "Manual" },
+                    ]}
+                    onChange={(val) => {
+                      const next = val as ActivityCategory | "all";
                       setCategory(next);
                       applySqlFilters({ category: next });
                     }}
-                    className="min-h-[44px] w-full min-w-0 rounded-lg border border-border bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <option value="all">Semua kategori</option>
-                    <option value="coding">Coding</option>
-                    <option value="meeting">Rapat</option>
-                    <option value="document">Dokumen</option>
-                    <option value="manual">Manual</option>
-                  </select>
+                  />
                 </div>
 
                 <div className="grid min-w-0 gap-1">
@@ -1337,22 +1339,24 @@ export function ReportsClient({ data }: ReportsClientProps) {
                   >
                     Sumber
                   </label>
-                  <select
+                  <StudioSelect
                     id="f-source"
+                    size="sm"
+                    ariaLabel="Filter sumber"
                     value={source}
-                    onChange={(e) => {
-                      const next = e.target.value as ActivitySource | "all";
+                    options={[
+                      { value: "all", label: "Semua sumber" },
+                      { value: "github", label: "GitHub" },
+                      { value: "calendar", label: "Calendar" },
+                      { value: "drive", label: "Drive" },
+                      { value: "manual", label: "Manual" },
+                    ]}
+                    onChange={(val) => {
+                      const next = val as ActivitySource | "all";
                       setSource(next);
                       applySqlFilters({ source: next });
                     }}
-                    className="min-h-[44px] w-full min-w-0 rounded-lg border border-border bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <option value="all">Semua sumber</option>
-                    <option value="github">GitHub</option>
-                    <option value="calendar">Calendar</option>
-                    <option value="drive">Drive</option>
-                    <option value="manual">Manual</option>
-                  </select>
+                  />
                 </div>
 
                 <div className="grid min-w-0 gap-1">
@@ -1362,24 +1366,23 @@ export function ReportsClient({ data }: ReportsClientProps) {
                   >
                     Akun tertaut
                   </label>
-                  <select
+                  <StudioSelect
                     id="f-account"
+                    size="sm"
+                    ariaLabel="Filter akun tertaut"
                     value={accountId}
-                    onChange={(e) => {
-                      const next = e.target.value;
+                    options={[
+                      { value: "all", label: "Semua akun" },
+                      ...data.accounts.map((acc) => ({
+                        value: acc.id,
+                        label: `${acc.provider === "github" ? "GitHub" : "Google"} · ${acc.accountLabel}`,
+                      })),
+                    ]}
+                    onChange={(next) => {
                       setAccountId(next);
                       applySqlFilters({ accountId: next });
                     }}
-                    className="min-h-[44px] w-full min-w-0 rounded-lg border border-border bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <option value="all">Semua akun</option>
-                    {data.accounts.map((acc) => (
-                      <option key={acc.id} value={acc.id}>
-                        {acc.provider === "github" ? "GitHub" : "Google"} ·{" "}
-                        {acc.accountLabel}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
               </div>
 

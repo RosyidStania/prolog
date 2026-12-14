@@ -7,7 +7,9 @@ import { Search } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { GoogleSourceRoutingPanel } from "@/components/google-source-routing-panel";
 import { GitHubIcon, GoogleIcon } from "@/components/provider-icons";
+import { StudioDatePickerButton } from "@/components/studio/studio-date-picker-button";
 import { StudioPageHeader } from "@/components/studio/studio-page-header";
+import { StudioSelect } from "@/components/studio/studio-select";
 import type { GoogleSourceConfig } from "@/db/schema";
 import { useUnlinkAccount } from "@/hooks/use-unlink-account";
 import { cn } from "@/lib/utils";
@@ -544,13 +546,14 @@ function SettingsContent() {
                 >
                   Tanggal mulai
                 </label>
-                <input
+                <StudioDatePickerButton
                   id="s-start"
-                  type="date"
-                  required
+                  fullWidth
+                  ariaLabel="Pilih tanggal mulai"
                   value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  className={cn(STUDIO_INPUT_CLASS, "tabular-nums")}
+                  rangeStart={startDate}
+                  rangeEnd={endDate}
+                  onSelectDate={setStartDate}
                 />
               </div>
 
@@ -561,13 +564,15 @@ function SettingsContent() {
                 >
                   Tanggal selesai
                 </label>
-                <input
+                <StudioDatePickerButton
                   id="s-end"
-                  type="date"
-                  required
+                  fullWidth
+                  align="right"
+                  ariaLabel="Pilih tanggal selesai"
                   value={endDate}
-                  onChange={(e) => setEndDate(e.target.value)}
-                  className={cn(STUDIO_INPUT_CLASS, "tabular-nums")}
+                  rangeStart={startDate}
+                  rangeEnd={endDate}
+                  onSelectDate={setEndDate}
                 />
               </div>
             </div>
@@ -579,18 +584,13 @@ function SettingsContent() {
               >
                 Zona waktu sinyal kepadatan
               </label>
-              <select
+              <StudioSelect
                 id="s-tz"
+                ariaLabel="Pilih zona waktu sinyal kepadatan"
                 value={timezone}
-                onChange={(e) => setTimezone(e.target.value)}
-                className={STUDIO_INPUT_CLASS}
-              >
-                {TIMEZONE_OPTIONS.map((tz) => (
-                  <option key={tz.value} value={tz.value}>
-                    {tz.label}
-                  </option>
-                ))}
-              </select>
+                options={TIMEZONE_OPTIONS}
+                onChange={setTimezone}
+              />
             </div>
 
             <div className="border-t border-border pt-4">

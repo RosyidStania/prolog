@@ -5,8 +5,10 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { toast } from "sonner";
 import { GitHubIcon, GoogleIcon } from "@/components/provider-icons";
+import { StudioDatePickerButton } from "@/components/studio/studio-date-picker-button";
 import { StudioPageHeader } from "@/components/studio/studio-page-header";
 import { StudioPublicHeader } from "@/components/studio/studio-public-header";
+import { StudioSelect } from "@/components/studio/studio-select";
 import type { GoogleSourceConfig } from "@/db/schema";
 import { useUnlinkAccount } from "@/hooks/use-unlink-account";
 import { cn } from "@/lib/utils";
@@ -701,13 +703,14 @@ function OnboardingContent() {
               >
                 Tanggal mulai
               </label>
-              <input
+              <StudioDatePickerButton
                 id="startDate"
-                type="date"
-                required
+                fullWidth
+                ariaLabel="Pilih tanggal mulai"
                 value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className={cn(STUDIO_INPUT_CLASS, "tabular-nums")}
+                rangeStart={startDate}
+                rangeEnd={endDate}
+                onSelectDate={setStartDate}
               />
             </div>
 
@@ -718,13 +721,15 @@ function OnboardingContent() {
               >
                 Tanggal selesai
               </label>
-              <input
+              <StudioDatePickerButton
                 id="endDate"
-                type="date"
-                required
+                fullWidth
+                align="right"
+                ariaLabel="Pilih tanggal selesai"
                 value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-                className={cn(STUDIO_INPUT_CLASS, "tabular-nums")}
+                rangeStart={startDate}
+                rangeEnd={endDate}
+                onSelectDate={setEndDate}
               />
             </div>
           </div>
@@ -736,18 +741,13 @@ function OnboardingContent() {
             >
               Zona waktu
             </label>
-            <select
+            <StudioSelect
               id="timezone"
+              ariaLabel="Pilih zona waktu"
               value={timezone}
-              onChange={(e) => setTimezone(e.target.value)}
-              className={STUDIO_INPUT_CLASS}
-            >
-              {TIMEZONE_OPTIONS.map((tz) => (
-                <option key={tz.value} value={tz.value}>
-                  {tz.label}
-                </option>
-              ))}
-            </select>
+              options={TIMEZONE_OPTIONS}
+              onChange={setTimezone}
+            />
           </div>
 
           <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">

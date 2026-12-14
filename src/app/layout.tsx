@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono, Inter } from "next/font/google";
 import Script from "next/script";
 import type { ReactNode } from "react";
-import { Toaster } from "sonner";
+import { StudioToaster } from "@/components/studio-toaster";
 import "./globals.css";
 
 const inter = Inter({
@@ -49,7 +49,7 @@ export default function RootLayout({
       </head>
       <body className="min-h-full bg-background text-foreground flex flex-col">
         {children}
-        <Toaster position="bottom-right" richColors={false} />
+        <StudioToaster />
       </body>
     </html>
   );

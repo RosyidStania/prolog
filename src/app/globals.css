@@ -503,6 +503,26 @@ pre {
     background-color var(--duration-fast) var(--ease-standard);
 }
 
+/* Sync viewport scrollbars & native widgets (e.g. time inputs) with active .studio-theme */
+:root:has(.studio-theme) {
+  color-scheme: dark;
+}
+
+:root[data-theme="light"]:has(.studio-theme) {
+  color-scheme: light;
+}
+
+.studio-theme,
+.studio-theme * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.studio-theme ::selection {
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
 /* Staged per-element gradual tonal transition (Light <-> Dark) */
 html.theme-gradual-transition,
 html.theme-gradual-transition *,

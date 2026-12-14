@@ -407,6 +407,16 @@ export function WeeklySummaryClient({ data }: WeeklySummaryClientProps) {
 
               <StudioDatePickerButton
                 value={data.periodStart}
+                rangeStart={
+                  data.period === "weekly" || data.period === "monthly"
+                    ? data.periodStart
+                    : undefined
+                }
+                rangeEnd={
+                  data.period === "weekly" || data.period === "monthly"
+                    ? data.periodEnd
+                    : undefined
+                }
                 disabled={isNavigating}
                 loading={isNavigating}
                 icon="range"
