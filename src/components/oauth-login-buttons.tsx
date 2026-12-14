@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Loader2 } from "lucide-react";
 import { GitHubIcon, GoogleIcon } from "@/components/provider-icons";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { isSupabaseAuthConfigured } from "@/lib/supabase/config";
+import { cn } from "@/lib/utils";
 
 interface GoogleCredentialResponse {
   credential?: string;
@@ -60,12 +62,16 @@ async function generateNoncePair(): Promise<{
 
 interface OAuthLoginButtonsProps {
   nextPath?: string;
+  disabled?: boolean;
   onError?: (message: string) => void;
+  onPendingChange?: (statusMessage: string | null) => void;
 }
 
 export function OAuthLoginButtons({
   nextPath,
+  disabled = false,
   onError,
+  onPendingChange,
 }: OAuthLoginButtonsProps) {
   const router = useRouter();
   const googleButtonRef = useRef<HTMLDivElement | null>(null);
@@ -77,11 +83,21 @@ export function OAuthLoginButtons({
   const [loadingProvider, setLoadingProvider] = useState<
     "google" | "github" | null
   >(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [gsiReady, setGsiReady] = useState(false);
 
   const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() ?? "";
   const useGoogleIdToken =
     isSupabaseAuthConfigured() && Boolean(googleClientId);
+
+  const updatePendingState = useCallback(
+    (provider: "google" | "github" | null, message: string | null) => {
+      setLoadingProvider(provider);
+      setStatusMessage(message);
+      onPendingChange?.(message);
+    },
+    [onPendingChange]
+  );
 
   const handleGoogleCredential = useCallback(
     async (response: GoogleCredentialResponse) => {
@@ -90,7 +106,8 @@ export function OAuthLoginButtons({
         return;
       }
 
-      setLoadingProvider("google");
+      onError?.("");
+      updatePendingState("google", "Memverifikasi akun Google...");
       try {
         const supabase = createSupabaseBrowserClient();
         const { error } = await supabase.auth.signInWithIdToken({
@@ -101,9 +118,11 @@ export function OAuthLoginButtons({
 
         if (error) {
           onError?.(`Gagal masuk dengan Google: ${error.message}`);
-          setLoadingProvider(null);
+          updatePendingState(null, null);
           return;
         }
+
+        updatePendingState("google", "Menyiapkan ruang kerja...");
 
         // Sync public.users & determine /onboarding vs /drafts/today
         let destination = hasExplicitNext && nextPath ? nextPath : "/drafts/today";
@@ -129,10 +148,10 @@ export function OAuthLoginButtons({
         router.refresh();
       } catch {
         onError?.("Koneksi terganggu. Coba lagi beberapa saat.");
-        setLoadingProvider(null);
+        updatePendingState(null, null);
       }
     },
-    [hasExplicitNext, nextPath, onError, router]
+    [hasExplicitNext, nextPath, onError, router, updatePendingState]
   );
 
   useEffect(() => {
@@ -208,6 +227,7 @@ export function OAuthLoginButtons({
   }, [googleClientId, handleGoogleCredential, useGoogleIdToken]);
 
   async function handleOAuthSignIn(provider: "google" | "github") {
+    if (disabled || loadingProvider !== null) return;
     if (!isSupabaseAuthConfigured()) {
       onError?.(
         "Login 1-klik Google/GitHub menunggu konfigurasi Supabase Auth. Silakan masuk dengan email dan kata sandi."
@@ -215,7 +235,12 @@ export function OAuthLoginButtons({
       return;
     }
 
-    setLoadingProvider(provider);
+    updatePendingState(
+      provider,
+      provider === "google"
+        ? "Mengarahkan ke Google..."
+        : "Mengarahkan ke GitHub..."
+    );
     try {
       const supabase = createSupabaseBrowserClient();
       const callbackUrl = new URL("/auth/callback", window.location.origin);
@@ -239,32 +264,33 @@ export function OAuthLoginButtons({
 
       if (error) {
         onError?.("Gagal memulai autentikasi. Coba lagi beberapa saat.");
-        setLoadingProvider(null);
+        updatePendingState(null, null);
       }
     } catch {
       onError?.("Koneksi terganggu. Coba lagi beberapa saat.");
-      setLoadingProvider(null);
+      updatePendingState(null, null);
     }
   }
 
+  const isLocked = disabled || loadingProvider !== null;
+
   return (
-    <div className="grid gap-2.5">
+    <div className="grid gap-2.5" aria-busy={loadingProvider !== null}>
       {useGoogleIdToken ? (
         <div className="w-full min-h-[44px] flex flex-col items-center justify-center">
           <div
             ref={googleButtonRef}
-            className="w-full flex justify-center"
+            className={cn(
+              "w-full flex justify-center transition-opacity duration-150",
+              isLocked && "opacity-50 pointer-events-none"
+            )}
           />
-          {loadingProvider === "google" && (
-            <p className="mt-1.5 text-xs text-muted-foreground">
-              Memverifikasi akun Google...
-            </p>
-          )}
           {!gsiReady && loadingProvider !== "google" && (
             <button
               type="button"
+              disabled={isLocked}
               onClick={() => handleOAuthSignIn("google")}
-              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-[var(--radius-button)] border border-border bg-background px-4 text-sm font-medium text-foreground hover:bg-muted transition-colors duration-150 cursor-pointer"
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-[var(--radius-button)] border border-border bg-background px-4 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-60 disabled:cursor-not-allowed transition-colors duration-150 cursor-pointer"
             >
               <GoogleIcon className="h-4 w-4 shrink-0" />
               <span>Lanjutkan dengan Google</span>
@@ -274,14 +300,18 @@ export function OAuthLoginButtons({
       ) : (
         <button
           type="button"
-          disabled={loadingProvider !== null}
+          disabled={isLocked}
           onClick={() => handleOAuthSignIn("google")}
-          className="inline-flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-[var(--radius-button)] border border-border bg-background px-4 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-60 transition-colors duration-150 cursor-pointer"
+          className="inline-flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-[var(--radius-button)] border border-border bg-background px-4 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-60 disabled:cursor-not-allowed transition-colors duration-150 cursor-pointer"
         >
-          <GoogleIcon className="h-4 w-4 shrink-0" />
+          {loadingProvider === "google" ? (
+            <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />
+          ) : (
+            <GoogleIcon className="h-4 w-4 shrink-0" />
+          )}
           <span>
             {loadingProvider === "google"
-              ? "Mengarahkan ke Google..."
+              ? statusMessage ?? "Mengarahkan ke Google..."
               : "Lanjutkan dengan Google"}
           </span>
         </button>
@@ -289,14 +319,18 @@ export function OAuthLoginButtons({
 
       <button
         type="button"
-        disabled={loadingProvider !== null}
+        disabled={isLocked}
         onClick={() => handleOAuthSignIn("github")}
-        className="inline-flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-[var(--radius-button)] border border-border bg-background px-4 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-60 transition-colors duration-150 cursor-pointer"
+        className="inline-flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-[var(--radius-button)] border border-border bg-background px-4 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-60 disabled:cursor-not-allowed transition-colors duration-150 cursor-pointer"
       >
-        <GitHubIcon className="h-4 w-4 shrink-0 text-foreground" />
+        {loadingProvider === "github" ? (
+          <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />
+        ) : (
+          <GitHubIcon className="h-4 w-4 shrink-0 text-foreground" />
+        )}
         <span>
           {loadingProvider === "github"
-            ? "Mengarahkan ke GitHub..."
+            ? statusMessage ?? "Mengarahkan ke GitHub..."
             : "Lanjutkan dengan GitHub"}
         </span>
       </button>

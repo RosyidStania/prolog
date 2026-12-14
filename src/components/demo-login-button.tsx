@@ -18,11 +18,12 @@ export function DemoLoginButton({
   className,
 }: DemoLoginButtonProps) {
   const router = useRouter();
-  const [loading, setLoading] = useState(false);
+  const [phase, setPhase] = useState<"idle" | "loading" | "redirecting">("idle");
+  const loading = phase !== "idle";
 
   async function handleDemoLogin() {
     if (loading) return;
-    setLoading(true);
+    setPhase("loading");
     try {
       const res = await fetch("/api/auth/demo", {
         method: "POST",
@@ -35,26 +36,31 @@ export function DemoLoginButton({
 
       if (!res.ok || !data.ok) {
         toast.error(data.error ?? "Gagal membuka akun demo.");
+        setPhase("idle");
         return;
       }
 
+      setPhase("redirecting");
       toast.success("Masuk ke akun demo (skenario magang 2 minggu).");
       router.push(data.redirectTo ?? "/drafts/today");
       router.refresh();
     } catch {
       toast.error("Koneksi terganggu. Silakan coba kembali.");
-    } finally {
-      setLoading(false);
+      setPhase("idle");
     }
   }
+
+  const loadingText =
+    phase === "redirecting" ? "Membuka ruang kerja..." : "Menyiapkan akun demo...";
 
   return (
     <button
       type="button"
       disabled={loading}
+      aria-busy={loading}
       onClick={handleDemoLogin}
       className={cn(
-        "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-button)] px-5 text-sm font-medium transition-colors duration-150 disabled:opacity-60 cursor-pointer",
+        "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-button)] px-5 text-sm font-medium transition-colors duration-150 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer",
         variant === "primary"
           ? "bg-primary text-primary-foreground hover:opacity-90"
           : "border border-border bg-background text-foreground hover:bg-muted",
@@ -66,7 +72,7 @@ export function DemoLoginButton({
       ) : (
         <Play className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       )}
-      <span>{loading ? "Menyiapkan akun demo..." : label}</span>
+      <span>{loading ? loadingText : label}</span>
     </button>
   );
 }

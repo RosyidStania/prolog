@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
+import { Loader2 } from "lucide-react";
 import { AuthFrame } from "@/components/auth-frame";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { isSupabaseAuthConfigured } from "@/lib/supabase/config";
@@ -107,19 +108,24 @@ export default function ForgotPasswordPage() {
               type="email"
               autoComplete="email"
               required
+              disabled={submitting}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="nama@kampus.ac.id"
-              className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground"
+              className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground disabled:opacity-60"
             />
           </div>
 
           <button
             type="submit"
             disabled={submitting}
-            className="mt-1 inline-flex min-h-[44px] items-center justify-center rounded-[var(--radius-button)] bg-primary px-5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60 transition-opacity cursor-pointer"
+            aria-busy={submitting}
+            className="mt-1 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-button)] bg-primary px-5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed transition-opacity cursor-pointer"
           >
-            {submitting ? "Mengirim..." : "Kirim Tautan Reset"}
+            {submitting && (
+              <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />
+            )}
+            <span>{submitting ? "Mengirim tautan..." : "Kirim Tautan Reset"}</span>
           </button>
         </form>
       )}

@@ -3,12 +3,33 @@
 import { Suspense, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { Loader2 } from "lucide-react";
 import { AuthFrame } from "@/components/auth-frame";
+import { AuthLoadingStatus } from "@/components/auth-loading-status";
 import { DemoLoginButton } from "@/components/demo-login-button";
 import { OAuthLoginButtons } from "@/components/oauth-login-buttons";
 import { sanitizeRedirectPath } from "@/lib/redirect";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { isSupabaseAuthConfigured } from "@/lib/supabase/config";
+
+type AuthPhase = "idle" | "submitting" | "redirecting";
+
+function LoginFormSkeleton() {
+  return (
+    <div className="mt-6 flex flex-col gap-5 animate-pulse" aria-hidden="true">
+      <div className="grid gap-2.5">
+        <div className="h-11 rounded-[var(--radius-button)] bg-muted" />
+        <div className="h-11 rounded-[var(--radius-button)] bg-muted" />
+      </div>
+      <div className="h-4 rounded bg-muted/70 w-1/2 mx-auto" />
+      <div className="flex flex-col gap-4">
+        <div className="h-11 rounded-[var(--radius-button)] bg-muted" />
+        <div className="h-11 rounded-[var(--radius-button)] bg-muted" />
+        <div className="h-11 rounded-[var(--radius-button)] bg-muted" />
+      </div>
+    </div>
+  );
+}
 
 function LoginForm() {
   const router = useRouter();
@@ -30,12 +51,23 @@ function LoginForm() {
         : "Autentikasi tidak dapat diselesaikan. Silakan coba masuk kembali."
       : null
   );
-  const [submitting, setSubmitting] = useState(false);
+  const [authPhase, setAuthPhase] = useState<AuthPhase>("idle");
+  const [oauthStatus, setOauthStatus] = useState<string | null>(null);
+
+  const isBusy = authPhase !== "idle" || Boolean(oauthStatus);
+  const statusBannerMessage =
+    oauthStatus ??
+    (authPhase === "submitting"
+      ? "Memeriksa kredensial akun..."
+      : authPhase === "redirecting"
+        ? "Berhasil masuk, membuka ruang kerja..."
+        : null);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isBusy) return;
     setError(null);
-    setSubmitting(true);
+    setAuthPhase("submitting");
 
     try {
       if (isSupabaseAuthConfigured()) {
@@ -53,8 +85,10 @@ function LoginForm() {
           } else {
             setError("Email atau kata sandi tidak sesuai. Silakan periksa kembali.");
           }
+          setAuthPhase("idle");
           return;
         }
+        setAuthPhase("redirecting");
         let destination = explicitNextPath ?? "/drafts/today";
         try {
           const syncRes = await fetch("/api/auth/sync-profile", {
@@ -94,6 +128,7 @@ function LoginForm() {
         setError(
           data.error ?? "Gagal masuk. Periksa kembali email dan kata sandi."
         );
+        setAuthPhase("idle");
         return;
       }
 
@@ -102,17 +137,17 @@ function LoginForm() {
           ? "/onboarding"
           : (explicitNextPath ?? data.redirectTo ?? "/drafts/today");
 
+      setAuthPhase("redirecting");
       router.push(destination);
       router.refresh();
     } catch {
       setError("Koneksi terganggu. Coba lagi beberapa saat.");
-    } finally {
-      setSubmitting(false);
+      setAuthPhase("idle");
     }
   }
 
   return (
-    <div className="mt-6 flex flex-col gap-5">
+    <div className="mt-6 flex flex-col gap-5" aria-busy={isBusy}>
       {error && (
         <div
           role="alert"
@@ -122,7 +157,14 @@ function LoginForm() {
         </div>
       )}
 
-      <OAuthLoginButtons nextPath={explicitNextPath} onError={setError} />
+      <AuthLoadingStatus message={statusBannerMessage} />
+
+      <OAuthLoginButtons
+        nextPath={explicitNextPath}
+        disabled={authPhase !== "idle"}
+        onError={(msg) => setError(msg || null)}
+        onPendingChange={setOauthStatus}
+      />
 
       <div className="relative flex items-center py-1">
         <div className="flex-grow border-t border-border" />
@@ -146,10 +188,11 @@ function LoginForm() {
             type="email"
             autoComplete="email"
             required
+            disabled={isBusy}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="nama@kampus.ac.id"
-            className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground"
+            className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground disabled:opacity-60"
           />
         </div>
 
@@ -174,19 +217,29 @@ function LoginForm() {
             type="password"
             autoComplete="current-password"
             required
+            disabled={isBusy}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Minimal 8 karakter"
-            className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground"
+            className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground disabled:opacity-60"
           />
         </div>
 
         <button
           type="submit"
-          disabled={submitting}
-          className="mt-1 inline-flex min-h-[44px] items-center justify-center rounded-[var(--radius-button)] bg-primary px-5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60 transition-opacity cursor-pointer"
+          disabled={isBusy}
+          className="mt-1 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-button)] bg-primary px-5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed transition-opacity cursor-pointer"
         >
-          {submitting ? "Memproses..." : "Masuk ke Prolog"}
+          {authPhase !== "idle" && (
+            <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />
+          )}
+          <span>
+            {authPhase === "submitting"
+              ? "Memeriksa akun..."
+              : authPhase === "redirecting"
+                ? "Membuka ruang kerja..."
+                : "Masuk ke Prolog"}
+          </span>
         </button>
       </form>
     </div>
@@ -211,13 +264,7 @@ export default function LoginPage() {
         </p>
       }
     >
-      <Suspense
-        fallback={
-          <p className="mt-6 text-sm text-muted-foreground">
-            Memuat formulir...
-          </p>
-        }
-      >
+      <Suspense fallback={<LoginFormSkeleton />}>
         <LoginForm />
       </Suspense>
 

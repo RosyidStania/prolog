@@ -3,10 +3,14 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Loader2 } from "lucide-react";
 import { AuthFrame } from "@/components/auth-frame";
+import { AuthLoadingStatus } from "@/components/auth-loading-status";
 import { OAuthLoginButtons } from "@/components/oauth-login-buttons";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { isSupabaseAuthConfigured } from "@/lib/supabase/config";
+
+type AuthPhase = "idle" | "submitting" | "redirecting";
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -15,10 +19,21 @@ export default function RegisterPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [authPhase, setAuthPhase] = useState<AuthPhase>("idle");
+  const [oauthStatus, setOauthStatus] = useState<string | null>(null);
+
+  const isBusy = authPhase !== "idle" || Boolean(oauthStatus);
+  const statusBannerMessage =
+    oauthStatus ??
+    (authPhase === "submitting"
+      ? "Membuat akun mahasiswa..."
+      : authPhase === "redirecting"
+        ? "Akun dibuat, menyiapkan onboarding..."
+        : null);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isBusy) return;
     setError(null);
     setNotice(null);
 
@@ -27,7 +42,7 @@ export default function RegisterPage() {
       return;
     }
 
-    setSubmitting(true);
+    setAuthPhase("submitting");
 
     try {
       if (isSupabaseAuthConfigured()) {
@@ -59,10 +74,12 @@ export default function RegisterPage() {
           } else {
             setError("Pendaftaran belum berhasil. Silakan periksa kembali data Anda.");
           }
+          setAuthPhase("idle");
           return;
         }
 
         if (data.session) {
+          setAuthPhase("redirecting");
           router.push("/onboarding");
           router.refresh();
           return;
@@ -71,6 +88,7 @@ export default function RegisterPage() {
         setNotice(
           "Pendaftaran berhasil. Periksa kotak masuk email Anda untuk konfirmasi sebelum masuk."
         );
+        setAuthPhase("idle");
         return;
       }
 
@@ -86,15 +104,16 @@ export default function RegisterPage() {
 
       if (!response.ok) {
         setError(data.error ?? "Pendaftaran gagal. Periksa kembali data Anda.");
+        setAuthPhase("idle");
         return;
       }
 
+      setAuthPhase("redirecting");
       router.push("/onboarding");
       router.refresh();
     } catch {
       setError("Koneksi terganggu. Coba lagi beberapa saat.");
-    } finally {
-      setSubmitting(false);
+      setAuthPhase("idle");
     }
   }
 
@@ -115,7 +134,7 @@ export default function RegisterPage() {
         </p>
       }
     >
-      <div className="mt-6 flex flex-col gap-5">
+      <div className="mt-6 flex flex-col gap-5" aria-busy={isBusy}>
             {error && (
               <div
                 role="alert"
@@ -134,7 +153,14 @@ export default function RegisterPage() {
               </div>
             )}
 
-            <OAuthLoginButtons nextPath="/onboarding" onError={setError} />
+            <AuthLoadingStatus message={statusBannerMessage} />
+
+            <OAuthLoginButtons
+              nextPath="/onboarding"
+              disabled={authPhase !== "idle"}
+              onError={(msg) => setError(msg || null)}
+              onPendingChange={setOauthStatus}
+            />
 
             <div className="relative flex items-center py-1">
               <div className="flex-grow border-t border-border" />
@@ -162,10 +188,11 @@ export default function RegisterPage() {
                   type="text"
                   autoComplete="name"
                   required
+                  disabled={isBusy}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Nama mahasiswa"
-                  className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground"
+                  className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground disabled:opacity-60"
                 />
               </div>
 
@@ -182,10 +209,11 @@ export default function RegisterPage() {
                   type="email"
                   autoComplete="email"
                   required
+                  disabled={isBusy}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="nama@kampus.ac.id"
-                  className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground"
+                  className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground disabled:opacity-60"
                 />
               </div>
 
@@ -203,19 +231,29 @@ export default function RegisterPage() {
                   autoComplete="new-password"
                   required
                   minLength={8}
+                  disabled={isBusy}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Minimal 8 karakter"
-                  className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground"
+                  className="min-h-[44px] rounded-[var(--radius-button)] border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground disabled:opacity-60"
                 />
               </div>
 
               <button
                 type="submit"
-                disabled={submitting}
-                className="mt-1 inline-flex min-h-[44px] items-center justify-center rounded-[var(--radius-button)] bg-primary px-5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60 transition-opacity cursor-pointer"
+                disabled={isBusy}
+                className="mt-1 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-button)] bg-primary px-5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed transition-opacity cursor-pointer"
               >
-                {submitting ? "Mendaftarkan..." : "Daftar & Mulai Onboarding"}
+                {authPhase !== "idle" && (
+                  <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />
+                )}
+                <span>
+                  {authPhase === "submitting"
+                    ? "Mendaftarkan akun..."
+                    : authPhase === "redirecting"
+                      ? "Menyiapkan onboarding..."
+                      : "Daftar & Mulai Onboarding"}
+                </span>
               </button>
             </form>
           </div>
