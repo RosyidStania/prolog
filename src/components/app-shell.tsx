@@ -201,6 +201,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const helpButtonRef = useRef<HTMLButtonElement>(null);
   const syncButtonRef = useRef<HTMLButtonElement>(null);
   const accountButtonRef = useRef<HTMLButtonElement>(null);
+  const commandPaletteOpenRef = useRef(commandPaletteOpen);
+
+  useEffect(() => {
+    commandPaletteOpenRef.current = commandPaletteOpen;
+  }, [commandPaletteOpen]);
 
   const currentTheme = useSyncExternalStore(
     subscribeStudioTheme,
@@ -268,6 +273,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         !event.altKey &&
         event.key.toLowerCase() === "k"
       ) {
+        if (
+          !commandPaletteOpenRef.current &&
+          document.querySelector('[aria-modal="true"]')
+        ) {
+          return;
+        }
         event.preventDefault();
         setOpenPopover(null);
         setCommandPaletteOpen((prev) => !prev);
@@ -283,7 +294,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!openPopover) return;
 
-    function handlePointerDown(event: MouseEvent) {
+    function handlePointerDown(event: PointerEvent) {
       const target = event.target;
       if (
         topbarControlsRef.current &&
@@ -308,10 +319,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       }
     }
 
-    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("pointerdown", handlePointerDown);
     window.addEventListener("keydown", handleEscape);
     return () => {
-      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("pointerdown", handlePointerDown);
       window.removeEventListener("keydown", handleEscape);
     };
   }, [openPopover]);
@@ -382,10 +393,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [router, syncing]);
 
   async function handleLogout() {
-    setOpenPopover(null);
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
-    router.refresh();
+    try {
+      const res = await fetch("/api/auth/logout", { method: "POST" });
+      if (!res.ok) {
+        toast.error("Gagal keluar dari akun. Coba lagi.");
+        return;
+      }
+      setOpenPopover(null);
+      router.push("/login");
+      router.refresh();
+    } catch {
+      toast.error("Gagal keluar dari akun. Coba lagi.");
+    }
   }
 
   function togglePopover(target: Exclude<TopbarPopover, null>) {
@@ -494,11 +513,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
 
           {/* Compact Theme Toggle on Mobile */}
-          <ThemeToggle
-            compact
-            studioDefaultDark
-            className="md:hidden min-h-[44px] min-w-[44px] px-0 rounded-md border-transparent bg-transparent text-text-secondary hover:border-border hover:bg-surface-hover hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          />
+          <div
+            className="md:hidden"
+            onClickCapture={() => setOpenPopover(null)}
+          >
+            <ThemeToggle
+              compact
+              studioDefaultDark
+              className="min-h-[44px] min-w-[44px] px-0 rounded-md border-transparent bg-transparent text-text-secondary hover:border-border hover:bg-surface-hover hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </div>
 
           {/* Account Avatar Menu */}
           <button
@@ -527,7 +551,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div
               role="dialog"
               aria-label="Pintasan keyboard"
-              className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-xl"
+              className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-72 max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-xl"
             >
               <div className="mb-2 flex items-center justify-between border-b border-border pb-2">
                 <span className="font-mono text-[11px] font-medium uppercase tracking-widest text-text-secondary">
@@ -572,7 +596,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div
               role="dialog"
               aria-label="Status integrasi dan sinkronisasi"
-              className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-80 max-w-[calc(100vw-1.5rem)] rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-xl"
+              className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-80 max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-xl"
             >
               <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-border pb-2">
                 <span className="font-mono text-[11px] font-medium uppercase tracking-widest text-text-secondary">
@@ -671,7 +695,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div
               role="dialog"
               aria-label="Menu akun"
-              className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-xl"
+              className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-72 max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-xl"
             >
               <div className="border-b border-border px-2.5 py-2">
                 <p className="truncate text-sm font-medium text-foreground">

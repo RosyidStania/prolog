@@ -455,7 +455,9 @@ export function DraftsTodayClient({
 
         const res = await dismissDraftAction({ draftId });
         if (!res.ok) {
-          toast.error(res.error || "Gagal membuang draf. Perubahan dibatalkan.");
+          toast.error(
+            res.error || "Gagal mengabaikan draf. Perubahan dibatalkan."
+          );
           return;
         }
 
@@ -843,7 +845,7 @@ export function DraftsTodayClient({
           { label: "Menunggu", value: String(pendingDrafts.length) },
           { label: "Diterima", value: String(acceptedDrafts.length) },
           {
-            label: "Durasi Hari",
+            label: isAllDatesView ? "Total Durasi" : "Durasi Hari",
             value: formatDurationLabel(totalDayMinutes, false),
           },
         ]}

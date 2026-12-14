@@ -53,22 +53,27 @@ export function StudioRingGauge({
             stroke="var(--surface-active)"
             strokeWidth={strokeWidth}
           />
-          <circle
-            cx={center}
-            cy={center}
-            r={radius}
-            fill="none"
-            stroke="var(--foreground)"
-            strokeWidth={strokeWidth}
-            strokeLinecap="round"
-            strokeDasharray={circumference}
-            strokeDashoffset={dashOffset}
-            transform={`rotate(-90 ${center} ${center})`}
-            className="transition-[stroke-dashoffset] duration-500 ease-out"
-          />
+          {clampedPercent > 0 ? (
+            <circle
+              cx={center}
+              cy={center}
+              r={radius}
+              fill="none"
+              stroke="var(--foreground)"
+              strokeWidth={strokeWidth}
+              strokeLinecap="round"
+              strokeDasharray={circumference}
+              strokeDashoffset={dashOffset}
+              transform={`rotate(-90 ${center} ${center})`}
+              className="transition-[stroke-dashoffset] duration-500 ease-out"
+            />
+          ) : null}
         </svg>
 
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-4 text-center">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-4 text-center"
+        >
           <span className="text-2xl font-bold leading-none tabular-nums text-foreground">
             {centerValue}
           </span>

@@ -295,12 +295,9 @@ export default function DevTokensPage() {
               <p className="text-sm font-semibold text-foreground">
                 Touch Target (&gt;= 44px)
               </p>
-              <button
-                type="button"
-                className="inline-flex items-center justify-center rounded-md bg-primary text-primary-foreground px-4 min-h-[44px] text-xs font-medium hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-              >
+              <span className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-primary px-4 text-xs font-medium text-primary-foreground">
                 Sync sekarang
-              </button>
+              </span>
             </div>
             <div className="rounded-xl border border-border bg-surface-subtle p-4 flex flex-col justify-between gap-2">
               <p className="text-sm font-semibold text-foreground">

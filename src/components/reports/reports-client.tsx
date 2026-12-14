@@ -1134,38 +1134,38 @@ export function ReportsClient({ data }: ReportsClientProps) {
           </div>
 
           <dl className="mt-3 grid gap-x-6 gap-y-2 text-xs sm:grid-cols-2 lg:grid-cols-3">
-            <div className="flex items-baseline gap-2">
+            <div className="flex min-w-0 items-baseline gap-2">
               <dt className="shrink-0 text-text-secondary">Nama Mahasiswa:</dt>
               <dd className="truncate font-medium text-foreground">
                 {data.studentName}
               </dd>
             </div>
-            <div className="flex items-baseline gap-2">
+            <div className="flex min-w-0 items-baseline gap-2">
               <dt className="shrink-0 text-text-secondary">Instansi:</dt>
               <dd className="truncate font-medium text-foreground">
                 {data.internship?.companyName ?? "Belum diisi"}
               </dd>
             </div>
-            <div className="flex items-baseline gap-2">
+            <div className="flex min-w-0 items-baseline gap-2">
               <dt className="shrink-0 text-text-secondary">Posisi Magang:</dt>
               <dd className="truncate font-medium text-foreground">
                 {data.internship?.position ?? "Belum diisi"}
               </dd>
             </div>
-            <div className="flex items-baseline gap-2">
+            <div className="flex min-w-0 items-baseline gap-2">
               <dt className="shrink-0 text-text-secondary">Pembimbing:</dt>
               <dd className="truncate font-medium text-foreground">
                 {data.internship?.supervisorName ?? "-"}
               </dd>
             </div>
-            <div className="flex items-baseline gap-2">
+            <div className="flex min-w-0 items-baseline gap-2">
               <dt className="shrink-0 text-text-secondary">Periode Laporan:</dt>
               <dd className="font-mono font-medium tabular-nums text-foreground">
                 {data.periodStart} s/d {data.periodEnd}
               </dd>
             </div>
             {activeHeaderCustomFields.map((field) => (
-              <div key={field.key} className="flex items-baseline gap-2">
+              <div key={field.key} className="flex min-w-0 items-baseline gap-2">
                 <dt className="shrink-0 text-text-secondary">{field.label}:</dt>
                 <dd className="truncate font-medium text-foreground">
                   {field.value || "-"}
@@ -1599,6 +1599,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
                       <button
                         type="button"
                         onClick={() => openEditModal(entry)}
+                        aria-label={`Edit ${entry.title}`}
                         className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                       >
                         <PenLine className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1607,6 +1608,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
                       <button
                         type="button"
                         onClick={() => handleReturnToDraft(entry)}
+                        aria-label={`Kembalikan ${entry.title} ke draf`}
                         className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                       >
                         <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1615,6 +1617,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
                       <button
                         type="button"
                         onClick={() => handleDeleteEntry(entry)}
+                        aria-label={`Hapus ${entry.title}`}
                         className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-card px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-hover hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Calendar, Folder, Loader2, RefreshCw } from "lucide-react";
+import { Calendar, ChevronRight, Folder, Loader2, RefreshCw } from "lucide-react";
 import type { GoogleSourceConfig } from "@/db/schema";
 
 export interface GoogleCalendarChoice {
@@ -422,9 +422,13 @@ export function GoogleSourceRoutingPanel({
             )}
 
             {!compact && (
-              <details className="pt-1">
-                <summary className="inline-flex min-h-[44px] items-center rounded-md px-1 text-xs font-medium text-text-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer">
-                  Atau masukkan ID kalender manual
+              <details className="group pt-1">
+                <summary className="inline-flex min-h-[44px] items-center gap-1 rounded-md px-1 text-xs font-medium text-text-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer">
+                  <ChevronRight
+                    className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-90"
+                    aria-hidden="true"
+                  />
+                  <span>Atau masukkan ID kalender manual</span>
                 </summary>
                 <input
                   id={`gcal-ids-${accountId}`}
@@ -506,38 +510,48 @@ export function GoogleSourceRoutingPanel({
               </p>
             ) : folders.length > 0 ? (
               <>
-                <ul className="max-h-48 divide-y divide-border overflow-y-auto rounded-md border border-border bg-background">
-                  {filteredFolders.map((folder) => (
-                    <li key={folder.id}>
-                      <label className="flex min-h-[44px] items-center gap-2.5 px-3 py-2 text-xs transition-colors hover:bg-surface-hover cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={selectedFolderIds.includes(folder.id)}
-                          onChange={() => toggleFolder(folder.id)}
-                          className="h-4 w-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        />
-                        <span className="min-w-0 flex-1 truncate text-foreground">
-                          {folder.name}
-                        </span>
-                      </label>
-                    </li>
-                  ))}
-                  {extraFolderIds.map((id) => (
-                    <li key={id}>
-                      <label className="flex min-h-[44px] items-center gap-2.5 px-3 py-2 text-xs transition-colors hover:bg-surface-hover cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={selectedFolderIds.includes(id)}
-                          onChange={() => toggleFolder(id)}
-                          className="h-4 w-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        />
-                        <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
-                          {id}
-                        </span>
-                      </label>
-                    </li>
-                  ))}
-                </ul>
+                {folders.length > 5 &&
+                filteredFolders.length === 0 &&
+                extraFolderIds.length === 0 ? (
+                  <div className="rounded-md border border-border bg-background px-3 py-4 text-center">
+                    <p className="text-xs text-muted-foreground">
+                      Tidak ada folder yang cocok dengan pencarian Anda.
+                    </p>
+                  </div>
+                ) : (
+                  <ul className="max-h-48 divide-y divide-border overflow-y-auto rounded-md border border-border bg-background">
+                    {filteredFolders.map((folder) => (
+                      <li key={folder.id}>
+                        <label className="flex min-h-[44px] items-center gap-2.5 px-3 py-2 text-xs transition-colors hover:bg-surface-hover cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={selectedFolderIds.includes(folder.id)}
+                            onChange={() => toggleFolder(folder.id)}
+                            className="h-4 w-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          />
+                          <span className="min-w-0 flex-1 truncate text-foreground">
+                            {folder.name}
+                          </span>
+                        </label>
+                      </li>
+                    ))}
+                    {extraFolderIds.map((id) => (
+                      <li key={id}>
+                        <label className="flex min-h-[44px] items-center gap-2.5 px-3 py-2 text-xs transition-colors hover:bg-surface-hover cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={selectedFolderIds.includes(id)}
+                            onChange={() => toggleFolder(id)}
+                            className="h-4 w-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          />
+                          <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
+                            {id}
+                          </span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <p className="text-xs text-muted-foreground">
                   {selectedFolderIds.length === 0
                     ? "Semua folder Drive dicatat. Centang folder tertentu untuk menyaring."
@@ -551,9 +565,13 @@ export function GoogleSourceRoutingPanel({
             )}
 
             {!compact && (
-              <details className="pt-1">
-                <summary className="inline-flex min-h-[44px] items-center rounded-md px-1 text-xs font-medium text-text-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer">
-                  Atau masukkan ID folder manual
+              <details className="group pt-1">
+                <summary className="inline-flex min-h-[44px] items-center gap-1 rounded-md px-1 text-xs font-medium text-text-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer">
+                  <ChevronRight
+                    className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-90"
+                    aria-hidden="true"
+                  />
+                  <span>Atau masukkan ID folder manual</span>
                 </summary>
                 <input
                   id={`gdrive-ids-${accountId}`}
