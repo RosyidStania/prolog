@@ -16,16 +16,9 @@ import {
 export function StudioToaster() {
   const pathname = usePathname();
   const isLanding = pathname === "/";
-  const defaultDark = !isLanding;
 
-  const getSnapshot = useCallback(
-    () => readResolvedTheme(defaultDark),
-    [defaultDark]
-  );
-  const getServerSnapshot = useCallback(
-    (): ResolvedTheme => (defaultDark ? "dark" : "light"),
-    [defaultDark]
-  );
+  const getSnapshot = useCallback(() => readResolvedTheme(true), []);
+  const getServerSnapshot = useCallback((): ResolvedTheme => "dark", []);
 
   const theme = useSyncExternalStore(
     subscribeToTheme,
@@ -37,8 +30,8 @@ export function StudioToaster() {
     <Toaster
       position="bottom-right"
       richColors={false}
-      theme={theme}
-      className={isLanding ? undefined : "studio-theme"}
+      theme={isLanding ? "dark" : theme}
+      className={isLanding ? "loki-landing" : "studio-theme"}
       toastOptions={{
         classNames: {
           toast:
