@@ -90,9 +90,15 @@ export function GoogleSourceRoutingPanel({
   const [selectedCalendarIds, setSelectedCalendarIds] = useState<string[]>(
     initial.selected_calendar_ids
   );
+  const [calendarIdsInput, setCalendarIdsInput] = useState(
+    initial.selected_calendar_ids.join(", ")
+  );
   const [driveEnabled, setDriveEnabled] = useState(initial.drive_enabled);
   const [selectedFolderIds, setSelectedFolderIds] = useState<string[]>(
     initial.selected_drive_folder_ids
+  );
+  const [folderIdsInput, setFolderIdsInput] = useState(
+    initial.selected_drive_folder_ids.join(", ")
   );
 
   const [prevConfig, setPrevConfig] = useState(sourceConfig);
@@ -101,8 +107,10 @@ export function GoogleSourceRoutingPanel({
     const next = normalizeConfig(sourceConfig);
     setCalendarEnabled(next.calendar_enabled);
     setSelectedCalendarIds(next.selected_calendar_ids);
+    setCalendarIdsInput(next.selected_calendar_ids.join(", "));
     setDriveEnabled(next.drive_enabled);
     setSelectedFolderIds(next.selected_drive_folder_ids);
+    setFolderIdsInput(next.selected_drive_folder_ids.join(", "));
   }
 
   const [calendars, setCalendars] = useState<GoogleCalendarChoice[]>([]);
@@ -184,6 +192,29 @@ export function GoogleSourceRoutingPanel({
     };
   }, [accountId, applySourcesResult, calendarEnabled, driveEnabled, sourcesLoaded]);
 
+  function updateSelectedCalendarIds(next: string[]) {
+    setSelectedCalendarIds(next);
+    setCalendarIdsInput(next.join(", "));
+  }
+
+  function updateSelectedFolderIds(next: string[]) {
+    setSelectedFolderIds(next);
+    setFolderIdsInput(next.join(", "));
+  }
+
+  function commitCalendarIdsInput(): string[] {
+    const parsed = parseCsvIds(calendarIdsInput);
+    const next = parsed.length > 0 ? parsed : ["primary"];
+    updateSelectedCalendarIds(next);
+    return next;
+  }
+
+  function commitFolderIdsInput(): string[] {
+    const next = parseCsvIds(folderIdsInput);
+    updateSelectedFolderIds(next);
+    return next;
+  }
+
   function isCalendarChecked(cal: GoogleCalendarChoice): boolean {
     return (
       selectedCalendarIds.includes(cal.id) ||
@@ -192,28 +223,27 @@ export function GoogleSourceRoutingPanel({
   }
 
   function toggleCalendar(cal: GoogleCalendarChoice) {
-    setSelectedCalendarIds((prev) => {
-      const currentlyChecked =
-        prev.includes(cal.id) || (cal.primary && prev.includes("primary"));
-      if (currentlyChecked) {
-        const next = prev.filter(
-          (id) => id !== cal.id && !(cal.primary && id === "primary")
-        );
-        return next.length > 0 ? next : ["primary"];
-      }
-      const cleaned = cal.primary
-        ? prev.filter((id) => id !== "primary")
-        : [...prev];
-      return Array.from(new Set([...cleaned, cal.id]));
-    });
+    const currentlyChecked =
+      selectedCalendarIds.includes(cal.id) ||
+      (cal.primary && selectedCalendarIds.includes("primary"));
+    if (currentlyChecked) {
+      const next = selectedCalendarIds.filter(
+        (id) => id !== cal.id && !(cal.primary && id === "primary")
+      );
+      updateSelectedCalendarIds(next.length > 0 ? next : ["primary"]);
+      return;
+    }
+    const cleaned = cal.primary
+      ? selectedCalendarIds.filter((id) => id !== "primary")
+      : [...selectedCalendarIds];
+    updateSelectedCalendarIds(Array.from(new Set([...cleaned, cal.id])));
   }
 
   function toggleFolder(folderId: string) {
-    setSelectedFolderIds((prev) =>
-      prev.includes(folderId)
-        ? prev.filter((id) => id !== folderId)
-        : [...prev, folderId]
-    );
+    const next = selectedFolderIds.includes(folderId)
+      ? selectedFolderIds.filter((id) => id !== folderId)
+      : [...selectedFolderIds, folderId];
+    updateSelectedFolderIds(next);
   }
 
   const filteredFolders = useMemo(() => {
@@ -252,8 +282,8 @@ export function GoogleSourceRoutingPanel({
   async function handleSave() {
     setSaving(true);
     try {
-      const normalizedCalendars =
-        selectedCalendarIds.length > 0 ? selectedCalendarIds : ["primary"];
+      const normalizedCalendars = commitCalendarIdsInput();
+      const normalizedFolders = commitFolderIdsInput();
       const res = await fetch("/api/linked-accounts", {
         method: "PATCH",
         headers: { "content-type": "application/json" },
@@ -262,7 +292,7 @@ export function GoogleSourceRoutingPanel({
           calendarEnabled,
           selectedCalendarIds: normalizedCalendars,
           driveEnabled,
-          selectedDriveFolderIds: selectedFolderIds,
+          selectedDriveFolderIds: normalizedFolders,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -368,11 +398,14 @@ export function GoogleSourceRoutingPanel({
                       <input
                         type="checkbox"
                         checked={selectedCalendarIds.includes(id)}
-                        onChange={() =>
-                          setSelectedCalendarIds((prev) =>
-                            prev.filter((item) => item !== id)
-                          )
-                        }
+                        onChange={() => {
+                          const next = selectedCalendarIds.filter(
+                            (item) => item !== id
+                          );
+                          updateSelectedCalendarIds(
+                            next.length > 0 ? next : ["primary"]
+                          );
+                        }}
                         className="h-4 w-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       />
                       <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
@@ -397,10 +430,10 @@ export function GoogleSourceRoutingPanel({
                   id={`gcal-ids-${accountId}`}
                   type="text"
                   aria-label="ID Kalender manual"
-                  value={selectedCalendarIds.join(", ")}
-                  onChange={(e) => {
-                    const next = parseCsvIds(e.target.value);
-                    setSelectedCalendarIds(next.length > 0 ? next : ["primary"]);
+                  value={calendarIdsInput}
+                  onChange={(e) => setCalendarIdsInput(e.target.value)}
+                  onBlur={() => {
+                    commitCalendarIdsInput();
                   }}
                   placeholder="primary"
                   className="mt-1.5 min-h-[44px] w-full rounded-md border border-border bg-background px-3.5 font-mono text-xs text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -441,7 +474,7 @@ export function GoogleSourceRoutingPanel({
               {selectedFolderIds.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setSelectedFolderIds([])}
+                  onClick={() => updateSelectedFolderIds([])}
                   className="inline-flex min-h-[44px] items-center rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                 >
                   Pilih semua ({selectedFolderIds.length})
@@ -526,10 +559,11 @@ export function GoogleSourceRoutingPanel({
                   id={`gdrive-ids-${accountId}`}
                   type="text"
                   aria-label="ID Folder Drive manual"
-                  value={selectedFolderIds.join(", ")}
-                  onChange={(e) =>
-                    setSelectedFolderIds(parseCsvIds(e.target.value))
-                  }
+                  value={folderIdsInput}
+                  onChange={(e) => setFolderIdsInput(e.target.value)}
+                  onBlur={() => {
+                    commitFolderIdsInput();
+                  }}
                   placeholder="Kosongkan untuk semua file kerja"
                   className="mt-1.5 min-h-[44px] w-full rounded-md border border-border bg-background px-3.5 font-mono text-xs text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
