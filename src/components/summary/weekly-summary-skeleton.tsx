@@ -2,32 +2,11 @@ export function WeeklySummarySkeleton() {
   return (
     <div aria-busy="true" aria-label="Memuat ringkasan" className="space-y-6">
       <header className="space-y-4">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div className="space-y-2">
-            <div className="flex items-center gap-2.5">
-              <div className="h-7 w-48 rounded bg-surface-active animate-pulse" />
-              <div className="h-[18px] w-20 rounded bg-surface-subtle animate-pulse" />
-            </div>
-            <div className="h-4 w-80 max-w-full rounded bg-surface-subtle animate-pulse" />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-4 lg:justify-end">
-            <div className="flex items-center divide-x divide-border">
-              {[1, 2, 3].map((item) => (
-                <div
-                  key={item}
-                  className="space-y-1.5 px-3 first:pl-0 last:pr-0 sm:px-4"
-                >
-                  <div className="h-3 w-16 rounded bg-surface-subtle animate-pulse" />
-                  <div className="h-6 w-12 rounded bg-surface-active animate-pulse" />
-                </div>
-              ))}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="h-11 w-72 max-w-full rounded-lg border border-border bg-surface-subtle animate-pulse" />
-              <div className="h-11 w-32 rounded-lg border border-border bg-surface-subtle animate-pulse" />
-            </div>
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="h-7 w-48 rounded bg-surface-active animate-pulse" />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="h-11 w-72 max-w-full rounded-lg border border-border bg-surface-subtle animate-pulse" />
+            <div className="h-11 w-32 rounded-lg border border-border bg-surface-subtle animate-pulse" />
           </div>
         </div>
 

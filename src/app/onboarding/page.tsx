@@ -1221,8 +1221,7 @@ export default function OnboardingPage() {
       <main className="flex-1 mx-auto w-full max-w-4xl px-4 sm:px-8 py-8 sm:py-10">
         <StudioPageHeader
           title="Setup Magang"
-          badge="ONBOARDING"
-          subtitle="Masuk aplikasi hanya memverifikasi identitas Anda. Di sini Anda dapat mengisi profil magang dan menautkan sumber aktivitas dari GitHub, Google Calendar, serta Google Drive (hanya judul & waktu, tanpa isi kode/dokumen dan nol akses Gmail). Semua tautan bersifat opsional dan dapat dilewati dulu."
+          subtitle="Lengkapi profil magang dan tautkan sumber aktivitas (opsional, hanya metadata judul & waktu)."
         />
 
         <Suspense fallback={<OnboardingSkeleton />}>

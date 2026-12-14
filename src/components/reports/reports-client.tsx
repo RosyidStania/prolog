@@ -14,6 +14,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  ChevronRight,
   Download,
   ExternalLink,
   Filter,
@@ -755,30 +756,18 @@ export function ReportsClient({ data }: ReportsClientProps) {
       value: String(displayedEntries.length),
       hint: keyword.trim()
         ? `Dari ${entries.length} entri pada periode aktif`
-        : `${data.historyBounds.totalAcceptedAllTime} total entri sepanjang riwayat`,
-      badge:
-        displayedEntries.length > 0
-          ? { label: "Siap Export", tone: "emerald" }
-          : { label: "Kosong", tone: "neutral" },
+        : `${data.historyBounds.totalAcceptedAllTime} total riwayat`,
     },
     {
       label: "Total Durasi",
       value: formatMinutesReadable(displayedTotalMinutes),
-      hint: `${displayedTotalMinutes} menit terverifikasi`,
-      badge: {
-        label: `${visibleColumns.length} kolom aktif`,
-        tone: visibleColumns.length > 0 ? "sky" : "neutral",
-      },
+      hint: `${visibleColumns.length} kolom aktif`,
     },
     {
-      label: "Instansi & Format",
+      label: "Instansi & Periode",
       value: data.internship ? data.internship.companyName : "Belum diatur",
-      hint: data.internship
-        ? `${data.internship.position} · ${activeHeaderCustomFields.length} info kop aktif`
-        : "Lengkapi profil magang di Pengaturan untuk kop prodi",
-      badge: data.internship
-        ? { label: "Terhubung", tone: "emerald" }
-        : { label: "Perlu Setup", tone: "amber" },
+      hint: `${periodDayCount} hari · ${data.periodStart} s/d ${data.periodEnd}`,
+      badge: data.internship ? undefined : { label: "Perlu Setup", tone: "amber" },
       href: data.internship ? undefined : "/settings/internship",
     },
   ];
@@ -788,23 +777,6 @@ export function ReportsClient({ data }: ReportsClientProps) {
       <div className="space-y-6">
         <StudioPageHeader
           title="Logbook & Export"
-          badge="PRODI EXPORT"
-          subtitle="Daftar aktivitas magang yang sudah disetujui. Cari catatan, sesuaikan kop serta kolom laporan program studi, lalu unduh file Excel (.xlsx)."
-          kpis={[
-            {
-              label: "ENTRI DITERIMA",
-              value: String(displayedEntries.length),
-            },
-            {
-              label: "TOTAL DURASI",
-              value: formatMinutesReadable(displayedTotalMinutes),
-            },
-            {
-              label: "PERIODE",
-              value: `${periodDayCount} hari`,
-              hint: `${data.periodStart} s/d ${data.periodEnd}`,
-            },
-          ]}
           actions={
             <>
               <button
@@ -814,7 +786,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
                 className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 text-xs sm:text-sm font-medium text-foreground transition-colors duration-150 hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
               >
                 <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-                Sesuaikan Format Prodi
+                Format Prodi
               </button>
 
               <button
@@ -824,7 +796,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
                 className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary px-4 text-xs sm:text-sm font-medium text-primary-foreground transition-opacity duration-150 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
               >
                 <Download className="h-4 w-4" aria-hidden="true" />
-                {exporting ? "Memproses..." : "Export Excel (.xlsx)"}
+                {exporting ? "Memproses..." : "Export .xlsx"}
               </button>
             </>
           }
@@ -835,20 +807,13 @@ export function ReportsClient({ data }: ReportsClientProps) {
         {/* Panel Sesuaikan Format Prodi (Level 1 Custom Columns & Header Variables) */}
         {formatPanelOpen ? (
           <section
-            aria-label="Panel Sesuaikan Format Prodi"
+            aria-label="Panel Format Prodi"
             className="rounded-xl border border-border bg-surface-subtle p-5 sm:p-6 space-y-5"
           >
-            <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-start sm:justify-between">
-              <div>
-                <h2 className="text-base font-semibold tracking-tight text-foreground">
-                  Sesuaikan Format Prodi
-                </h2>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Perubahan kop laporan, urutan, visibilitas, dan nama kolom
-                  langsung terlihat pada pratinjau di bawah dan ikut diterapkan
-                  ke file Excel (.xlsx).
-                </p>
-              </div>
+            <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
+              <h2 className="text-base font-semibold tracking-tight text-foreground">
+                Format Prodi
+              </h2>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -857,7 +822,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
                   className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border bg-card px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
                 >
                   <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                  Reset ke Default
+                  Reset Default
                 </button>
                 <button
                   type="button"
@@ -866,7 +831,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
                   className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-primary px-4 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
                 >
                   <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                  {savingTemplate ? "Menyimpan..." : "Simpan Format Prodi"}
+                  {savingTemplate ? "Menyimpan..." : "Simpan Format"}
                 </button>
               </div>
             </div>
@@ -1029,15 +994,6 @@ export function ReportsClient({ data }: ReportsClientProps) {
                       ))}
                     </div>
                   ) : null}
-
-                  <p className="text-[11px] text-muted-foreground">
-                    Tekan{" "}
-                    <strong className="font-medium text-foreground">
-                      Simpan Format Prodi
-                    </strong>{" "}
-                    di kanan atas panel untuk menyimpan seluruh perubahan kop
-                    dan kolom sekaligus.
-                  </p>
                 </div>
               ) : null}
             </div>
@@ -1105,35 +1061,30 @@ export function ReportsClient({ data }: ReportsClientProps) {
           </section>
         ) : null}
 
-        {/* Live Kop Laporan Excel Preview */}
-        <section
-          aria-label="Pratinjau Kop Laporan Excel"
-          className="rounded-xl border border-border bg-surface-subtle p-4 sm:p-5"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-            <div>
-              <h2 className="text-sm font-semibold text-foreground">
-                Pratinjau Kop Laporan Excel
-              </h2>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Bagian atas file Excel (.xlsx) yang akan dicetak untuk program
-                studi.
-              </p>
+        {/* Collapsible Kop Laporan Excel Preview */}
+        <details className="group rounded-xl border border-border bg-surface-subtle">
+          <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl [&::-webkit-details-marker]:hidden">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <ChevronRight
+                className="h-4 w-4 shrink-0 text-text-secondary transition-transform duration-150 group-open:rotate-90"
+                aria-hidden="true"
+              />
+              <span className="font-semibold text-foreground shrink-0">
+                Pratinjau Kop Excel
+              </span>
+              <span className="truncate text-muted-foreground">
+                {data.studentName}
+                {data.internship?.position
+                  ? ` · ${data.internship.position}`
+                  : ""}
+              </span>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setFormatPanelOpen(true);
-                setEditingCustomFields(true);
-              }}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border bg-card px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-              Ubah Kop &amp; Kolom
-            </button>
-          </div>
+            <span className="shrink-0 font-mono text-[11px] text-text-secondary tabular-nums">
+              {activeHeaderCustomFields.length} info tambahan
+            </span>
+          </summary>
 
-          <dl className="mt-3 grid gap-x-6 gap-y-2 text-xs sm:grid-cols-2 lg:grid-cols-3">
+          <dl className="grid gap-x-6 gap-y-2 border-t border-border px-4 py-3.5 text-xs sm:grid-cols-2 lg:grid-cols-3">
             <div className="flex min-w-0 items-baseline gap-2">
               <dt className="shrink-0 text-text-secondary">Nama Mahasiswa:</dt>
               <dd className="truncate font-medium text-foreground">
@@ -1173,7 +1124,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
               </div>
             ))}
           </dl>
-        </section>
+        </details>
 
         {/* Streamlined Filter & Search Bar */}
         <section
@@ -1813,8 +1764,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
 
           {data.reportHistory.length === 0 ? (
             <p className="mt-1.5 text-xs text-muted-foreground">
-              Belum ada file Excel (.xlsx) yang diekspor. Gunakan tombol Export
-              Excel (.xlsx) di atas setelah memilih rentang logbook.
+              Belum ada file Excel yang diekspor.
             </p>
           ) : (
             <ul className="mt-4 divide-y divide-border">

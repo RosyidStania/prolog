@@ -9,7 +9,7 @@ export interface StudioPageHeaderKpi {
 
 export interface StudioPageHeaderProps {
   title: string;
-  badge: string;
+  badge?: string;
   subtitle?: string;
   kpis?: StudioPageHeaderKpi[];
   actions?: ReactNode;
@@ -18,7 +18,7 @@ export interface StudioPageHeaderProps {
 }
 
 /**
- * Shared Geiger Studio page header with title, mono tag badge,
+ * Shared Geiger Studio page header with title, optional mono tag badge,
  * optional inline KPI counters, action buttons, and secondary toolbar.
  */
 export function StudioPageHeader({
@@ -34,15 +34,24 @@ export function StudioPageHeader({
 
   return (
     <header className={cn("space-y-4", className)}>
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+      <div
+        className={cn(
+          "flex flex-col gap-3 lg:flex-row lg:justify-between",
+          subtitle || (kpis && kpis.length > 0)
+            ? "lg:items-start"
+            : "lg:items-center"
+        )}
+      >
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-2xl font-bold tracking-tight text-foreground">
               {title}
             </h1>
-            <span className="inline-flex h-[18px] items-center rounded border border-border bg-surface-subtle px-1.5 font-mono text-[9px] uppercase leading-none tracking-widest text-text-secondary">
-              {badge}
-            </span>
+            {badge ? (
+              <span className="inline-flex h-[18px] items-center rounded border border-border bg-surface-subtle px-1.5 font-mono text-[9px] uppercase leading-none tracking-widest text-text-secondary">
+                {badge}
+              </span>
+            ) : null}
           </div>
           {subtitle ? (
             <p className="mt-1 max-w-2xl text-sm text-muted-foreground">

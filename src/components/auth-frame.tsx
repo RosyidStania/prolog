@@ -31,9 +31,6 @@ export function AuthFrame({
           {/* Desktop Editorial Context Column */}
           <aside className="hidden lg:block space-y-6 pr-6">
             <div className="space-y-3">
-              <span className="inline-flex h-[18px] items-center rounded border border-border bg-surface-subtle px-1.5 font-mono text-[9px] uppercase leading-none tracking-widest text-text-secondary">
-                UN SDG 3 · WORKSPACE
-              </span>
               <h2 className="text-3xl font-bold tracking-tight text-foreground leading-tight">
                 Ruang kerja logbook magang yang tenang dan menjaga privasi.
               </h2>

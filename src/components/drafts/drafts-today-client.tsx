@@ -41,7 +41,6 @@ import {
 } from "@/actions/drafts";
 import { DraftCard, formatDurationLabel } from "@/components/drafts/draft-card";
 import { ManualActivityDialog } from "@/components/drafts/manual-activity-dialog";
-import { StudioMetricStrip } from "@/components/studio/studio-metric-strip";
 import { StudioPageHeader } from "@/components/studio/studio-page-header";
 import { resolveDraftKeyboardCommand } from "@/lib/drafts/keyboard";
 import type { DraftsDayData, RichDraftEntryDTO } from "@/lib/drafts/service";
@@ -839,16 +838,6 @@ export function DraftsTodayClient({
     <div className="space-y-6">
       <StudioPageHeader
         title="Draf Hari Ini"
-        badge="DAILY WORKSPACE"
-        subtitle="Tinjau aktivitas dari Coding, Rapat, Dokumen, dan Manual sebelum masuk ke logbook resmi."
-        kpis={[
-          { label: "Menunggu", value: String(pendingDrafts.length) },
-          { label: "Diterima", value: String(acceptedDrafts.length) },
-          {
-            label: isAllDatesView ? "Total Durasi" : "Durasi Hari",
-            value: formatDurationLabel(totalDayMinutes, false),
-          },
-        ]}
         actions={
           hasAnyDrafts ? (
             <>
@@ -1012,55 +1001,6 @@ export function DraftsTodayClient({
         }
       />
 
-      {/* 4-Column Geiger Studio Metric Strip */}
-      <StudioMetricStrip
-        columns={4}
-        items={[
-          {
-            label: "Menunggu Tinjauan",
-            value: String(pendingDrafts.length),
-            hint: isAllDatesView
-              ? "Semua tanggal tercatat"
-              : formatWorkDateHeading(initialData.workDate),
-            badge:
-              pendingDrafts.length > 0
-                ? { label: "Perlu tinjau", tone: "sky" }
-                : { label: "Selesai", tone: "emerald" },
-          },
-          {
-            label: "Diterima",
-            value: String(acceptedDrafts.length),
-            hint: "Siap ekspor ke logbook",
-            badge:
-              acceptedDrafts.length > 0
-                ? { label: "Logbook", tone: "emerald" }
-                : { label: "Kosong", tone: "neutral" },
-          },
-          {
-            label: isAllDatesView ? "Total Durasi" : "Durasi Hari Ini",
-            value: formatDurationLabel(totalDayMinutes, false),
-            hint: `Batas sehat ${formatDurationLabel(dailyWellbeing.dailyHealthyLimitMinutes, false)} (${dailyProgressPercent}%)`,
-            badge:
-              totalDayMinutes > dailyWellbeing.dailyHealthyLimitMinutes
-                ? { label: "Padat", tone: "amber" }
-                : { label: "Seimbang", tone: "neutral" },
-          },
-          {
-            label: "Ritme Kerja UN SDG 3",
-            value: hasDailyDensitySignal
-              ? `${activeFlagBadges.length || 1} sinyal`
-              : "Terjaga",
-            hint: hasDailyDensitySignal
-              ? "Pola waktu kerja cukup padat"
-              : "Buka ringkasan ritme kerja",
-            badge: hasDailyDensitySignal
-              ? { label: "Perlu jeda", tone: "amber" }
-              : { label: "Normal", tone: "emerald" },
-            href: "/summary",
-          },
-        ]}
-      />
-
       {/* Needs-relink Warning Banner (PRD §6 Error State) */}
       {relinkAccounts.length > 0 ? (
         <div
@@ -1169,14 +1109,9 @@ export function DraftsTodayClient({
                             "2"
                           )}
                         </span>
-                        <div>
-                          <span className="block text-xs font-medium text-foreground sm:text-sm">
-                            Hubungkan Sumber Aktivitas (GitHub / Google)
-                          </span>
-                          <span className="block text-[11px] text-text-secondary">
-                            Akun login terpisah dari tautan sumber aktivitas.
-                          </span>
-                        </div>
+                        <span className="text-xs font-medium text-foreground sm:text-sm">
+                          Hubungkan Sumber Aktivitas (GitHub / Google)
+                        </span>
                       </div>
                       {setupReadiness.hasAnyConnectedIntegration ? (
                         <span className="rounded border border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--badge-emerald-fg)]">
@@ -1238,10 +1173,8 @@ export function DraftsTodayClient({
                   </ul>
                 </div>
               ) : (
-                <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
-                  Tambahkan pekerjaan secara cepat lewat Tambah Aktivitas atau
-                  tarik aktivitas terbaru dari GitHub, Google Calendar, dan
-                  Google Drive.
+                <p className="mx-auto mt-2 max-w-md text-xs text-muted-foreground">
+                  Tambah aktivitas manual atau sinkronkan dari integrasi terhubung.
                 </p>
               )}
 
@@ -1347,11 +1280,10 @@ export function DraftsTodayClient({
                   {pendingDrafts.length >= 2 ? (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface-subtle px-4 py-2.5">
                       <span className="text-xs text-muted-foreground tabular-nums">
-                        Siap setujui{" "}
                         <strong className="font-semibold text-foreground">
                           {pendingDrafts.length}
                         </strong>{" "}
-                        draf sekaligus ke logbook?
+                        draf menunggu tinjauan
                       </span>
                       <button
                         type="button"
@@ -1472,9 +1404,7 @@ export function DraftsTodayClient({
                       <strong className="font-semibold text-foreground">
                         {acceptedDrafts.length}
                       </strong>{" "}
-                      {isAllDatesView
-                        ? "entri sudah masuk ke Logbook dari seluruh tanggal dan siap diekspor ke Excel."
-                        : "entri sudah masuk ke Logbook pada tanggal ini dan siap diekspor ke Excel."}
+                      entri masuk logbook &amp; siap ekspor.
                     </p>
                     <Link
                       href="/reports"
@@ -1757,7 +1687,6 @@ export function DraftsTodayClient({
             Batal
           </span>
         </div>
-        <span>Semua ringkasan dapat diedit sebelum masuk ke Excel.</span>
       </footer>
 
       {modalOpen ? (

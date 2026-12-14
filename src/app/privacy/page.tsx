@@ -71,8 +71,7 @@ export default function PrivacyPolicyPage() {
         <article className="space-y-8">
           <StudioPageHeader
             title="Kebijakan Privasi"
-            badge="PRIVACY"
-            subtitle="Terakhir diperbarui: 14 Desember 2026. Prolog dirancang dengan prinsip minimisasi data: cukup metadata aktivitas untuk logbook magang, tanpa membaca isi kode, dokumen, atau email pribadi Anda."
+            subtitle="Diperbarui 14 Desember 2026. Prolog hanya mencatat metadata aktivitas untuk logbook magang, tanpa membaca isi kode, dokumen, atau email."
             className="border-b border-border pb-6"
           />
 

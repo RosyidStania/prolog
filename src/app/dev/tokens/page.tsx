@@ -123,8 +123,7 @@ export default function DevTokensPage() {
       <main className="flex-1 mx-auto w-full max-w-5xl px-4 sm:px-8 py-8 sm:py-10 space-y-10">
         <StudioPageHeader
           title="Design System Tokens"
-          badge="TOKENS"
-          subtitle="Referensi token .studio-theme (Geiger Studio Light & Dark) serta token Landing Page Warm Stone + Pine Sage yang dipertahankan untuk rute publik."
+          subtitle="Referensi token .studio-theme dan landing page."
           className="border-b border-border pb-6"
         />
 

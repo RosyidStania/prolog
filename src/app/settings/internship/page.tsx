@@ -51,14 +51,6 @@ const TIMEZONE_OPTIONS = [
   { value: "UTC", label: "UTC" },
 ];
 
-const TIMEZONE_SHORT_LABELS: Record<string, string> = {
-  "Asia/Jakarta": "WIB",
-  "Asia/Makassar": "WITA",
-  "Asia/Jayapura": "WIT",
-  "Asia/Singapore": "SGT",
-  UTC: "UTC",
-};
-
 const STUDIO_INPUT_CLASS =
   "min-h-[44px] rounded-md border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
@@ -401,34 +393,11 @@ function SettingsContent() {
     [visibleAccounts]
   );
   const anyNeedsRelink = needsRelinkCount > 0;
-  const connectedAccountCount = useMemo(
-    () => visibleAccounts.filter((a) => a.status === "connected").length,
-    [visibleAccounts]
-  );
 
   return (
     <div className="space-y-6">
       <StudioPageHeader
         title="Pengaturan"
-        badge="CONFIGURATION"
-        subtitle="Kelola profil magang, zona waktu sinyal kepadatan, serta tautan akun GitHub dan Google (Calendar & Drive)."
-        kpis={[
-          {
-            label: "AKUN TERTAUT",
-            value: String(connectedAccountCount),
-            hint: anyNeedsRelink
-              ? `${needsRelinkCount} perlu taut ulang`
-              : `${githubAccounts.length} GitHub · ${googleAccounts.length} Google`,
-          },
-          {
-            label: "TARGET MINGGUAN",
-            value: `${targetHoursPerWeek || "40"} jam`,
-          },
-          {
-            label: "ZONA WAKTU",
-            value: TIMEZONE_SHORT_LABELS[timezone] ?? timezone,
-          },
-        ]}
         toolbar={
           <div
             role="tablist"
@@ -494,8 +463,7 @@ function SettingsContent() {
                 Profil Magang &amp; Zona Waktu
               </h2>
               <p className="mt-1 text-xs text-muted-foreground">
-                Informasi ini digunakan untuk kop export logbook program studi
-                serta perhitungan sinyal kepadatan kerja harian.
+                Digunakan untuk kop export logbook dan batas waktu lokal.
               </p>
             </div>
 
@@ -672,13 +640,11 @@ function SettingsContent() {
                 </div>
                 <div>
                   <h2 className="text-base font-semibold tracking-tight text-foreground">
-                    GitHub &amp; Daftar Repository Magang
+                    GitHub &amp; Repository
                   </h2>
-                  <p className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-2xl leading-relaxed">
-                    Anda dapat menautkan lebih dari satu akun GitHub (misalnya
-                    pribadi dan kantor/kampus). Hanya repository yang dicentang
-                    yang akan dicatat judul commit dan PR-nya, tanpa membaca isi
-                    kode.
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Hanya judul commit &amp; PR dari repository terpilih yang
+                    dicatat, tanpa membaca isi kode.
                   </p>
                 </div>
               </div>
@@ -891,13 +857,11 @@ function SettingsContent() {
                 </div>
                 <div>
                   <h2 className="text-base font-semibold tracking-tight text-foreground">
-                    Google Calendar &amp; Google Drive
+                    Google Calendar &amp; Drive
                   </h2>
-                  <p className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-2xl leading-relaxed">
-                    Anda dapat menautkan akun Google pribadi maupun akun kantor
-                    atau kampus, lalu memilih sumber Calendar dan Drive yang
-                    aktif per akun (tanpa mengunduh isi dokumen dan nol akses
-                    Gmail).
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Pilih kalender dan folder aktif per akun (tanpa isi
+                    dokumen dan tanpa akses Gmail).
                   </p>
                 </div>
               </div>
@@ -996,17 +960,7 @@ function SettingsSkeleton() {
   return (
     <div className="space-y-6 animate-pulse">
       <div className="space-y-4">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div className="space-y-2">
-            <div className="h-7 w-40 rounded bg-surface-active" />
-            <div className="h-4 w-80 max-w-full rounded bg-surface-subtle" />
-          </div>
-          <div className="flex gap-4">
-            <div className="h-11 w-24 rounded bg-surface-subtle" />
-            <div className="h-11 w-24 rounded bg-surface-subtle" />
-            <div className="h-11 w-20 rounded bg-surface-subtle" />
-          </div>
-        </div>
+        <div className="h-7 w-40 rounded bg-surface-active" />
         <div className="h-11 w-64 rounded-lg border border-border bg-surface-subtle" />
       </div>
       <div className="h-80 rounded-xl border border-border bg-surface-subtle" />

@@ -48,7 +48,6 @@ const PERIOD_COPY: Record<
   SummaryPeriod,
   {
     title: string;
-    subtitle: string;
     durationLabel: string;
     chartTitle: string;
     emptyText: string;
@@ -58,9 +57,7 @@ const PERIOD_COPY: Record<
 > = {
   daily: {
     title: "Ringkasan Harian",
-    subtitle:
-      "Pantau aktivitas magang harian dan sinyal kepadatan kerja secara tenang.",
-    durationLabel: "Total Durasi Hari Ini",
+    durationLabel: "Durasi Hari Ini",
     chartTitle: "Distribusi Sumber Hari Ini",
     emptyText: "Belum ada aktivitas pada tanggal ini.",
     latestActiveShortcutLabel: "Lihat Hari Beraktivitas Terakhir",
@@ -68,9 +65,7 @@ const PERIOD_COPY: Record<
   },
   weekly: {
     title: "Ringkasan Mingguan",
-    subtitle:
-      "Pantau ritme jam magang 7 hari terakhir dan sinyal kepadatan kerja secara tenang.",
-    durationLabel: "Total Durasi Pekan Ini",
+    durationLabel: "Durasi Pekan Ini",
     chartTitle: "Timeline 7 Hari",
     emptyText: "Belum ada aktivitas pada minggu ini.",
     latestActiveShortcutLabel: "Lihat Pekan Beraktivitas Terakhir",
@@ -78,9 +73,7 @@ const PERIOD_COPY: Record<
   },
   monthly: {
     title: "Ringkasan Bulanan",
-    subtitle:
-      "Pantau ritme jam magang sepanjang bulan dan sinyal kepadatan kerja secara tenang.",
-    durationLabel: "Total Durasi Bulan Ini",
+    durationLabel: "Durasi Bulan Ini",
     chartTitle: "Timeline Bulanan",
     emptyText: "Belum ada aktivitas pada bulan ini.",
     latestActiveShortcutLabel: "Lihat Bulan Beraktivitas Terakhir",
@@ -88,9 +81,7 @@ const PERIOD_COPY: Record<
   },
   yearly: {
     title: "Ringkasan Tahunan",
-    subtitle:
-      "Pantau akumulasi jam magang sepanjang tahun dan sinyal kepadatan kerja secara tenang.",
-    durationLabel: "Total Durasi Tahun Ini",
+    durationLabel: "Durasi Tahun Ini",
     chartTitle: "Timeline Tahunan (12 Bulan)",
     emptyText: "Belum ada aktivitas pada tahun ini.",
     latestActiveShortcutLabel: "Lihat Tahun Beraktivitas Terakhir",
@@ -342,13 +333,6 @@ export function WeeklySummaryClient({ data }: WeeklySummaryClientProps) {
         ? { label: "Berjalan", tone: "sky" }
         : { label: "Kosong", tone: "neutral" };
 
-  const reviewBadge: { label: string; tone: StudioMetricBadgeTone } =
-    data.pendingCount > 0
-      ? { label: `${data.pendingCount} menunggu`, tone: "sky" }
-      : data.acceptedCount > 0
-        ? { label: "Selesai", tone: "emerald" }
-        : { label: "Kosong", tone: "neutral" };
-
   const hasLatestActiveShortcut =
     data.totalMinutes === 0 &&
     data.acceptedCount === 0 &&
@@ -360,13 +344,6 @@ export function WeeklySummaryClient({ data }: WeeklySummaryClientProps) {
     <div aria-busy={isNavigating} className="space-y-6">
       <StudioPageHeader
         title={copy.title}
-        badge="WELLBEING"
-        subtitle={copy.subtitle}
-        kpis={[
-          { label: "DURASI", value: formatMinutesReadable(data.totalMinutes) },
-          { label: "TARGET", value: `${targetPercent}%` },
-          { label: "SKOR PUNCAK", value: `${data.peakScore}/3` },
-        ]}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <div
@@ -489,28 +466,22 @@ export function WeeklySummaryClient({ data }: WeeklySummaryClientProps) {
             label: copy.durationLabel,
             value: formatMinutesReadable(data.totalMinutes),
             hint: formatTargetHint(data),
-            badge:
-              data.totalMinutes > 0
-                ? { label: "Tercatat", tone: "neutral" }
-                : { label: "Kosong", tone: "neutral" },
           },
           {
             label: "Target Periode",
             value: `${targetPercent}%`,
-            hint: `${data.totalHours.toFixed(1)} dari ${data.targetHoursForPeriod} jam`,
+            hint: `${data.totalHours.toFixed(1)} / ${data.targetHoursForPeriod} jam`,
             badge: targetBadge,
           },
           {
-            label: "Status Tinjauan Draf",
+            label: "Tinjauan Draf",
             value: `${data.acceptedCount} diterima`,
-            hint: `${data.pendingCount} menunggu tinjauan`,
-            badge: reviewBadge,
+            hint: `${data.pendingCount} menunggu`,
             href: "/drafts/today",
           },
           {
-            label: "Hari dengan Sinyal",
-            value: `${data.activeSignalDays} dari ${data.totalDaysInPeriod} hari`,
-            hint: "Evaluasi aturan waktu lokal",
+            label: "Sinyal Kepadatan",
+            value: `${data.activeSignalDays}/${data.totalDaysInPeriod} hari`,
             badge:
               data.peakScore >= 1
                 ? { label: `Skor ${data.peakScore}/3`, tone: "amber" }
@@ -531,18 +502,12 @@ export function WeeklySummaryClient({ data }: WeeklySummaryClientProps) {
           className="rounded-xl border border-border bg-surface-subtle p-5 min-w-0 lg:col-span-2"
         >
           <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h2
-                id="summary-timeline-heading"
-                className="text-base font-semibold text-foreground"
-              >
-                {copy.chartTitle}
-              </h2>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Akumulasi jam per sumber aktivitas (Coding, Rapat, Dokumen,
-                Manual).
-              </p>
-            </div>
+            <h2
+              id="summary-timeline-heading"
+              className="text-base font-semibold text-foreground"
+            >
+              {copy.chartTitle}
+            </h2>
             {data.totalMinutes === 0 ? (
               <span className="text-xs text-text-secondary">
                 {copy.emptyText}
@@ -562,23 +527,17 @@ export function WeeklySummaryClient({ data }: WeeklySummaryClientProps) {
           aria-labelledby="target-history-heading"
           className="rounded-xl border border-border bg-surface-subtle p-5 flex flex-col justify-between gap-5 min-w-0"
         >
-          <div>
-            <h2
-              id="target-history-heading"
-              className="text-base font-semibold text-foreground"
-            >
-              Target &amp; Riwayat
-            </h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Progres periode aktif dan akumulasi sejak awal repo.
-            </p>
-          </div>
+          <h2
+            id="target-history-heading"
+            className="text-base font-semibold text-foreground"
+          >
+            Target &amp; Riwayat
+          </h2>
 
           <StudioRingGauge
             valuePercent={targetPercent}
             centerValue={`${targetPercent}%`}
             centerLabel="Target"
-            footerText={`${formatMinutesReadable(data.totalMinutes)} dari target ~${data.targetHoursForPeriod} jam`}
           />
 
           <div className="space-y-3">
@@ -703,26 +662,17 @@ export function WeeklySummaryClient({ data }: WeeklySummaryClientProps) {
             </div>
 
             <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2
-                  id="density-signal-heading"
-                  className="text-base font-semibold"
-                >
-                  Sinyal Kepadatan
-                </h2>
-                <span className="rounded border border-current/25 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider">
-                  UN SDG 3
-                </span>
-              </div>
+              <h2
+                id="density-signal-heading"
+                className="text-base font-semibold"
+              >
+                Sinyal Kepadatan
+              </h2>
               <p className="mt-1 text-sm font-medium">
                 {getQualitativeScoreLabel(data.peakScore, copy.noun)}
               </p>
             </div>
           </div>
-
-          <span className="inline-flex self-start items-center rounded-full border border-current/25 px-3 py-1 font-mono text-xs font-medium tabular-nums">
-            Skor puncak {data.peakScore}/3
-          </span>
         </div>
 
         {showNudgeBanner ? (
@@ -765,9 +715,7 @@ export function WeeklySummaryClient({ data }: WeeklySummaryClientProps) {
                 : "border-border text-muted-foreground"
             )}
           >
-            Tidak ada aturan kepadatan (durasi berlebih, rapat beruntun, jeda
-            singkat, lembur malam, atau akhir pekan) yang terpicu pada{" "}
-            {copy.noun}.
+            Tidak ada sinyal kepadatan kerja berlebih pada {copy.noun}.
           </p>
         ) : (
           <ul className="border-t border-current/20 pt-4 divide-y divide-current/15">

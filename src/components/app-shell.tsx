@@ -195,7 +195,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [openPopover, setOpenPopover] = useState<TopbarPopover>(null);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [settingsExpanded, setSettingsExpanded] = useState(true);
+  const [settingsExpanded, setSettingsExpanded] = useState(false);
 
   const topbarControlsRef = useRef<HTMLDivElement>(null);
   const helpButtonRef = useRef<HTMLButtonElement>(null);
@@ -708,25 +708,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
               <div className="py-1">
                 <Link
-                  href="/settings/internship"
-                  onClick={() => setOpenPopover(null)}
-                  className="flex min-h-[44px] items-center rounded-lg px-2.5 text-sm text-foreground transition-colors hover:bg-surface-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  Profil Magang
-                </Link>
-                <Link
-                  href="/settings/internship?tab=integrations"
-                  onClick={() => setOpenPopover(null)}
-                  className="flex min-h-[44px] items-center rounded-lg px-2.5 text-sm text-foreground transition-colors hover:bg-surface-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  Integrasi & Repo
-                </Link>
-                <Link
                   href="/onboarding"
                   onClick={() => setOpenPopover(null)}
                   className="flex min-h-[44px] items-center rounded-lg px-2.5 text-sm text-foreground transition-colors hover:bg-surface-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  Onboarding
+                  Setup Magang
                 </Link>
                 <Link
                   href="/privacy"
@@ -992,7 +978,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </aside>
 
         {/* Main Content */}
-        <main className="flex-1 min-w-0 w-full px-3 sm:px-6 md:px-8 py-5 sm:py-8 pb-24 md:pb-10">
+        <main className="flex-1 min-w-0 w-full px-4 sm:px-6 md:px-10 py-6 sm:py-8 pb-24 md:pb-12">
           <div className="mx-auto w-full max-w-6xl">{children}</div>
         </main>
       </div>

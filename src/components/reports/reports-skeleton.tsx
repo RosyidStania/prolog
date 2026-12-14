@@ -6,32 +6,11 @@ export function ReportsSkeleton() {
       className="space-y-6"
     >
       {/* StudioPageHeader skeleton */}
-      <header className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="space-y-2">
-          <div className="flex items-center gap-2.5">
-            <div className="h-7 w-44 rounded bg-surface-active animate-pulse" />
-            <div className="h-[18px] w-24 rounded bg-surface-subtle animate-pulse" />
-          </div>
-          <div className="h-4 w-96 max-w-full rounded bg-surface-subtle animate-pulse" />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-4">
-          <div className="flex items-center divide-x divide-border">
-            {[1, 2, 3].map((item) => (
-              <div
-                key={item}
-                className="space-y-1.5 px-3 first:pl-0 last:pr-0 sm:px-4"
-              >
-                <div className="h-3 w-20 rounded bg-surface-subtle animate-pulse" />
-                <div className="h-6 w-14 rounded bg-surface-active animate-pulse" />
-              </div>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            <div className="h-11 w-44 rounded-lg border border-border bg-surface-subtle animate-pulse" />
-            <div className="h-11 w-40 rounded-lg bg-surface-active animate-pulse" />
-          </div>
+      <header className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="h-7 w-44 rounded bg-surface-active animate-pulse" />
+        <div className="flex flex-wrap gap-2">
+          <div className="h-11 w-32 rounded-lg border border-border bg-surface-subtle animate-pulse" />
+          <div className="h-11 w-32 rounded-lg bg-surface-active animate-pulse" />
         </div>
       </header>
 
@@ -40,10 +19,7 @@ export function ReportsSkeleton() {
         <div className="grid grid-cols-1 divide-y divide-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
           {[1, 2, 3].map((cell) => (
             <div key={cell} className="space-y-2.5 p-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="h-3 w-24 rounded bg-surface-active animate-pulse" />
-                <div className="h-4 w-16 rounded bg-card animate-pulse" />
-              </div>
+              <div className="h-3 w-24 rounded bg-surface-active animate-pulse" />
               <div className="h-7 w-24 rounded bg-surface-active animate-pulse" />
               <div className="h-3 w-40 rounded bg-card animate-pulse" />
             </div>
@@ -51,24 +27,8 @@ export function ReportsSkeleton() {
         </div>
       </section>
 
-      {/* Live Kop preview skeleton */}
-      <section className="rounded-xl border border-border bg-surface-subtle p-4 sm:p-5 space-y-3">
-        <div className="flex items-center justify-between gap-3 border-b border-border pb-3">
-          <div className="space-y-1.5">
-            <div className="h-4 w-48 rounded bg-surface-active animate-pulse" />
-            <div className="h-3 w-72 max-w-full rounded bg-card animate-pulse" />
-          </div>
-          <div className="h-11 w-36 rounded-lg border border-border bg-card animate-pulse" />
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {[1, 2, 3, 4, 5].map((item) => (
-            <div
-              key={item}
-              className="h-4 w-48 rounded bg-surface-active animate-pulse"
-            />
-          ))}
-        </div>
-      </section>
+      {/* Collapsible Kop bar skeleton */}
+      <div className="h-11 rounded-xl border border-border bg-surface-subtle animate-pulse" />
 
       {/* Filter toolbar skeleton */}
       <section className="rounded-xl border border-border bg-surface-subtle p-4 space-y-3">
