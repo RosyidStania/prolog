@@ -1629,7 +1629,12 @@ export function ReportsClient({ data }: ReportsClientProps) {
               ))}
             </div>
           ) : (
-            <div className="overflow-x-auto rounded-xl border border-border bg-surface-subtle">
+            <div
+              className="overflow-x-auto rounded-xl border border-border bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              tabIndex={0}
+              role="region"
+              aria-label="Tabel logbook diterima"
+            >
               <table className="w-full border-collapse text-left text-xs sm:text-sm">
                 <thead className="border-b border-border bg-surface-subtle text-[11px] font-medium uppercase tracking-wider text-text-secondary">
                   <tr>

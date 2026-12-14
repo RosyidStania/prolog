@@ -172,7 +172,12 @@ export default function DevTokensPage() {
           </div>
 
           <div className="overflow-hidden rounded-xl border border-border bg-surface-subtle">
-            <div className="overflow-x-auto">
+            <div
+              className="overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              tabIndex={0}
+              role="region"
+              aria-label="Tabel token permukaan Geiger Studio"
+            >
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-border bg-card text-[11px] font-medium uppercase tracking-wider text-text-secondary">
                   <tr>
