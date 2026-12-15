@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { AppShell } from "@/components/app-shell";
 import { DraftsTodayClient } from "@/components/drafts/drafts-today-client";
 import { DraftsTodaySkeleton } from "@/components/drafts/drafts-today-skeleton";
 import { getAuthenticatedUser } from "@/lib/auth/guard";
@@ -39,10 +38,8 @@ export default function DraftsTodayPage({
   searchParams: Promise<{ date?: string }>;
 }) {
   return (
-    <AppShell>
-      <Suspense fallback={<DraftsTodaySkeleton />}>
-        <DraftsTodayLoader searchParams={searchParams} />
-      </Suspense>
-    </AppShell>
+    <Suspense fallback={<DraftsTodaySkeleton />}>
+      <DraftsTodayLoader searchParams={searchParams} />
+    </Suspense>
   );
 }

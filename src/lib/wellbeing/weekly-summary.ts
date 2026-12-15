@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, lte, ne } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   draftEntries,
@@ -10,7 +10,8 @@ import {
 } from "@/db";
 import { formatLocalWorkDate } from "@/lib/sync/duration-estimator";
 import {
-  getUserSyncStatusPayload,
+  buildSyncStatusPayload,
+  fetchSyncStateRows,
   type SyncStatusPayload,
 } from "@/lib/sync/status";
 import {
@@ -272,11 +273,40 @@ export async function getPeriodSummaryForUser(opts: {
   const now = opts.now ?? new Date();
   const period: SummaryPeriod = opts.period ?? "weekly";
 
-  const [userRow] = await db
-    .select({ timezone: users.timezone })
-    .from(users)
-    .where(eq(users.id, opts.userId))
-    .limit(1);
+  const [[userRow], [internshipRow], syncStateRows, [allTimeAgg]] =
+    await Promise.all([
+      db
+        .select({
+          timezone: users.timezone,
+          lastManualSyncAt: users.lastManualSyncAt,
+        })
+        .from(users)
+        .where(eq(users.id, opts.userId))
+        .limit(1),
+      db
+        .select({ targetHoursPerWeek: internships.targetHoursPerWeek })
+        .from(internships)
+        .where(eq(internships.userId, opts.userId))
+        .limit(1),
+      fetchSyncStateRows(db, opts.userId),
+      db
+        .select({
+          totalDrafts: sql<number>`count(*)::int`,
+          acceptedCount: sql<number>`count(*) filter (where ${draftEntries.status} = 'accepted')::int`,
+          pendingCount: sql<number>`count(*) filter (where ${draftEntries.status} = 'pending')::int`,
+          totalSourceItems: sql<number>`coalesce(sum(greatest(1, coalesce(${draftEntries.sourceItemCount}, 1))), 0)::int`,
+          totalMinutes: sql<number>`coalesce(sum(greatest(0, ${draftEntries.durationMinutes})), 0)::int`,
+          earliestWorkDate: sql<string | null>`min(${draftEntries.workDate})::text`,
+          latestWorkDate: sql<string | null>`max(${draftEntries.workDate})::text`,
+        })
+        .from(draftEntries)
+        .where(
+          and(
+            eq(draftEntries.userId, opts.userId),
+            ne(draftEntries.status, "dismissed")
+          )
+        ),
+    ]);
 
   const timezone = userRow?.timezone ?? "Asia/Jakarta";
   const todayLocal = formatLocalWorkDate(now, timezone);
@@ -292,12 +322,6 @@ export async function getPeriodSummaryForUser(opts: {
   const periodEnd = activeBounds.end;
   const totalDaysInPeriod = activeBounds.totalDays;
 
-  const [internshipRow] = await db
-    .select({ targetHoursPerWeek: internships.targetHoursPerWeek })
-    .from(internships)
-    .where(eq(internships.userId, opts.userId))
-    .limit(1);
-
   const targetHoursPerWeek = internshipRow?.targetHoursPerWeek ?? 40;
   const targetHoursForPeriod = computePeriodTargetHours(
     period,
@@ -308,23 +332,42 @@ export async function getPeriodSummaryForUser(opts: {
 
   const bucketMap = buildInitialBuckets(period, periodStart, totalDaysInPeriod);
 
-  const draftRows = await db
-    .select({
-      workDate: draftEntries.workDate,
-      source: draftEntries.source,
-      status: draftEntries.status,
-      durationMinutes: draftEntries.durationMinutes,
-      hasDensityFlag: draftEntries.hasDensityFlag,
-    })
-    .from(draftEntries)
-    .where(
-      and(
-        eq(draftEntries.userId, opts.userId),
-        ne(draftEntries.status, "dismissed"),
-        gte(draftEntries.workDate, periodStart),
-        lte(draftEntries.workDate, periodEnd)
+  const [draftRows, signalRows] = await Promise.all([
+    db
+      .select({
+        workDate: draftEntries.workDate,
+        source: draftEntries.source,
+        status: draftEntries.status,
+        durationMinutes: draftEntries.durationMinutes,
+        hasDensityFlag: draftEntries.hasDensityFlag,
+      })
+      .from(draftEntries)
+      .where(
+        and(
+          eq(draftEntries.userId, opts.userId),
+          ne(draftEntries.status, "dismissed"),
+          gte(draftEntries.workDate, periodStart),
+          lte(draftEntries.workDate, periodEnd)
+        )
+      ),
+    db
+      .select({
+        signalDate: wellbeingSignals.signalDate,
+        score: wellbeingSignals.score,
+        triggeredRules: wellbeingSignals.triggeredRules,
+        reasons: wellbeingSignals.reasons,
+        nudgeDismissedAt: wellbeingSignals.nudgeDismissedAt,
+      })
+      .from(wellbeingSignals)
+      .where(
+        and(
+          eq(wellbeingSignals.userId, opts.userId),
+          gte(wellbeingSignals.signalDate, periodStart),
+          lte(wellbeingSignals.signalDate, periodEnd)
+        )
       )
-    );
+      .orderBy(asc(wellbeingSignals.signalDate)),
+  ]);
 
   let totalMinutes = 0;
   let acceptedCount = 0;
@@ -351,24 +394,6 @@ export async function getPeriodSummaryForUser(opts: {
     if (row.status === "accepted") acceptedCount += 1;
     else if (row.status === "pending") pendingCount += 1;
   }
-
-  const signalRows = await db
-    .select({
-      signalDate: wellbeingSignals.signalDate,
-      score: wellbeingSignals.score,
-      triggeredRules: wellbeingSignals.triggeredRules,
-      reasons: wellbeingSignals.reasons,
-      nudgeDismissedAt: wellbeingSignals.nudgeDismissedAt,
-    })
-    .from(wellbeingSignals)
-    .where(
-      and(
-        eq(wellbeingSignals.userId, opts.userId),
-        gte(wellbeingSignals.signalDate, periodStart),
-        lte(wellbeingSignals.signalDate, periodEnd)
-      )
-    )
-    .orderBy(asc(wellbeingSignals.signalDate));
 
   let peakScore: 0 | 1 | 2 | 3 = 0;
   let activeSignalDays = 0;
@@ -427,42 +452,13 @@ export async function getPeriodSummaryForUser(opts: {
     }
   }
 
-  const allTimeDraftRows = await db
-    .select({
-      workDate: draftEntries.workDate,
-      status: draftEntries.status,
-      durationMinutes: draftEntries.durationMinutes,
-      sourceItemCount: draftEntries.sourceItemCount,
-    })
-    .from(draftEntries)
-    .where(
-      and(
-        eq(draftEntries.userId, opts.userId),
-        ne(draftEntries.status, "dismissed")
-      )
-    );
-
-  let allTimeAcceptedCount = 0;
-  let allTimePendingCount = 0;
-  let allTimeSourceItems = 0;
-  let allTimeMinutes = 0;
-  let earliestWorkDate: string | null = null;
-  let latestWorkDate: string | null = null;
-
-  for (const row of allTimeDraftRows) {
-    if (row.status === "accepted") allTimeAcceptedCount += 1;
-    else if (row.status === "pending") allTimePendingCount += 1;
-
-    allTimeSourceItems += Math.max(1, row.sourceItemCount ?? 1);
-    allTimeMinutes += Math.max(0, row.durationMinutes);
-
-    if (!earliestWorkDate || row.workDate < earliestWorkDate) {
-      earliestWorkDate = row.workDate;
-    }
-    if (!latestWorkDate || row.workDate > latestWorkDate) {
-      latestWorkDate = row.workDate;
-    }
-  }
+  const allTimeDraftCount = Number(allTimeAgg?.totalDrafts ?? 0);
+  const allTimeAcceptedCount = Number(allTimeAgg?.acceptedCount ?? 0);
+  const allTimePendingCount = Number(allTimeAgg?.pendingCount ?? 0);
+  const allTimeSourceItems = Number(allTimeAgg?.totalSourceItems ?? 0);
+  const allTimeMinutes = Number(allTimeAgg?.totalMinutes ?? 0);
+  const earliestWorkDate = allTimeAgg?.earliestWorkDate ?? null;
+  const latestWorkDate = allTimeAgg?.latestWorkDate ?? null;
 
   const latestActiveWeekStart = latestWorkDate
     ? getMondayOfIsoWeek(latestWorkDate)
@@ -471,8 +467,9 @@ export async function getPeriodSummaryForUser(opts: {
     ? getPeriodBounds(period, latestWorkDate).start
     : null;
 
-  const syncStatus = await getUserSyncStatusPayload(opts.userId, {
-    db,
+  const syncStatus = buildSyncStatusPayload({
+    lastManualSyncAt: userRow?.lastManualSyncAt ?? null,
+    rows: syncStateRows,
     nowMs: now.getTime(),
   });
 
@@ -505,7 +502,7 @@ export async function getPeriodSummaryForUser(opts: {
     undismissedSignalDates,
     nudgeVisible: peakScore >= 1 && undismissedSignalDates.length > 0,
     allTimeSummary: {
-      totalDrafts: allTimeDraftRows.length,
+      totalDrafts: allTimeDraftCount,
       acceptedCount: allTimeAcceptedCount,
       pendingCount: allTimePendingCount,
       totalSourceItems: allTimeSourceItems,

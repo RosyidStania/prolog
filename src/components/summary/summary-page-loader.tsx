@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { AppShell } from "@/components/app-shell";
 import { WeeklySummaryClient } from "@/components/summary/weekly-summary-client";
 import { WeeklySummarySkeleton } from "@/components/summary/weekly-summary-skeleton";
 import { getAuthenticatedUser } from "@/lib/auth/guard";
@@ -50,13 +49,11 @@ export function SummaryPageView({
   fallbackPath?: string;
 }) {
   return (
-    <AppShell>
-      <Suspense fallback={<WeeklySummarySkeleton />}>
-        <SummaryLoaderInner
-          searchParams={searchParams}
-          fallbackPath={fallbackPath}
-        />
-      </Suspense>
-    </AppShell>
+    <Suspense fallback={<WeeklySummarySkeleton />}>
+      <SummaryLoaderInner
+        searchParams={searchParams}
+        fallbackPath={fallbackPath}
+      />
+    </Suspense>
   );
 }

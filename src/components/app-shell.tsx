@@ -49,6 +49,7 @@ type TopbarPopover = "help" | "sync" | "account" | null;
 
 const SIDEBAR_STORAGE_KEY = "prolog-sidebar-collapsed";
 const SIDEBAR_EVENT = "prolog-sidebar-change";
+export const SHELL_REFRESH_EVENT = "prolog-shell-refresh";
 
 const WORKSPACE_NAV_ITEMS = [
   {
@@ -223,11 +224,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       }
     }
 
+    function handleShellRefresh() {
+      void loadShellStatus();
+    }
+
     void loadShellStatus();
+    window.addEventListener(SHELL_REFRESH_EVENT, handleShellRefresh);
     return () => {
       cancelled = true;
+      window.removeEventListener(SHELL_REFRESH_EVENT, handleShellRefresh);
     };
-  }, [pathname]);
+  }, []);
 
   useEffect(() => {
     function handleGlobalKeyDown(event: KeyboardEvent) {

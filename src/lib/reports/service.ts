@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, lte } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import {
   activities,
   draftEntries,
@@ -138,43 +138,54 @@ export async function getReportsScreenDataForUser(
   const db = opts.db ?? getDb();
   const now = opts.now ?? new Date();
 
-  const [userRow] = await db
-    .select({ name: users.name, timezone: users.timezone })
-    .from(users)
-    .where(eq(users.id, opts.userId))
-    .limit(1);
+  const [[userRow], [boundsAgg], [internshipRow], accounts, reportRows] =
+    await Promise.all([
+      db
+        .select({ name: users.name, timezone: users.timezone })
+        .from(users)
+        .where(eq(users.id, opts.userId))
+        .limit(1),
+      db
+        .select({
+          earliestAcceptedDate: sql<string | null>`min(${draftEntries.workDate}) filter (where ${draftEntries.status} = 'accepted')::text`,
+          latestAcceptedDate: sql<string | null>`max(${draftEntries.workDate}) filter (where ${draftEntries.status} = 'accepted')::text`,
+          totalAcceptedAllTime: sql<number>`count(*) filter (where ${draftEntries.status} = 'accepted')::int`,
+          totalPendingAllTime: sql<number>`count(*) filter (where ${draftEntries.status} = 'pending')::int`,
+        })
+        .from(draftEntries)
+        .where(eq(draftEntries.userId, opts.userId)),
+      db
+        .select()
+        .from(internships)
+        .where(eq(internships.userId, opts.userId))
+        .limit(1),
+      db
+        .select({
+          id: linkedAccounts.id,
+          provider: linkedAccounts.provider,
+          accountLabel: linkedAccounts.accountLabel,
+          status: linkedAccounts.status,
+        })
+        .from(linkedAccounts)
+        .where(eq(linkedAccounts.userId, opts.userId))
+        .orderBy(asc(linkedAccounts.provider), asc(linkedAccounts.createdAt)),
+      db
+        .select()
+        .from(reports)
+        .where(eq(reports.userId, opts.userId))
+        .orderBy(desc(reports.createdAt))
+        .limit(20),
+    ]);
 
   const studentName = userRow?.name ?? "Pengguna";
   const timezone = userRow?.timezone ?? "Asia/Jakarta";
   const todayLocal = formatLocalWorkDate(now, timezone);
   const defaultStart = shiftIsoDate(todayLocal, -29);
 
-  const boundRows = await db
-    .select({
-      workDate: draftEntries.workDate,
-      status: draftEntries.status,
-    })
-    .from(draftEntries)
-    .where(eq(draftEntries.userId, opts.userId));
-
-  let earliestAcceptedDate: string | null = null;
-  let latestAcceptedDate: string | null = null;
-  let totalAcceptedAllTime = 0;
-  let totalPendingAllTime = 0;
-
-  for (const row of boundRows) {
-    if (row.status === "accepted") {
-      totalAcceptedAllTime += 1;
-      if (!earliestAcceptedDate || row.workDate < earliestAcceptedDate) {
-        earliestAcceptedDate = row.workDate;
-      }
-      if (!latestAcceptedDate || row.workDate > latestAcceptedDate) {
-        latestAcceptedDate = row.workDate;
-      }
-    } else if (row.status === "pending") {
-      totalPendingAllTime += 1;
-    }
-  }
+  const earliestAcceptedDate = boundsAgg?.earliestAcceptedDate ?? null;
+  const latestAcceptedDate = boundsAgg?.latestAcceptedDate ?? null;
+  const totalAcceptedAllTime = Number(boundsAgg?.totalAcceptedAllTime ?? 0);
+  const totalPendingAllTime = Number(boundsAgg?.totalPendingAllTime ?? 0);
 
   const historyBounds: ReportsHistoryBounds = {
     earliestAcceptedDate,
@@ -245,16 +256,17 @@ export async function getReportsScreenDataForUser(
     );
     if (allowedDraftIds.length === 0) {
       // No rows can match -> short-circuit empty entries while still returning metadata
-      return await buildReportsResponseWithEntries(
-        db,
-        opts.userId,
+      return buildReportsResponseWithEntries(
         studentName,
         timezone,
         periodStart,
         periodEnd,
         [],
         historyBounds,
-        { category: categoryFilter, source: sourceFilter, accountId: accountIdFilter, query: keywordQuery, sortBy, sortDir }
+        { category: categoryFilter, source: sourceFilter, accountId: accountIdFilter, query: keywordQuery, sortBy, sortDir },
+        internshipRow ?? null,
+        accounts,
+        reportRows
       );
     }
     conditions.push(inArray(draftEntries.id, allowedDraftIds));
@@ -403,8 +415,6 @@ export async function getReportsScreenDataForUser(
   });
 
   return buildReportsResponseWithEntries(
-    db,
-    opts.userId,
     studentName,
     timezone,
     periodStart,
@@ -418,50 +428,30 @@ export async function getReportsScreenDataForUser(
       query: keywordQuery,
       sortBy,
       sortDir,
-    }
+    },
+    internshipRow ?? null,
+    accounts,
+    reportRows
   );
 }
 
-async function buildReportsResponseWithEntries(
-  db: DbInstance,
-  userId: string,
+function buildReportsResponseWithEntries(
   studentName: string,
   timezone: string,
   periodStart: string,
   periodEnd: string,
   entries: LogbookEntryRow[],
   historyBounds: ReportsHistoryBounds,
-  filters: ReportsScreenData["filters"]
-): Promise<ReportsScreenData> {
-  const [internshipRow] = await db
-    .select()
-    .from(internships)
-    .where(eq(internships.userId, userId))
-    .limit(1);
-
+  filters: ReportsScreenData["filters"],
+  internshipRow: typeof internships.$inferSelect | null,
+  accounts: Pick<LinkedAccountDTO, "id" | "provider" | "accountLabel" | "status">[],
+  reportRows: (typeof reports.$inferSelect)[]
+): ReportsScreenData {
   const customFields = internshipRow?.customFields ?? [];
   const exportTemplate = normalizeExportTemplate(
     internshipRow?.exportTemplate,
     customFields
   );
-
-  const accounts = await db
-    .select({
-      id: linkedAccounts.id,
-      provider: linkedAccounts.provider,
-      accountLabel: linkedAccounts.accountLabel,
-      status: linkedAccounts.status,
-    })
-    .from(linkedAccounts)
-    .where(eq(linkedAccounts.userId, userId))
-    .orderBy(asc(linkedAccounts.provider), asc(linkedAccounts.createdAt));
-
-  const reportRows = await db
-    .select()
-    .from(reports)
-    .where(eq(reports.userId, userId))
-    .orderBy(desc(reports.createdAt))
-    .limit(20);
 
   const reportHistory: ReportDTO[] = reportRows.map((row) => ({
     id: row.id,

@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { AppShell } from "@/components/app-shell";
 import { ReportsClient } from "@/components/reports/reports-client";
 import { ReportsSkeleton } from "@/components/reports/reports-skeleton";
 import type { ActivityCategory, ActivitySource } from "@/db/schema";
@@ -96,10 +95,8 @@ export default function ReportsPage({
   }>;
 }) {
   return (
-    <AppShell>
-      <Suspense fallback={<ReportsSkeleton />}>
-        <ReportsLoader searchParams={searchParams} />
-      </Suspense>
-    </AppShell>
+    <Suspense fallback={<ReportsSkeleton />}>
+      <ReportsLoader searchParams={searchParams} />
+    </Suspense>
   );
 }

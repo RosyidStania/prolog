@@ -1,8 +1,17 @@
 import { asc, eq } from "drizzle-orm";
-import { getDb, syncStates, users } from "@/db";
+import { getDb, syncStates, users, type SyncSource, type SyncStatus } from "@/db";
 import type { SyncStateDTO } from "@/types/contracts";
 
 export const MANUAL_SYNC_COOLDOWN_MS = 60_000;
+
+export interface SyncStateRow {
+  linkedAccountId: string;
+  source: SyncSource;
+  status: SyncStatus;
+  lastSyncedAt: Date | null;
+  errorMessage: string | null;
+  lockedUntil: Date | null;
+}
 
 export interface SyncStatusPayload {
   syncStates: SyncStateDTO[];
@@ -10,20 +19,11 @@ export interface SyncStatusPayload {
   cooldownRemainingSeconds: number;
 }
 
-export async function getUserSyncStatusPayload(
-  userId: string,
-  opts?: { db?: ReturnType<typeof getDb>; nowMs?: number }
-): Promise<SyncStatusPayload> {
-  const db = opts?.db ?? getDb();
-  const nowMs = opts?.nowMs ?? Date.now();
-
-  const [userRow] = await db
-    .select({ lastManualSyncAt: users.lastManualSyncAt })
-    .from(users)
-    .where(eq(users.id, userId))
-    .limit(1);
-
-  const rows = await db
+export function fetchSyncStateRows(
+  db: ReturnType<typeof getDb>,
+  userId: string
+): Promise<SyncStateRow[]> {
+  return db
     .select({
       linkedAccountId: syncStates.linkedAccountId,
       source: syncStates.source,
@@ -35,8 +35,15 @@ export async function getUserSyncStatusPayload(
     .from(syncStates)
     .where(eq(syncStates.userId, userId))
     .orderBy(asc(syncStates.source), asc(syncStates.createdAt));
+}
 
-  const lastManualSyncAt = userRow?.lastManualSyncAt ?? null;
+export function buildSyncStatusPayload(params: {
+  lastManualSyncAt: Date | null;
+  rows: readonly SyncStateRow[];
+  nowMs?: number;
+}): SyncStatusPayload {
+  const nowMs = params.nowMs ?? Date.now();
+  const lastManualSyncAt = params.lastManualSyncAt ?? null;
   let cooldownRemainingSeconds = 0;
   if (lastManualSyncAt) {
     const remainingMs =
@@ -47,7 +54,7 @@ export async function getUserSyncStatusPayload(
   }
 
   return {
-    syncStates: rows.map((row) => {
+    syncStates: params.rows.map((row) => {
       const lockExpired =
         row.status === "running" &&
         (!row.lockedUntil || row.lockedUntil.getTime() < nowMs);
@@ -66,4 +73,26 @@ export async function getUserSyncStatusPayload(
     lastManualSyncAt: lastManualSyncAt ? lastManualSyncAt.toISOString() : null,
     cooldownRemainingSeconds,
   };
+}
+
+export async function getUserSyncStatusPayload(
+  userId: string,
+  opts?: { db?: ReturnType<typeof getDb>; nowMs?: number }
+): Promise<SyncStatusPayload> {
+  const db = opts?.db ?? getDb();
+
+  const [[userRow], rows] = await Promise.all([
+    db
+      .select({ lastManualSyncAt: users.lastManualSyncAt })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1),
+    fetchSyncStateRows(db, userId),
+  ]);
+
+  return buildSyncStatusPayload({
+    lastManualSyncAt: userRow?.lastManualSyncAt ?? null,
+    rows,
+    nowMs: opts?.nowMs,
+  });
 }

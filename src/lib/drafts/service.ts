@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   activities,
@@ -20,10 +20,14 @@ import {
   encryptNullableText,
   encryptSensitiveText,
 } from "@/lib/crypto";
-import { resolveAllowedReposForUser } from "@/lib/github/repos";
+import { normalizeAllowedRepos } from "@/lib/github/repos";
 import { rematerializePendingDraftsForUser } from "@/lib/sync/draft-materializer";
 import { formatLocalWorkDate } from "@/lib/sync/duration-estimator";
-import { getUserSyncStatusPayload, type SyncStatusPayload } from "@/lib/sync/status";
+import {
+  buildSyncStatusPayload,
+  fetchSyncStateRows,
+  type SyncStatusPayload,
+} from "@/lib/sync/status";
 import { recomputeDensitySignalsForUser } from "@/lib/wellbeing/service";
 import type { DraftEntryDTO, LinkedAccountStatus } from "@/types/contracts";
 
@@ -318,14 +322,60 @@ export async function getDraftsDayDataForUser(opts: {
 }): Promise<DraftsDayData> {
   const db = opts.db ?? getDb();
 
-  const [userRow] = await db
-    .select({
-      timezone: users.timezone,
-      draftGroupingMode: users.draftGroupingMode,
-    })
-    .from(users)
-    .where(eq(users.id, opts.userId))
-    .limit(1);
+  const [
+    [userRow],
+    [internshipRow],
+    accountRows,
+    syncStateRows,
+    pendingBacklogRows,
+  ] = await Promise.all([
+    db
+      .select({
+        timezone: users.timezone,
+        draftGroupingMode: users.draftGroupingMode,
+        lastManualSyncAt: users.lastManualSyncAt,
+      })
+      .from(users)
+      .where(eq(users.id, opts.userId))
+      .limit(1),
+    db
+      .select({
+        id: internships.id,
+        targetHoursPerWeek: internships.targetHoursPerWeek,
+      })
+      .from(internships)
+      .where(eq(internships.userId, opts.userId))
+      .limit(1),
+    db
+      .select({
+        id: linkedAccounts.id,
+        provider: linkedAccounts.provider,
+        accountLabel: linkedAccounts.accountLabel,
+        status: linkedAccounts.status,
+        sourceConfig: linkedAccounts.sourceConfig,
+        allowlistedRepos: linkedAccounts.allowlistedRepos,
+      })
+      .from(linkedAccounts)
+      .where(eq(linkedAccounts.userId, opts.userId))
+      .orderBy(desc(linkedAccounts.updatedAt)),
+    fetchSyncStateRows(db, opts.userId),
+    db
+      .select({
+        workDate: draftEntries.workDate,
+        draftCount: sql<number>`count(*)::int`,
+        sourceItemCount: sql<number>`coalesce(sum(greatest(1, coalesce(${draftEntries.sourceItemCount}, 1))), 0)::int`,
+        totalMinutes: sql<number>`coalesce(sum(greatest(0, ${draftEntries.durationMinutes})), 0)::int`,
+      })
+      .from(draftEntries)
+      .where(
+        and(
+          eq(draftEntries.userId, opts.userId),
+          eq(draftEntries.status, "pending")
+        )
+      )
+      .groupBy(draftEntries.workDate)
+      .orderBy(desc(draftEntries.workDate)),
+  ]);
 
   const timezone = userRow?.timezone ?? "Asia/Jakarta";
   const groupingMode = userRow?.draftGroupingMode ?? "aggregated";
@@ -337,21 +387,36 @@ export async function getDraftsDayDataForUser(opts: {
       ? opts.workDate
       : todayLocal;
 
-  const rawDrafts = await db
-    .select()
-    .from(draftEntries)
-    .where(
-      viewScope === "all"
-        ? and(
-            eq(draftEntries.userId, opts.userId),
-            ne(draftEntries.status, "dismissed")
-          )
-        : and(
-            eq(draftEntries.userId, opts.userId),
-            eq(draftEntries.workDate, activeWorkDate)
-          )
-    )
-    .orderBy(desc(draftEntries.workDate), asc(draftEntries.createdAt));
+  const [rawDrafts, [signalRow]] = await Promise.all([
+    db
+      .select()
+      .from(draftEntries)
+      .where(
+        viewScope === "all"
+          ? and(
+              eq(draftEntries.userId, opts.userId),
+              ne(draftEntries.status, "dismissed")
+            )
+          : and(
+              eq(draftEntries.userId, opts.userId),
+              eq(draftEntries.workDate, activeWorkDate)
+            )
+      )
+      .orderBy(desc(draftEntries.workDate), asc(draftEntries.createdAt)),
+    db
+      .select({
+        score: wellbeingSignals.score,
+        triggeredRules: wellbeingSignals.triggeredRules,
+      })
+      .from(wellbeingSignals)
+      .where(
+        and(
+          eq(wellbeingSignals.userId, opts.userId),
+          eq(wellbeingSignals.signalDate, activeWorkDate)
+        )
+      )
+      .limit(1),
+  ]);
 
   const draftIds = rawDrafts.map((d) => d.id);
   const linkedActMap = new Map<
@@ -481,46 +546,11 @@ export async function getDraftsDayDataForUser(opts: {
     return 0;
   });
 
-  const [internshipRow] = await db
-    .select({
-      id: internships.id,
-      targetHoursPerWeek: internships.targetHoursPerWeek,
-    })
-    .from(internships)
-    .where(eq(internships.userId, opts.userId))
-    .limit(1);
-
-  const [signalRow] = await db
-    .select({
-      score: wellbeingSignals.score,
-      triggeredRules: wellbeingSignals.triggeredRules,
-    })
-    .from(wellbeingSignals)
-    .where(
-      and(
-        eq(wellbeingSignals.userId, opts.userId),
-        eq(wellbeingSignals.signalDate, activeWorkDate)
-      )
-    )
-    .limit(1);
-
   const targetHoursPerWeek = internshipRow?.targetHoursPerWeek ?? 40;
   const dailyHealthyLimitMinutes = Math.min(
     480,
     Math.round((targetHoursPerWeek / 5) * 60)
   );
-
-  const accountRows = await db
-    .select({
-      id: linkedAccounts.id,
-      provider: linkedAccounts.provider,
-      accountLabel: linkedAccounts.accountLabel,
-      status: linkedAccounts.status,
-      sourceConfig: linkedAccounts.sourceConfig,
-    })
-    .from(linkedAccounts)
-    .where(eq(linkedAccounts.userId, opts.userId))
-    .orderBy(desc(linkedAccounts.updatedAt));
 
   const relinkAccounts = accountRows
     .filter((acc) => acc.status === "needs_relink")
@@ -545,10 +575,18 @@ export async function getDraftsDayDataForUser(opts: {
         acc.sourceConfig.drive_enabled === true)
   ).length;
 
+  const collectedRepos: string[] = [];
+  if (githubConnectedCount > 0) {
+    for (const acc of accountRows) {
+      if (acc.provider === "github" && acc.status !== "disconnected") {
+        for (const repo of acc.allowlistedRepos?.repos ?? []) {
+          collectedRepos.push(repo.full_name);
+        }
+      }
+    }
+  }
   const allowedRepos =
-    githubConnectedCount > 0
-      ? await resolveAllowedReposForUser(opts.userId, db)
-      : [];
+    githubConnectedCount > 0 ? normalizeAllowedRepos(collectedRepos) : [];
   const allowlistedRepoCount = allowedRepos.length;
   const hasAnyConnectedIntegration =
     githubConnectedCount > 0 || googleConnectedCount > 0;
@@ -556,49 +594,29 @@ export async function getDraftsDayDataForUser(opts: {
     googleActiveCount > 0 ||
     (githubConnectedCount > 0 && allowlistedRepoCount > 0);
 
-  const syncStatus = await getUserSyncStatusPayload(opts.userId, { db });
+  const syncStatus = buildSyncStatusPayload({
+    lastManualSyncAt: userRow?.lastManualSyncAt ?? null,
+    rows: syncStateRows,
+  });
 
-  const allPendingRows = await db
-    .select({
-      workDate: draftEntries.workDate,
-      sourceItemCount: draftEntries.sourceItemCount,
-      durationMinutes: draftEntries.durationMinutes,
-    })
-    .from(draftEntries)
-    .where(
-      and(
-        eq(draftEntries.userId, opts.userId),
-        eq(draftEntries.status, "pending")
-      )
-    );
-
-  const backlogByDate = new Map<string, DraftPendingDateItem>();
   let totalPendingDrafts = 0;
   let totalPendingSourceItems = 0;
-
-  for (const row of allPendingRows) {
-    totalPendingDrafts += 1;
-    const itemCount = Math.max(1, row.sourceItemCount ?? 1);
-    totalPendingSourceItems += itemCount;
-
-    const existing = backlogByDate.get(row.workDate);
-    if (existing) {
-      existing.draftCount += 1;
-      existing.sourceItemCount += itemCount;
-      existing.totalMinutes += Math.max(0, row.durationMinutes);
-    } else {
-      backlogByDate.set(row.workDate, {
+  const allPendingDates: DraftPendingDateItem[] = pendingBacklogRows
+    .map((row) => {
+      const draftCount = Number(row.draftCount);
+      const sourceItemCount = Number(row.sourceItemCount);
+      const totalMinutes = Number(row.totalMinutes);
+      totalPendingDrafts += draftCount;
+      totalPendingSourceItems += sourceItemCount;
+      return {
         workDate: row.workDate,
-        draftCount: 1,
-        sourceItemCount: itemCount,
-        totalMinutes: Math.max(0, row.durationMinutes),
-      });
-    }
-  }
+        draftCount,
+        sourceItemCount,
+        totalMinutes,
+      };
+    })
+    .sort((a, b) => b.workDate.localeCompare(a.workDate));
 
-  const allPendingDates = Array.from(backlogByDate.values()).sort((a, b) =>
-    b.workDate.localeCompare(a.workDate)
-  );
   const otherDates =
     viewScope === "all"
       ? allPendingDates

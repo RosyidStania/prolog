@@ -26,59 +26,68 @@ function isPublicPath(pathname: string): boolean {
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const { pathname, search, searchParams } = request.nextUrl;
 
-  let response = NextResponse.next({ request });
-  let hasSupabaseUser = false;
-
-  const supabaseEnv = getSupabasePublicEnv();
-  if (supabaseEnv) {
-    const supabase = createServerClient(supabaseEnv.url, supabaseEnv.anonKey, {
-      cookies: {
-        getAll() {
-          return request.cookies.getAll();
-        },
-        setAll(cookiesToSet) {
-          for (const { name, value } of cookiesToSet) {
-            request.cookies.set(name, value);
-          }
-          response = NextResponse.next({ request });
-          for (const { name, value, options } of cookiesToSet) {
-            response.cookies.set(name, value, options);
-          }
-        },
-      },
-    });
-
-    const { data } = await supabase.auth.getUser();
-    hasSupabaseUser = Boolean(data.user);
+  // API routes return JSON 401 from their own handlers rather than HTML redirects
+  if (pathname.startsWith("/api/")) {
+    return NextResponse.next({ request });
   }
 
+  // Public non-auth routes do not depend on session state for redirects
+  if (isPublicPath(pathname) && !AUTH_PAGES.has(pathname)) {
+    return NextResponse.next({ request });
+  }
+
+  let response = NextResponse.next({ request });
   const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
+
+  if (pathname === "/login" && searchParams.get("reason") === "expired") {
+    if (token) {
+      response.cookies.set(
+        SESSION_COOKIE_NAME,
+        "",
+        buildSessionCookieOptions(0)
+      );
+    }
+    return response;
+  }
+
   const localSession = verifySessionToken(token);
-  const isAuthenticated = hasSupabaseUser || Boolean(localSession);
+  let hasSupabaseUser = false;
+
+  if (!localSession) {
+    const supabaseEnv = getSupabasePublicEnv();
+    const hasSupabaseCookie = request.cookies
+      .getAll()
+      .some((cookie) => cookie.name.startsWith("sb-"));
+
+    if (supabaseEnv && hasSupabaseCookie) {
+      const supabase = createServerClient(supabaseEnv.url, supabaseEnv.anonKey, {
+        cookies: {
+          getAll() {
+            return request.cookies.getAll();
+          },
+          setAll(cookiesToSet) {
+            for (const { name, value } of cookiesToSet) {
+              request.cookies.set(name, value);
+            }
+            response = NextResponse.next({ request });
+            for (const { name, value, options } of cookiesToSet) {
+              response.cookies.set(name, value, options);
+            }
+          },
+        },
+      });
+
+      const { data, error } = await supabase.auth.getClaims();
+      hasSupabaseUser = Boolean(!error && data?.claims?.sub);
+    }
+  }
+
+  const isAuthenticated = Boolean(localSession) || hasSupabaseUser;
 
   if (AUTH_PAGES.has(pathname)) {
-    if (pathname === "/login" && searchParams.get("reason") === "expired") {
-      if (token) {
-        response.cookies.set(
-          SESSION_COOKIE_NAME,
-          "",
-          buildSessionCookieOptions(0)
-        );
-      }
-      return response;
-    }
     if (isAuthenticated) {
       return NextResponse.redirect(new URL("/drafts/today", request.url));
     }
-    return response;
-  }
-
-  if (isPublicPath(pathname)) {
-    return response;
-  }
-
-  // API routes return JSON 401 from their own handlers rather than HTML redirects
-  if (pathname.startsWith("/api/")) {
     return response;
   }
 

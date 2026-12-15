@@ -1,6 +1,7 @@
 import type { User as SupabaseUser } from "@supabase/supabase-js";
 import { eq } from "drizzle-orm";
 import type { NextRequest } from "next/server";
+import { cache } from "react";
 import { getDb, users } from "@/db";
 import {
   getSessionUser,
@@ -12,6 +13,28 @@ import {
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export { UnauthorizedError, type SafeUser };
+
+const USER_PUBLIC_COLUMNS = {
+  id: users.id,
+  name: users.name,
+  email: users.email,
+  timezone: users.timezone,
+  draftGroupingMode: users.draftGroupingMode,
+};
+
+async function findUserById(
+  userId: string,
+  dbOverride?: ReturnType<typeof getDb>
+): Promise<SafeUser | null> {
+  const db = dbOverride ?? getDb();
+  const [found] = await db
+    .select(USER_PUBLIC_COLUMNS)
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+
+  return found ?? null;
+}
 
 function deriveDisplayName(supabaseUser: SupabaseUser): string {
   const meta = supabaseUser.user_metadata as Record<string, unknown> | undefined;
@@ -32,6 +55,11 @@ export async function syncPublicUserFromSupabase(
     return null;
   }
 
+  const existingById = await findUserById(supabaseUser.id, dbOverride);
+  if (existingById) {
+    return existingById;
+  }
+
   const db = dbOverride ?? getDb();
   const normalizedEmail = normalizeEmail(supabaseUser.email);
   const name = deriveDisplayName(supabaseUser);
@@ -45,30 +73,13 @@ export async function syncPublicUserFromSupabase(
     })
     .onConflictDoNothing();
 
-  const [foundById] = await db
-    .select({
-      id: users.id,
-      name: users.name,
-      email: users.email,
-      timezone: users.timezone,
-      draftGroupingMode: users.draftGroupingMode,
-    })
-    .from(users)
-    .where(eq(users.id, supabaseUser.id))
-    .limit(1);
-
+  const foundById = await findUserById(supabaseUser.id, db);
   if (foundById) {
     return foundById;
   }
 
   const [foundByEmail] = await db
-    .select({
-      id: users.id,
-      name: users.name,
-      email: users.email,
-      timezone: users.timezone,
-      draftGroupingMode: users.draftGroupingMode,
-    })
+    .select(USER_PUBLIC_COLUMNS)
     .from(users)
     .where(eq(users.email, normalizedEmail))
     .limit(1);
@@ -76,12 +87,10 @@ export async function syncPublicUserFromSupabase(
   return foundByEmail ?? null;
 }
 
-export async function getAuthenticatedUser(
-  options?: {
-    tokenOverride?: string;
-    dbOverride?: ReturnType<typeof getDb>;
-  }
-): Promise<SafeUser | null> {
+async function resolveAuthenticatedUser(options?: {
+  tokenOverride?: string;
+  dbOverride?: ReturnType<typeof getDb>;
+}): Promise<SafeUser | null> {
   if (options?.tokenOverride) {
     return getSessionUser(options.tokenOverride, options?.dbOverride);
   }
@@ -93,7 +102,21 @@ export async function getAuthenticatedUser(
 
   const supabase = await createSupabaseServerClient();
   if (supabase) {
-    // Strictly use getUser() (verifies JWT with Supabase Auth), never getSession().
+    const { data: claimsData, error: claimsError } =
+      await supabase.auth.getClaims();
+    const sub =
+      !claimsError && typeof claimsData?.claims?.sub === "string"
+        ? claimsData.claims.sub
+        : null;
+
+    if (sub) {
+      const existingUser = await findUserById(sub, options?.dbOverride);
+      if (existingUser) {
+        return existingUser;
+      }
+    }
+
+    // Fallback to getUser() only if claims did not resolve a synced public.users row.
     const { data, error } = await supabase.auth.getUser();
     if (!error && data.user) {
       return syncPublicUserFromSupabase(data.user, options?.dbOverride);
@@ -101,6 +124,22 @@ export async function getAuthenticatedUser(
   }
 
   return null;
+}
+
+const getCachedAuthenticatedUser = cache(async () =>
+  resolveAuthenticatedUser()
+);
+
+export async function getAuthenticatedUser(
+  options?: {
+    tokenOverride?: string;
+    dbOverride?: ReturnType<typeof getDb>;
+  }
+): Promise<SafeUser | null> {
+  if (!options?.tokenOverride && !options?.dbOverride) {
+    return getCachedAuthenticatedUser();
+  }
+  return resolveAuthenticatedUser(options);
 }
 
 export async function requireAuthUser(

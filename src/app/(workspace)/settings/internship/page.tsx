@@ -4,7 +4,6 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Search } from "lucide-react";
-import { AppShell } from "@/components/app-shell";
 import { GoogleSourceRoutingPanel } from "@/components/google-source-routing-panel";
 import { GitHubIcon, GoogleIcon } from "@/components/provider-icons";
 import { StudioDatePickerButton } from "@/components/studio/studio-date-picker-button";
@@ -970,10 +969,8 @@ function SettingsSkeleton() {
 
 export default function SettingsInternshipPage() {
   return (
-    <AppShell>
-      <Suspense fallback={<SettingsSkeleton />}>
-        <SettingsContent />
-      </Suspense>
-    </AppShell>
+    <Suspense fallback={<SettingsSkeleton />}>
+      <SettingsContent />
+    </Suspense>
   );
 }
