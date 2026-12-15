@@ -398,15 +398,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <div className="studio-theme min-h-screen flex flex-col bg-background text-foreground">
       {/* Sticky 56px Topbar */}
       <header className="sticky top-0 z-40 h-14 border-b border-[var(--topbar-border)] bg-[var(--topbar-bg)] backdrop-blur-sm px-3 sm:px-4 flex items-center justify-between gap-2 sm:gap-3">
-        <Link
-          href="/drafts/today"
-          className="inline-flex min-h-[44px] items-center gap-2.5 rounded-md px-1 text-foreground transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <PrologLogo className="h-5 w-auto" />
-          <span className="border-l border-border pl-2.5 text-sm font-semibold tracking-tight">
-            Prolog
-          </span>
-        </Link>
+        <div className="flex items-center gap-1 sm:gap-2">
+          <button
+            type="button"
+            onClick={() => writeSidebarCollapsed(!sidebarCollapsed)}
+            aria-label={sidebarCollapsed ? "Perluas sidebar" : "Ciutkan sidebar"}
+            title={sidebarCollapsed ? "Perluas sidebar" : "Ciutkan sidebar"}
+            aria-expanded={!sidebarCollapsed}
+            className="group hidden md:inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+          >
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-transparent text-text-secondary transition-colors group-hover:border-border group-hover:bg-surface-hover group-hover:text-foreground">
+              {sidebarCollapsed ? (
+                <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
+              )}
+            </span>
+          </button>
+
+          <Link
+            href="/drafts/today"
+            className="inline-flex min-h-[44px] items-center gap-2.5 rounded-md px-1 text-foreground transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <PrologLogo className="h-5 w-auto" />
+            <span className="border-l border-border pl-2.5 text-sm font-semibold tracking-tight">
+              Prolog
+            </span>
+          </Link>
+        </div>
 
         <div
           ref={topbarControlsRef}
@@ -822,8 +841,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </nav>
 
           {/* Sidebar Footer */}
-          <div className="mt-auto flex w-full flex-col gap-1.5 border-t border-[var(--sidebar-border)] pt-3">
-            {accountsLoaded ? (
+          {accountsLoaded ? (
+            <div className="mt-auto flex w-full flex-col gap-1.5 border-t border-[var(--sidebar-border)] pt-3">
               <Link
                 href="/settings/internship?tab=integrations"
                 aria-label={
@@ -870,38 +889,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </span>
                 ) : null}
               </Link>
-            ) : null}
-
-            <button
-              type="button"
-              onClick={() => writeSidebarCollapsed(!sidebarCollapsed)}
-              aria-label={
-                sidebarCollapsed ? "Perluas sidebar" : "Ciutkan sidebar"
-              }
-              title={sidebarCollapsed ? "Perluas sidebar" : "Ciutkan sidebar"}
-              className={cn(
-                "flex min-h-[44px] items-center rounded-md text-xs font-medium text-[var(--sidebar-foreground)] transition-colors hover:bg-surface-hover hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
-                sidebarCollapsed
-                  ? "w-11 justify-center px-0 self-center"
-                  : "w-full justify-start gap-2.5 px-2.5"
-              )}
-            >
-              {sidebarCollapsed ? (
-                <PanelLeftOpen
-                  className="h-4 w-4 shrink-0"
-                  aria-hidden="true"
-                />
-              ) : (
-                <>
-                  <PanelLeftClose
-                    className="h-4 w-4 shrink-0"
-                    aria-hidden="true"
-                  />
-                  <span className="truncate">Ciutkan sidebar</span>
-                </>
-              )}
-            </button>
-          </div>
+            </div>
+          ) : null}
         </aside>
 
         {/* Main Content */}
