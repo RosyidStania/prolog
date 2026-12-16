@@ -7,6 +7,7 @@ import type { ActivityCategory, ActivitySource } from "@/db/schema";
 import { getAuthenticatedUser } from "@/lib/auth/guard";
 import {
   getReportsScreenDataForUser,
+  type LogbookGroupingMode,
   type LogbookSortDir,
   type LogbookSortField,
 } from "@/lib/reports/service";
@@ -25,6 +26,7 @@ const VALID_SOURCES = new Set<ActivitySource>([
 ]);
 const VALID_SORT_FIELDS = new Set<LogbookSortField>([
   "date",
+  "time",
   "duration",
   "category",
   "title",
@@ -40,6 +42,7 @@ async function ReportsLoader({
     source?: string;
     accountId?: string;
     q?: string;
+    group?: string;
     sortBy?: string;
     sortDir?: string;
   }>;
@@ -59,6 +62,8 @@ async function ReportsLoader({
     sp.source && VALID_SOURCES.has(sp.source as ActivitySource)
       ? (sp.source as ActivitySource)
       : "all";
+  const groupingMode: LogbookGroupingMode =
+    sp.group === "grouped" ? "grouped" : "split";
   const sortBy =
     sp.sortBy && VALID_SORT_FIELDS.has(sp.sortBy as LogbookSortField)
       ? (sp.sortBy as LogbookSortField)
@@ -73,6 +78,7 @@ async function ReportsLoader({
     source,
     accountId: typeof sp.accountId === "string" && sp.accountId ? sp.accountId : "all",
     query: typeof sp.q === "string" ? sp.q : "",
+    groupingMode,
     sortBy,
     sortDir,
   });
@@ -90,6 +96,7 @@ export default function ReportsPage({
     source?: string;
     accountId?: string;
     q?: string;
+    group?: string;
     sortBy?: string;
     sortDir?: string;
   }>;

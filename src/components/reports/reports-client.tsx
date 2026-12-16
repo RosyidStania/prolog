@@ -16,10 +16,10 @@ import {
   ArrowUpDown,
   ChevronRight,
   Download,
-  ExternalLink,
   Filter,
+  Layers,
   LayoutGrid,
-  PenLine,
+  List,
   Plus,
   RotateCcw,
   Save,
@@ -40,6 +40,15 @@ import {
   saveProdiFormatAction,
 } from "@/actions/reports";
 import {
+  EntryActionButtons,
+  EntryCategoryPills,
+  EntryEvidenceLinks,
+  EntrySourcePills,
+  EntrySummaryDetails,
+  formatMinutesReadable,
+  formatTimeRangeLabel,
+} from "@/components/reports/logbook-entry-parts";
+import {
   StudioMetricStrip,
   type StudioMetricItem,
 } from "@/components/studio/studio-metric-strip";
@@ -52,7 +61,16 @@ import type {
   CustomFieldItem,
   ExportTemplateConfig,
 } from "@/db/schema";
+import {
+  buildReportsSearchParams,
+  filterLogbookEntriesByKeyword,
+  isMultiEntryWrappedRow,
+  sortLogbookEntries,
+  unwrapLogbookEntries,
+  wrapLogbookEntriesByDate,
+} from "@/lib/reports/grouping";
 import type {
+  LogbookGroupingMode,
   LogbookSortDir,
   LogbookSortField,
   ReportsScreenData,
@@ -79,26 +97,6 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(", ");
 
-const CATEGORY_PILL_CLASSES: Record<ActivityCategory, string> = {
-  coding:
-    "border-[var(--badge-sky-border)] bg-[var(--badge-sky-bg)] text-[var(--badge-sky-fg)]",
-  meeting:
-    "border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] text-[var(--badge-emerald-fg)]",
-  document:
-    "border-[var(--badge-sky-border)] bg-[var(--badge-sky-bg)] text-[var(--badge-sky-fg)]",
-  manual: "border-border bg-card text-text-secondary",
-};
-
-const SOURCE_PILL_CLASSES: Record<ActivitySource, string> = {
-  github:
-    "border-[var(--badge-sky-border)] bg-[var(--badge-sky-bg)] text-[var(--badge-sky-fg)]",
-  calendar:
-    "border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] text-[var(--badge-emerald-fg)]",
-  drive:
-    "border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] text-[var(--badge-emerald-fg)]",
-  manual: "border-border bg-card text-text-secondary",
-};
-
 function getFocusableElements(container: HTMLElement | null): HTMLElement[] {
   if (!container) return [];
   return Array.from(
@@ -122,23 +120,6 @@ function computeInclusiveDays(startIso: string, endIso: string): number {
   return Math.max(1, Math.round((endMs - startMs) / 86_400_000) + 1);
 }
 
-function formatSummaryPrefix(summary: string, itemTitles?: string[]): string {
-  if (!itemTitles || itemTitles.length <= 1) return summary;
-  const colonIdx = summary.indexOf(": ");
-  if (colonIdx > 0 && summary.includes(itemTitles[0])) {
-    return summary.slice(0, colonIdx);
-  }
-  return summary;
-}
-
-function formatMinutesReadable(minutes: number): string {
-  if (minutes === 0) return "0 mnt";
-  if (minutes < 60) return `${minutes} mnt`;
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return m === 0 ? `${h} jam` : `${h}j ${m}m`;
-}
-
 export function ReportsClient({ data }: ReportsClientProps) {
   const router = useRouter();
 
@@ -151,6 +132,9 @@ export function ReportsClient({ data }: ReportsClientProps) {
     data.customFields
   );
   const [keyword, setKeyword] = useState(data.filters.query);
+  const [groupingMode, setGroupingMode] = useState<LogbookGroupingMode>(
+    data.filters.groupingMode
+  );
   const [sortBy, setSortBy] = useState<LogbookSortField>(data.filters.sortBy);
   const [sortDir, setSortDir] = useState<LogbookSortDir>(data.filters.sortDir);
   const [periodStart, setPeriodStart] = useState(data.periodStart);
@@ -170,9 +154,18 @@ export function ReportsClient({ data }: ReportsClientProps) {
     setEntries(data.entries);
     setTemplate(data.exportTemplate);
     setCustomFields(data.customFields);
-    setKeyword(data.filters.query);
-    setSortBy(data.filters.sortBy);
-    setSortDir(data.filters.sortDir);
+    if (data.filters.query !== prevData.filters.query) {
+      setKeyword(data.filters.query);
+    }
+    if (data.filters.groupingMode !== prevData.filters.groupingMode) {
+      setGroupingMode(data.filters.groupingMode);
+    }
+    if (data.filters.sortBy !== prevData.filters.sortBy) {
+      setSortBy(data.filters.sortBy);
+    }
+    if (data.filters.sortDir !== prevData.filters.sortDir) {
+      setSortDir(data.filters.sortDir);
+    }
     setPeriodStart(data.periodStart);
     setPeriodEnd(data.periodEnd);
     setCategory(data.filters.category);
@@ -270,8 +263,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
   const activeAdvancedFilterCount =
     (category !== "all" ? 1 : 0) +
     (source !== "all" ? 1 : 0) +
-    (accountId !== "all" ? 1 : 0) +
-    (sortBy !== "date" || sortDir !== "desc" ? 1 : 0);
+    (accountId !== "all" ? 1 : 0);
 
   // Visible columns ordered dynamically for instant DataTable live preview (AC-6.1)
   const visibleColumns = useMemo(() => {
@@ -280,47 +272,65 @@ export function ReportsClient({ data }: ReportsClientProps) {
       .filter((col) => col.visible);
   }, [template.sheet_columns]);
 
-  // Post-decryption in-memory keyword search & sort (instant feedback without reload)
+  const hasVisibleTimeColumn = useMemo(
+    () =>
+      visibleColumns.some(
+        (col) =>
+          col.variable === "{{jam_mulai}}" ||
+          col.variable === "{{jam_selesai}}"
+      ),
+    [visibleColumns]
+  );
+
+  const hasVisibleTitleColumn = useMemo(
+    () => visibleColumns.some((col) => col.variable === "{{judul}}"),
+    [visibleColumns]
+  );
+
+  const hasVisibleSummaryColumn = useMemo(
+    () => visibleColumns.some((col) => col.variable === "{{ringkasan}}"),
+    [visibleColumns]
+  );
+
+  // Post-decryption in-memory search, optional date wrapping, and sort (instant feedback without reload)
   const displayedEntries = useMemo(() => {
-    const needle = keyword.trim().toLowerCase();
-    const filtered = needle
-      ? entries.filter(
-          (entry) =>
-            entry.title.toLowerCase().includes(needle) ||
-            entry.summary.toLowerCase().includes(needle) ||
-            (entry.impactNote ?? "").toLowerCase().includes(needle) ||
-            (entry.itemTitles ?? []).some((t) =>
-              t.toLowerCase().includes(needle)
-            ) ||
-            entry.accountLabels.some((lbl) =>
-              lbl.toLowerCase().includes(needle)
-            )
-        )
-      : [...entries];
-
-    const dirMult = sortDir === "asc" ? 1 : -1;
-    filtered.sort((a, b) => {
-      if (sortBy === "duration") {
-        return (a.durationMinutes - b.durationMinutes) * dirMult;
-      }
-      if (sortBy === "category") {
-        return a.category.localeCompare(b.category) * dirMult;
-      }
-      if (sortBy === "title") {
-        return a.title.localeCompare(b.title, "id") * dirMult;
-      }
-      const dateCmp = a.workDate.localeCompare(b.workDate);
-      if (dateCmp !== 0) return dateCmp * dirMult;
-      return a.startTime.localeCompare(b.startTime) * dirMult;
-    });
-
-    return filtered;
-  }, [entries, keyword, sortBy, sortDir]);
+    const flatEntries = unwrapLogbookEntries(entries);
+    const filtered = filterLogbookEntriesByKeyword(flatEntries, keyword);
+    const shaped =
+      groupingMode === "grouped"
+        ? wrapLogbookEntriesByDate(filtered)
+        : filtered;
+    return sortLogbookEntries(shaped, sortBy, sortDir);
+  }, [entries, keyword, groupingMode, sortBy, sortDir]);
 
   const displayedTotalMinutes = useMemo(
     () => displayedEntries.reduce((sum, e) => sum + e.durationMinutes, 0),
     [displayedEntries]
   );
+
+  function buildReportsQueryParams(overrides?: {
+    start?: string;
+    end?: string;
+    category?: ActivityCategory | "all";
+    source?: ActivitySource | "all";
+    accountId?: string | "all";
+    query?: string;
+    groupingMode?: LogbookGroupingMode;
+    sortBy?: LogbookSortField;
+    sortDir?: LogbookSortDir;
+  }) {
+    return buildReportsSearchParams({
+      start: overrides?.start ?? periodStart,
+      end: overrides?.end ?? periodEnd,
+      category: overrides?.category ?? category,
+      source: overrides?.source ?? source,
+      accountId: overrides?.accountId ?? accountId,
+      query: overrides?.query !== undefined ? overrides.query : keyword,
+      groupingMode: overrides?.groupingMode ?? groupingMode,
+      sortBy: overrides?.sortBy ?? sortBy,
+      sortDir: overrides?.sortDir ?? sortDir,
+    });
+  }
 
   function applySqlFilters(overrides?: {
     start?: string;
@@ -328,29 +338,41 @@ export function ReportsClient({ data }: ReportsClientProps) {
     category?: ActivityCategory | "all";
     source?: ActivitySource | "all";
     accountId?: string | "all";
+    query?: string;
+    groupingMode?: LogbookGroupingMode;
+    sortBy?: LogbookSortField;
+    sortDir?: LogbookSortDir;
   }) {
-    const nextStart = overrides?.start ?? periodStart;
-    const nextEnd = overrides?.end ?? periodEnd;
-    const nextCat = overrides?.category ?? category;
-    const nextSrc = overrides?.source ?? source;
-    const nextAcc = overrides?.accountId ?? accountId;
-
-    const params = new URLSearchParams();
-    params.set("start", nextStart);
-    params.set("end", nextEnd);
-    if (nextCat !== "all") params.set("category", nextCat);
-    if (nextSrc !== "all") params.set("source", nextSrc);
-    if (nextAcc !== "all") params.set("accountId", nextAcc);
-
+    const params = buildReportsQueryParams(overrides);
     router.push(`/reports?${params.toString()}`);
   }
 
+  function handleToggleGroupingMode(nextMode: LogbookGroupingMode) {
+    if (nextMode === groupingMode) return;
+    setGroupingMode(nextMode);
+    applySqlFilters({ groupingMode: nextMode });
+  }
+
   function handleSort(field: LogbookSortField) {
-    if (sortBy === field) {
-      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
-    } else {
-      setSortBy(field);
-      setSortDir(field === "date" ? "desc" : "asc");
+    const nextSortBy = field;
+    const nextSortDir: LogbookSortDir =
+      sortBy === field
+        ? sortDir === "asc"
+          ? "desc"
+          : "asc"
+        : field === "date"
+          ? "desc"
+          : "asc";
+
+    setSortBy(nextSortBy);
+    setSortDir(nextSortDir);
+
+    if (typeof window !== "undefined") {
+      const params = buildReportsQueryParams({
+        sortBy: nextSortBy,
+        sortDir: nextSortDir,
+      });
+      window.history.replaceState(null, "", `/reports?${params.toString()}`);
     }
   }
 
@@ -541,12 +563,16 @@ export function ReportsClient({ data }: ReportsClientProps) {
     setCategory("all");
     setSource("all");
     setAccountId("all");
+    setGroupingMode("split");
     setSortBy("date");
     setSortDir("desc");
     applySqlFilters({
       category: "all",
       source: "all",
       accountId: "all",
+      groupingMode: "split",
+      sortBy: "date",
+      sortDir: "desc",
     });
   }
 
@@ -610,8 +636,8 @@ export function ReportsClient({ data }: ReportsClientProps) {
         return;
       }
 
-      setEntries((prev) =>
-        prev.map((row) =>
+      setEntries((prev) => {
+        const flat = unwrapLogbookEntries(prev).map((row) =>
           row.id === editingEntry.id
             ? {
                 ...row,
@@ -621,8 +647,9 @@ export function ReportsClient({ data }: ReportsClientProps) {
                 durationMinutes: res.data.durationMinutes,
               }
             : row
-        )
-      );
+        );
+        return groupingMode === "grouped" ? wrapLogbookEntriesByDate(flat) : flat;
+      });
       toast.success("Catatan diperbarui.");
       setEditingEntry(null);
       router.refresh();
@@ -632,10 +659,16 @@ export function ReportsClient({ data }: ReportsClientProps) {
   }
 
   async function handleReturnToDraft(entry: LogbookEntryRow) {
-    setEntries((prev) => prev.filter((item) => item.id !== entry.id));
+    setEntries((prev) => {
+      const flat = unwrapLogbookEntries(prev).filter((item) => item.id !== entry.id);
+      return groupingMode === "grouped" ? wrapLogbookEntriesByDate(flat) : flat;
+    });
     const res = await restoreDraftAction({ draftId: entry.id });
     if (!res.ok) {
-      setEntries((prev) => [entry, ...prev]);
+      setEntries((prev) => {
+        const flat = [entry, ...unwrapLogbookEntries(prev)];
+        return groupingMode === "grouped" ? wrapLogbookEntriesByDate(flat) : flat;
+      });
       toast.error(res.error || "Gagal mengembalikan entri ke draf.");
       return;
     }
@@ -650,7 +683,10 @@ export function ReportsClient({ data }: ReportsClientProps) {
             toast.error(reAccepted.error);
             return;
           }
-          setEntries((prev) => [entry, ...prev]);
+          setEntries((prev) => {
+            const flat = [entry, ...unwrapLogbookEntries(prev)];
+            return groupingMode === "grouped" ? wrapLogbookEntriesByDate(flat) : flat;
+          });
           toast.success("Entri dikembalikan ke daftar laporan.");
           router.refresh();
         },
@@ -659,10 +695,16 @@ export function ReportsClient({ data }: ReportsClientProps) {
   }
 
   async function handleDeleteEntry(entry: LogbookEntryRow) {
-    setEntries((prev) => prev.filter((item) => item.id !== entry.id));
+    setEntries((prev) => {
+      const flat = unwrapLogbookEntries(prev).filter((item) => item.id !== entry.id);
+      return groupingMode === "grouped" ? wrapLogbookEntriesByDate(flat) : flat;
+    });
     const res = await dismissDraftAction({ draftId: entry.id });
     if (!res.ok) {
-      setEntries((prev) => [entry, ...prev]);
+      setEntries((prev) => {
+        const flat = [entry, ...unwrapLogbookEntries(prev)];
+        return groupingMode === "grouped" ? wrapLogbookEntriesByDate(flat) : flat;
+      });
       toast.error(res.error || "Gagal menghapus catatan.");
       return;
     }
@@ -677,7 +719,10 @@ export function ReportsClient({ data }: ReportsClientProps) {
             toast.error(reAccepted.error);
             return;
           }
-          setEntries((prev) => [entry, ...prev]);
+          setEntries((prev) => {
+            const flat = [entry, ...unwrapLogbookEntries(prev)];
+            return groupingMode === "grouped" ? wrapLogbookEntriesByDate(flat) : flat;
+          });
           toast.success("Catatan dikembalikan ke daftar.");
           router.refresh();
         },
@@ -696,8 +741,23 @@ export function ReportsClient({ data }: ReportsClientProps) {
     setExporting(true);
     try {
       const payloadBody = opts?.reportId
-        ? { reportId: opts.reportId }
-        : { periodStart: targetStart, periodEnd: targetEnd };
+        ? {
+            reportId: opts.reportId,
+            groupingMode,
+            sortBy,
+            sortDir,
+          }
+        : {
+            periodStart: targetStart,
+            periodEnd: targetEnd,
+            groupingMode,
+            sortBy,
+            sortDir,
+            category,
+            source,
+            accountId,
+            query: keyword.trim(),
+          };
 
       const res = await fetch("/api/reports/export", {
         method: "POST",
@@ -1149,7 +1209,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
               />
             </div>
 
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <div
                 role="group"
                 aria-label="Mode tampilan catatan"
@@ -1182,6 +1242,41 @@ export function ReportsClient({ data }: ReportsClientProps) {
                 >
                   <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Kartu</span>
+                </button>
+              </div>
+
+              <div
+                role="group"
+                aria-label="Pengelompokan catatan per tanggal"
+                className="inline-flex rounded-lg border border-border bg-card p-1"
+              >
+                <button
+                  type="button"
+                  aria-pressed={groupingMode === "split"}
+                  onClick={() => handleToggleGroupingMode("split")}
+                  className={cn(
+                    "inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
+                    groupingMode === "split"
+                      ? "bg-surface-active text-foreground shadow-xs"
+                      : "text-text-secondary hover:bg-surface-hover hover:text-foreground"
+                  )}
+                >
+                  <List className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Pisah</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={groupingMode === "grouped"}
+                  onClick={() => handleToggleGroupingMode("grouped")}
+                  className={cn(
+                    "inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
+                    groupingMode === "grouped"
+                      ? "bg-surface-active text-foreground shadow-xs"
+                      : "text-text-secondary hover:bg-surface-hover hover:text-foreground"
+                  )}
+                >
+                  <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Gabung Tanggal</span>
                 </button>
               </div>
 
@@ -1302,6 +1397,48 @@ export function ReportsClient({ data }: ReportsClientProps) {
             </div>
           </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border pt-3">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="mr-1 text-text-secondary">Urutkan:</span>
+              {(
+                [
+                  { id: "date", label: "Tanggal" },
+                  { id: "time", label: "Jam" },
+                  { id: "duration", label: "Durasi" },
+                  { id: "category", label: "Kategori" },
+                  { id: "title", label: "Judul" },
+                ] as const
+              ).map((opt) => {
+                const isActive = sortBy === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => handleSort(opt.id)}
+                    className={cn(
+                      "inline-flex min-h-[44px] items-center gap-1 rounded-lg border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
+                      isActive
+                        ? "border-border-strong bg-surface-active text-foreground"
+                        : "border-border bg-card text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                    )}
+                  >
+                    <span>{opt.label}</span>
+                    {isActive ? (
+                      sortDir === "asc" ? (
+                        <ArrowUp className="h-3 w-3" aria-hidden="true" />
+                      ) : (
+                        <ArrowDown className="h-3 w-3" aria-hidden="true" />
+                      )
+                    ) : (
+                      <ArrowUpDown className="h-3 w-3" aria-hidden="true" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {filtersOpen ? (
             <div className="space-y-3 border-t border-border pt-3">
               <div className="grid gap-3 sm:grid-cols-3">
@@ -1386,35 +1523,8 @@ export function ReportsClient({ data }: ReportsClientProps) {
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                  <span className="mr-1 text-text-secondary">Urutkan:</span>
-                  {(
-                    [
-                      { id: "date", label: "Tanggal" },
-                      { id: "duration", label: "Durasi" },
-                      { id: "category", label: "Kategori" },
-                      { id: "title", label: "Judul" },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => handleSort(opt.id)}
-                      className={cn(
-                        "inline-flex min-h-[44px] items-center gap-1 rounded-lg border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
-                        sortBy === opt.id
-                          ? "border-border-strong bg-surface-active text-foreground"
-                          : "border-border bg-card text-muted-foreground hover:bg-surface-hover hover:text-foreground"
-                      )}
-                    >
-                      <span>{opt.label}</span>
-                      <ArrowUpDown className="h-3 w-3" aria-hidden="true" />
-                    </button>
-                  ))}
-                </div>
-
-                {activeAdvancedFilterCount > 0 ? (
+              {activeAdvancedFilterCount > 0 ? (
+                <div className="flex justify-end pt-1">
                   <button
                     type="button"
                     onClick={handleResetFilters}
@@ -1423,8 +1533,8 @@ export function ReportsClient({ data }: ReportsClientProps) {
                     <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                     Reset filter
                   </button>
-                ) : null}
-              </div>
+                </div>
+              ) : null}
             </div>
           ) : null}
         </section>
@@ -1452,135 +1562,80 @@ export function ReportsClient({ data }: ReportsClientProps) {
             </div>
           ) : viewMode === "cards" ? (
             <div className="space-y-3">
-              {displayedEntries.map((entry) => (
-                <article
-                  key={entry.id}
-                  className="space-y-3 rounded-xl border border-border bg-surface-subtle p-4 transition-colors hover:bg-card sm:p-5"
-                >
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="min-w-0 flex-1 space-y-2">
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="rounded-full border border-border bg-card px-2.5 py-0.5 font-mono tabular-nums text-foreground">
-                          {entry.workDate}
-                        </span>
-                        <span
-                          className={cn(
-                            "rounded-full border px-2.5 py-0.5 font-medium",
-                            CATEGORY_PILL_CLASSES[entry.category]
-                          )}
-                        >
-                          {resolveTemplateCellValue(
-                            "{{kategori}}",
-                            entry,
-                            customFieldsMap
-                          )}
-                        </span>
-                        <span
-                          className={cn(
-                            "rounded-full border px-2.5 py-0.5 font-medium",
-                            SOURCE_PILL_CLASSES[entry.source]
-                          )}
-                        >
-                          {resolveTemplateCellValue(
-                            "{{sumber}}",
-                            entry,
-                            customFieldsMap
-                          )}
-                        </span>
-                        {entry.accountLabels.map((lbl) => (
-                          <span
-                            key={lbl}
-                            className="rounded-full border border-border bg-card px-2 py-0.5 font-mono text-[11px] text-text-secondary"
-                          >
-                            {lbl}
+              {displayedEntries.map((entry) => {
+                const timeRange = formatTimeRangeLabel(
+                  entry.startTime,
+                  entry.endTime
+                );
+                return (
+                  <article
+                    key={entry.id}
+                    className="space-y-3 rounded-xl border border-border bg-surface-subtle p-4 transition-colors hover:bg-card sm:p-5"
+                  >
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="rounded-full border border-border bg-card px-2.5 py-0.5 font-mono tabular-nums text-foreground">
+                            {entry.workDate}
                           </span>
-                        ))}
-                        <span className="font-mono font-medium tabular-nums text-foreground">
-                          {formatMinutesReadable(entry.durationMinutes)}
-                        </span>
-                      </div>
+                          {timeRange ? (
+                            <span className="rounded-full border border-border bg-card px-2.5 py-0.5 font-mono tabular-nums text-text-secondary">
+                              {timeRange}
+                            </span>
+                          ) : null}
+                          <EntryCategoryPills entry={entry} />
+                          <EntrySourcePills entry={entry} />
+                          {entry.accountLabels.map((lbl) => (
+                            <span
+                              key={lbl}
+                              className="rounded-full border border-border bg-card px-2 py-0.5 font-mono text-[11px] text-text-secondary"
+                            >
+                              {lbl}
+                            </span>
+                          ))}
+                          <span className="font-mono font-medium tabular-nums text-foreground">
+                            {formatMinutesReadable(entry.durationMinutes)}
+                          </span>
+                        </div>
 
-                      <div>
                         <h3 className="break-words text-base font-semibold text-foreground">
                           {entry.title}
                         </h3>
-                        <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
-                          {formatSummaryPrefix(entry.summary, entry.itemTitles)}
-                        </p>
+
+                        <div className="text-xs text-muted-foreground sm:text-sm">
+                          <EntrySummaryDetails
+                            entry={entry}
+                            onEdit={openEditModal}
+                            onReturnToDraft={handleReturnToDraft}
+                            onDelete={handleDeleteEntry}
+                          />
+                        </div>
+
+                        {!isMultiEntryWrappedRow(entry) && entry.impactNote ? (
+                          <p className="rounded-lg border border-border bg-card px-3 py-2 text-xs text-foreground/90">
+                            <span className="font-medium text-text-secondary">
+                              Dampak:{" "}
+                            </span>
+                            {entry.impactNote}
+                          </p>
+                        ) : null}
                       </div>
 
-                      {entry.itemTitles && entry.itemTitles.length > 1 ? (
-                        <ul
-                          className={cn(
-                            "space-y-1 border-l-2 border-border pl-3 text-xs text-foreground/85",
-                            entry.itemTitles.length > 8 &&
-                              "max-h-56 overflow-y-auto pr-1"
-                          )}
-                        >
-                          {entry.itemTitles.map((title, idx) => (
-                            <li key={`${entry.id}-card-item-${idx}`}>
-                              {title}
-                            </li>
-                          ))}
-                        </ul>
-                      ) : null}
-
-                      {entry.impactNote ? (
-                        <p className="rounded-lg border border-border bg-card px-3 py-2 text-xs text-foreground/90">
-                          <span className="font-medium text-text-secondary">
-                            Dampak:{" "}
-                          </span>
-                          {entry.impactNote}
-                        </p>
-                      ) : null}
-                    </div>
-
-                    <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                      {entry.evidenceUrl ? (
-                        <a
-                          href={entry.evidenceUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          <span>Bukti</span>
-                          <ExternalLink
-                            className="h-3.5 w-3.5"
-                            aria-hidden="true"
+                      {!isMultiEntryWrappedRow(entry) ? (
+                        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                          <EntryActionButtons
+                            entry={entry}
+                            includeEvidence
+                            onEdit={openEditModal}
+                            onReturnToDraft={handleReturnToDraft}
+                            onDelete={handleDeleteEntry}
                           />
-                        </a>
+                        </div>
                       ) : null}
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(entry)}
-                        aria-label={`Edit ${entry.title}`}
-                        className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-                      >
-                        <PenLine className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Edit</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleReturnToDraft(entry)}
-                        aria-label={`Kembalikan ${entry.title} ke draf`}
-                        className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Ke Draf</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteEntry(entry)}
-                        aria-label={`Hapus ${entry.title}`}
-                        className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-card px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-hover hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Hapus</span>
-                      </button>
                     </div>
-                  </div>
-                </article>
-              ))}
+                  </article>
+                );
+              })}
             </div>
           ) : (
             <div
@@ -1639,7 +1694,9 @@ export function ReportsClient({ data }: ReportsClientProps) {
                                 col.variable === "{{tautan_bukti}}") &&
                                 "whitespace-nowrap",
                               col.variable === "{{judul}}" &&
-                                "min-w-[125px] max-w-[180px] break-words font-medium text-foreground",
+                                (!hasVisibleSummaryColumn && isMultiEntryWrappedRow(entry)
+                                  ? "min-w-[230px] max-w-[380px] break-words font-medium text-foreground"
+                                  : "min-w-[125px] max-w-[180px] break-words font-medium text-foreground"),
                               col.variable === "{{ringkasan}}" &&
                                 "min-w-[230px] max-w-[380px] break-words text-muted-foreground",
                               col.variable === "{{dampak}}" &&
@@ -1649,65 +1706,43 @@ export function ReportsClient({ data }: ReportsClientProps) {
                                 "text-foreground"
                             )}
                           >
-                            {col.variable === "{{kategori}}" ? (
-                              <span
-                                className={cn(
-                                  "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium",
-                                  CATEGORY_PILL_CLASSES[entry.category]
-                                )}
-                              >
-                                {val || "-"}
-                              </span>
-                            ) : col.variable === "{{sumber}}" ? (
-                              <span
-                                className={cn(
-                                  "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium",
-                                  SOURCE_PILL_CLASSES[entry.source]
-                                )}
-                              >
-                                {val || "-"}
-                              </span>
-                            ) : col.variable === "{{tautan_bukti}}" ? (
-                              val ? (
-                                <a
-                                  href={val}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex min-h-[44px] items-center gap-1 rounded-md px-1.5 text-xs font-medium text-foreground underline underline-offset-4 transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                >
-                                  <span>Bukti</span>
-                                  <ExternalLink
-                                    className="h-3.5 w-3.5"
-                                    aria-hidden="true"
-                                  />
-                                </a>
-                              ) : (
-                                <span className="text-text-secondary">-</span>
-                              )
-                            ) : col.variable === "{{ringkasan}}" &&
-                              entry.itemTitles &&
-                              entry.itemTitles.length > 1 ? (
-                              <div className="space-y-1.5">
-                                <p className="font-medium text-foreground/90">
-                                  {formatSummaryPrefix(
-                                    entry.summary,
-                                    entry.itemTitles
-                                  )}
-                                </p>
-                                <ul
-                                  className={cn(
-                                    "space-y-1 border-l-2 border-border pl-2.5 text-[11px] leading-snug text-foreground/85",
-                                    entry.itemTitles.length > 6 &&
-                                      "max-h-48 overflow-y-auto pr-1"
-                                  )}
-                                >
-                                  {entry.itemTitles.map((title, idx) => (
-                                    <li key={`${entry.id}-item-${idx}`}>
-                                      {title}
-                                    </li>
-                                  ))}
-                                </ul>
+                            {col.variable === "{{tanggal}}" ? (
+                              <div>
+                                <div>{val || "-"}</div>
+                                {!hasVisibleTimeColumn && entry.startTime ? (
+                                  <div className="mt-0.5 text-[11px] text-text-secondary">
+                                    {formatTimeRangeLabel(
+                                      entry.startTime,
+                                      entry.endTime
+                                    )}
+                                  </div>
+                                ) : null}
                               </div>
+                            ) : col.variable === "{{judul}}" &&
+                              !hasVisibleSummaryColumn &&
+                              isMultiEntryWrappedRow(entry) ? (
+                              <div className="space-y-2">
+                                <div>{val || "-"}</div>
+                                <EntrySummaryDetails
+                                  entry={entry}
+                                  onEdit={openEditModal}
+                                  onReturnToDraft={handleReturnToDraft}
+                                  onDelete={handleDeleteEntry}
+                                />
+                              </div>
+                            ) : col.variable === "{{kategori}}" ? (
+                              <EntryCategoryPills entry={entry} />
+                            ) : col.variable === "{{sumber}}" ? (
+                              <EntrySourcePills entry={entry} />
+                            ) : col.variable === "{{tautan_bukti}}" ? (
+                              <EntryEvidenceLinks entry={entry} />
+                            ) : col.variable === "{{ringkasan}}" ? (
+                              <EntrySummaryDetails
+                                entry={entry}
+                                onEdit={openEditModal}
+                                onReturnToDraft={handleReturnToDraft}
+                                onDelete={handleDeleteEntry}
+                              />
                             ) : (
                               val || "-"
                             )}
@@ -1715,38 +1750,35 @@ export function ReportsClient({ data }: ReportsClientProps) {
                         );
                       })}
                       <td className="whitespace-nowrap px-3.5 py-2.5 text-right align-top">
-                        <div className="inline-flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(entry)}
-                            aria-label={`Edit ${entry.title}`}
-                            className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-                          >
-                            <PenLine className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Edit</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleReturnToDraft(entry)}
-                            aria-label={`Kembalikan ${entry.title} ke draf`}
-                            className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-                          >
-                            <RotateCcw
-                              className="h-3.5 w-3.5"
-                              aria-hidden="true"
-                            />
-                            <span>Ke Draf</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteEntry(entry)}
-                            aria-label={`Hapus ${entry.title}`}
-                            title={`Hapus ${entry.title}`}
-                            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-border bg-card text-[11px] font-medium text-muted-foreground transition-colors hover:bg-surface-hover hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                        </div>
+                        {isMultiEntryWrappedRow(entry) ? (
+                          !hasVisibleSummaryColumn && !hasVisibleTitleColumn ? (
+                            <details className="text-left">
+                              <summary className="inline-flex min-h-[44px] cursor-pointer items-center justify-end text-xs font-medium text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                                Kelola {entry.wrappedEntries?.length} aktivitas
+                              </summary>
+                              <div className="mt-2 min-w-[260px] max-w-[360px]">
+                                <EntrySummaryDetails
+                                  entry={entry}
+                                  onEdit={openEditModal}
+                                  onReturnToDraft={handleReturnToDraft}
+                                  onDelete={handleDeleteEntry}
+                                />
+                              </div>
+                            </details>
+                          ) : (
+                            <span className="inline-flex min-h-[44px] items-center text-[11px] text-text-secondary">
+                              Aksi per aktivitas
+                            </span>
+                          )
+                        ) : (
+                          <EntryActionButtons
+                            entry={entry}
+                            compact
+                            onEdit={openEditModal}
+                            onReturnToDraft={handleReturnToDraft}
+                            onDelete={handleDeleteEntry}
+                          />
+                        )}
                       </td>
                     </tr>
                   ))}

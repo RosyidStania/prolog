@@ -118,38 +118,38 @@ export const DEFAULT_EXPORT_TEMPLATE: ExportTemplateConfig = {
   header_fields: [],
   sheet_columns: [
     { variable: "{{tanggal}}", label: "Tanggal", visible: true, order: 0 },
-    { variable: "{{kategori}}", label: "Kategori", visible: true, order: 1 },
-    { variable: "{{sumber}}", label: "Sumber", visible: true, order: 2 },
+    { variable: "{{jam_mulai}}", label: "Jam Mulai", visible: true, order: 1 },
+    {
+      variable: "{{jam_selesai}}",
+      label: "Jam Selesai",
+      visible: true,
+      order: 2,
+    },
+    { variable: "{{kategori}}", label: "Kategori", visible: true, order: 3 },
+    { variable: "{{sumber}}", label: "Sumber", visible: true, order: 4 },
     {
       variable: "{{judul}}",
       label: "Judul Aktivitas",
       visible: true,
-      order: 3,
+      order: 5,
     },
-    { variable: "{{ringkasan}}", label: "Ringkasan", visible: true, order: 4 },
+    { variable: "{{ringkasan}}", label: "Ringkasan", visible: true, order: 6 },
     {
       variable: "{{dampak}}",
       label: "Dampak / Hasil",
       visible: true,
-      order: 5,
+      order: 7,
     },
     {
       variable: "{{durasi_menit}}",
       label: "Durasi (Menit)",
       visible: true,
-      order: 6,
+      order: 8,
     },
     {
       variable: "{{tautan_bukti}}",
       label: "Tautan Bukti",
       visible: true,
-      order: 7,
-    },
-    { variable: "{{jam_mulai}}", label: "Jam Mulai", visible: false, order: 8 },
-    {
-      variable: "{{jam_selesai}}",
-      label: "Jam Selesai",
-      visible: false,
       order: 9,
     },
   ],
@@ -197,6 +197,24 @@ export function normalizeExportTemplate(
   };
 }
 
+export type LogbookGroupingMode = "split" | "grouped";
+export type LogbookSortField = "date" | "time" | "duration" | "category" | "title";
+export type LogbookSortDir = "asc" | "desc";
+
+export interface LogbookActivityItem {
+  id: string;
+  title: string;
+  timeLabel: string;
+  startedAtIso: string;
+  source: ActivitySource;
+  externalUrl: string | null;
+}
+
+export interface LogbookEvidenceLink {
+  label: string;
+  url: string;
+}
+
 export interface LogbookEntryRow {
   id: string;
   workDate: string;
@@ -212,16 +230,24 @@ export interface LogbookEntryRow {
   accountLabels: string[];
   linkedAccountIds: string[];
   itemTitles?: string[];
+  startedAtIso?: string | null;
+  endedAtIso?: string | null;
+  activityItems?: LogbookActivityItem[];
+  isWrapped?: boolean;
+  categories?: ActivityCategory[];
+  sources?: ActivitySource[];
+  evidenceUrls?: LogbookEvidenceLink[];
+  wrappedEntries?: LogbookEntryRow[];
 }
 
-const CATEGORY_DISPLAY: Record<ActivityCategory, string> = {
+export const CATEGORY_DISPLAY: Record<ActivityCategory, string> = {
   coding: "Coding",
   meeting: "Rapat",
   document: "Dokumen",
   manual: "Manual",
 };
 
-const SOURCE_DISPLAY: Record<ActivitySource, string> = {
+export const SOURCE_DISPLAY: Record<ActivitySource, string> = {
   github: "GitHub",
   calendar: "Calendar",
   drive: "Drive",
@@ -236,12 +262,27 @@ const SYSTEM_RESOLVER_MAP = new Map<
   ["{{jam_mulai}}", (e) => e.startTime || "—"],
   ["{{jam_selesai}}", (e) => e.endTime || "—"],
   ["{{durasi_menit}}", (e) => String(e.durationMinutes)],
-  ["{{kategori}}", (e) => CATEGORY_DISPLAY[e.category] ?? e.category],
-  ["{{sumber}}", (e) => SOURCE_DISPLAY[e.source] ?? e.source],
+  [
+    "{{kategori}}",
+    (e) =>
+      e.categories && e.categories.length > 1
+        ? e.categories.map((c) => CATEGORY_DISPLAY[c] ?? c).join(", ")
+        : (CATEGORY_DISPLAY[e.category] ?? e.category),
+  ],
+  [
+    "{{sumber}}",
+    (e) =>
+      e.sources && e.sources.length > 1
+        ? e.sources.map((s) => SOURCE_DISPLAY[s] ?? s).join(", ")
+        : (SOURCE_DISPLAY[e.source] ?? e.source),
+  ],
   ["{{judul}}", (e) => e.title],
   [
     "{{ringkasan}}",
     (e) => {
+      if (e.isWrapped) {
+        return e.summary;
+      }
       if (
         e.itemTitles &&
         e.itemTitles.length > 1 &&
@@ -255,6 +296,23 @@ const SYSTEM_RESOLVER_MAP = new Map<
   ["{{dampak}}", (e) => e.impactNote ?? "—"],
   ["{{tautan_bukti}}", (e) => e.evidenceUrl ?? ""],
 ]);
+
+/**
+ * Validates that a candidate external URL strictly uses `http:` or `https:`.
+ */
+export function sanitizeHttpUrl(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:"
+      ? parsed.toString()
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Deterministic whitelist resolver (zero eval) for both DataTable and ExcelJS.

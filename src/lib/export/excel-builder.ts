@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
 import type { CustomFieldItem, ExportTemplateConfig } from "@/db/schema";
+import { getSanitizedEvidenceLinks } from "@/lib/reports/grouping";
 import {
   isWhitelistedTemplateVariable,
   normalizeExportTemplate,
@@ -142,10 +143,15 @@ export async function buildInternshipLogbookWorkbook(
         entry,
         customFieldsMap
       );
+      const validLinks = getSanitizedEvidenceLinks(entry);
+      const evidenceLabelLen =
+        validLinks.length > 1
+          ? `Buka Bukti (${validLinks.length})`.length
+          : "Buka Bukti".length;
       colMaxLengths[idx] = Math.max(
         colMaxLengths[idx],
-        col.variable === "{{tautan_bukti}}" && textVal
-          ? "Buka Bukti".length
+        col.variable === "{{tautan_bukti}}" && validLinks.length > 0
+          ? evidenceLabelLen
           : textVal.length
       );
       return textVal;
@@ -165,9 +171,22 @@ export async function buildInternshipLogbookWorkbook(
         cell.numFmt = "0";
         cell.alignment = { vertical: "top", horizontal: "right" };
       } else if (col.variable === "{{tautan_bukti}}") {
-        const url = entry.evidenceUrl;
-        if (url && /^https?:\/\//i.test(url)) {
-          cell.value = { text: "Buka Bukti", hyperlink: url };
+        const validLinks = getSanitizedEvidenceLinks(entry);
+        const primaryUrl = validLinks[0]?.url ?? null;
+
+        if (primaryUrl) {
+          cell.value = {
+            text:
+              validLinks.length > 1
+                ? `Buka Bukti (${validLinks.length})`
+                : "Buka Bukti",
+            hyperlink: primaryUrl,
+          };
+          if (validLinks.length > 1) {
+            cell.note = validLinks
+              .map((link) => `${link.label}: ${link.url}`)
+              .join("\n");
+          }
           cell.font = {
             size: 10,
             color: { argb: "FF2563EB" },

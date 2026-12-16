@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import type { ActivityCategory, ActivitySource } from "@/db/schema";
 import { getDb, reports } from "@/db";
 import { getRequestAuthUser } from "@/lib/auth/guard";
 import {
@@ -9,15 +10,33 @@ import {
   redactSensitiveTokens,
 } from "@/lib/crypto";
 import { buildInternshipLogbookWorkbook } from "@/lib/export/excel-builder";
-import { getReportsScreenDataForUser } from "@/lib/reports/service";
+import {
+  getReportsScreenDataForUser,
+  type LogbookGroupingMode,
+  type LogbookSortDir,
+  type LogbookSortField,
+} from "@/lib/reports/service";
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const groupingModeSchema = z.enum(["split", "grouped"]);
+const sortBySchema = z.enum(["date", "time", "duration", "category", "title"]);
+const sortDirSchema = z.enum(["asc", "desc"]);
+const categoryFilterSchema = z.enum(["all", "coding", "meeting", "document", "manual"]);
+const sourceFilterSchema = z.enum(["all", "github", "calendar", "drive", "manual"]);
+const accountIdFilterSchema = z.union([z.literal("all"), z.string().uuid()]);
 
 const exportByRangeSchema = z
   .object({
     periodStart: z.string().regex(ISO_DATE_RE, "Format tanggal mulai invalid."),
     periodEnd: z.string().regex(ISO_DATE_RE, "Format tanggal selesai invalid."),
     title: z.string().trim().min(1).max(140).optional(),
+    groupingMode: groupingModeSchema.optional(),
+    sortBy: sortBySchema.optional(),
+    sortDir: sortDirSchema.optional(),
+    category: categoryFilterSchema.optional(),
+    source: sourceFilterSchema.optional(),
+    accountId: accountIdFilterSchema.optional(),
+    query: z.string().max(200).optional(),
   })
   .refine((data) => data.periodStart <= data.periodEnd, {
     message: "periodStart must be on or before periodEnd",
@@ -26,6 +45,9 @@ const exportByRangeSchema = z
 
 const exportByReportIdSchema = z.object({
   reportId: z.string().uuid("ID laporan tidak valid."),
+  groupingMode: groupingModeSchema.optional(),
+  sortBy: sortBySchema.optional(),
+  sortDir: sortDirSchema.optional(),
 });
 
 const exportRequestSchema = z.union([
@@ -98,14 +120,31 @@ export async function POST(request: NextRequest) {
       parsed.data.title ?? `Logbook Magang (${periodStart} s/d ${periodEnd})`;
   }
 
+  const groupingMode: LogbookGroupingMode = parsed.data.groupingMode ?? "split";
+  const sortBy: LogbookSortField = parsed.data.sortBy ?? "date";
+  const sortDir: LogbookSortDir = parsed.data.sortDir ?? "asc";
+  const category: ActivityCategory | "all" =
+    "reportId" in parsed.data ? "all" : (parsed.data.category ?? "all");
+  const source: ActivitySource | "all" =
+    "reportId" in parsed.data ? "all" : (parsed.data.source ?? "all");
+  const accountId: string | "all" =
+    "reportId" in parsed.data ? "all" : (parsed.data.accountId ?? "all");
+  const query: string =
+    "reportId" in parsed.data ? "" : (parsed.data.query ?? "");
+
   const filename = `logbook-magang-${periodStart}-sd-${periodEnd}.xlsx`;
 
   const screenData = await getReportsScreenDataForUser({
     userId: user.id,
     periodStart,
     periodEnd,
-    sortBy: "date",
-    sortDir: "asc",
+    category,
+    source,
+    accountId,
+    query,
+    groupingMode,
+    sortBy,
+    sortDir,
     db,
   });
 

@@ -140,6 +140,76 @@ describe("Sprint 4A: ExcelJS Builder (AC-6.2 & Whitelist Safety)", () => {
     expect(foundNumericDuration90).toBe(true);
   });
 
+  it("renders multi-link wrapped evidence hyperlinks with cell note and multiple evidenceUrls", async () => {
+    const buffer = await buildInternshipLogbookWorkbook({
+      reportTitle: "Logbook Gabung",
+      periodStart: "2026-11-01",
+      periodEnd: "2026-11-30",
+      internship: null,
+      customFields: [],
+      exportTemplate: {
+        header_fields: [],
+        sheet_columns: [
+          { variable: "{{tanggal}}", label: "Tanggal", visible: true, order: 0 },
+          { variable: "{{jam_mulai}}", label: "Jam Mulai", visible: true, order: 1 },
+          { variable: "{{judul}}", label: "Kegiatan", visible: true, order: 2 },
+          { variable: "{{tautan_bukti}}", label: "Bukti", visible: true, order: 3 },
+        ],
+      },
+      entries: [
+        {
+          id: "wrap:2026-11-09",
+          workDate: "2026-11-09",
+          startTime: "09:15",
+          endTime: "15:06",
+          durationMinutes: 71,
+          category: "coding",
+          source: "github",
+          title: "feat: Modul Impor · amrudzr/laravel-cms",
+          summary: "[09:15] feat: Modul Impor\n[14:10] amrudzr/laravel-cms",
+          impactNote: null,
+          evidenceUrl: "https://github.com/ptajs1030/ayam/pull/119",
+          evidenceUrls: [
+            {
+              label: "feat: Modul Impor",
+              url: "https://github.com/ptajs1030/ayam/pull/119",
+            },
+            {
+              label: "amrudzr/laravel-cms",
+              url: "https://github.com/amrudzr/laravel-cms/commit/abc",
+            },
+          ],
+          accountLabels: ["@dev"],
+          linkedAccountIds: ["acc-1"],
+          isWrapped: true,
+        },
+      ],
+    });
+
+    const loaded = new ExcelJS.Workbook();
+    await loaded.xlsx.load(buffer as unknown as ArrayBuffer);
+    const sheet = loaded.getWorksheet("Logbook Magang");
+    expect(sheet).toBeDefined();
+
+    let evidenceCellValue: unknown;
+    let evidenceCellNote: unknown;
+    sheet!.eachRow((row) => {
+      const val = row.getCell(4).value;
+      if (val && typeof val === "object" && "hyperlink" in val) {
+        evidenceCellValue = val;
+        evidenceCellNote = row.getCell(4).note;
+      }
+    });
+
+    expect(evidenceCellValue).toEqual({
+      text: "Buka Bukti (2)",
+      hyperlink: "https://github.com/ptajs1030/ayam/pull/119",
+    });
+    expect(String(evidenceCellNote ?? "")).toContain(
+      "https://github.com/amrudzr/laravel-cms/commit/abc"
+    );
+  });
+
   it("rejects arbitrary / eval variables in template", async () => {
     await expect(
       buildInternshipLogbookWorkbook({
@@ -369,5 +439,162 @@ describe("Sprint 4A: POST /api/reports/export Route Handler (AC-6.2 & Isolation)
       })
     );
     expect(crossRes.status).toBe(404);
+  });
+
+  it("exports wrapped same-date entries and respects time sorting when groupingMode='grouped' and sortBy='time'", async () => {
+    const [user] = await db
+      .insert(users)
+      .values({
+        name: "Mahasiswa Wrapped Export",
+        email: `s4a-wrap-${randomUUID().slice(0, 8)}@campus.ac.id`,
+        timezone: "Asia/Jakarta",
+      })
+      .returning();
+    createdUserIds.push(user.id);
+
+    const cookie = `${SESSION_COOKIE_NAME}=${createSessionToken(user.id)}`;
+
+    const [d1, d2, d3] = await db
+      .insert(draftEntries)
+      .values([
+        {
+          userId: user.id,
+          workDate: "2026-11-09",
+          source: "github",
+          category: "coding",
+          title: encryptSensitiveText("Repo A PR"),
+          summary: encryptSensitiveText("PR #119"),
+          durationMinutes: 15,
+          status: "accepted",
+          acceptedAt: new Date(),
+        },
+        {
+          userId: user.id,
+          workDate: "2026-11-09",
+          source: "github",
+          category: "coding",
+          title: encryptSensitiveText("Repo B Commits"),
+          summary: encryptSensitiveText("3 commits"),
+          durationMinutes: 56,
+          status: "accepted",
+          acceptedAt: new Date(),
+        },
+        {
+          userId: user.id,
+          workDate: "2026-11-08",
+          source: "calendar",
+          category: "meeting",
+          title: encryptSensitiveText("Morning Standup"),
+          summary: encryptSensitiveText("Rapat 30 menit"),
+          durationMinutes: 30,
+          status: "accepted",
+          acceptedAt: new Date(),
+        },
+      ])
+      .returning();
+
+    await db.insert(activities).values([
+      {
+        userId: user.id,
+        draftEntryId: d1.id,
+        source: "github",
+        externalId: "wrap-exp:1",
+        category: "coding",
+        title: encryptSensitiveText("Repo A PR"),
+        startedAt: new Date("2026-11-09T14:00:00+07:00"),
+        durationMinutes: 15,
+        rawMetadata: { html_url: "https://github.com/org/a/pull/119" },
+      },
+      {
+        userId: user.id,
+        draftEntryId: d2.id,
+        source: "github",
+        externalId: "wrap-exp:2",
+        category: "coding",
+        title: encryptSensitiveText("Repo B Commits"),
+        startedAt: new Date("2026-11-09T11:00:00+07:00"),
+        durationMinutes: 56,
+        rawMetadata: { html_url: "https://github.com/org/b/commit/1" },
+      },
+      {
+        userId: user.id,
+        draftEntryId: d3.id,
+        source: "calendar",
+        externalId: "wrap-exp:3",
+        category: "meeting",
+        title: encryptSensitiveText("Morning Standup"),
+        startedAt: new Date("2026-11-08T08:30:00+07:00"),
+        endedAt: new Date("2026-11-08T09:00:00+07:00"),
+        durationMinutes: 30,
+      },
+    ]);
+
+    const res = await exportReportPost(
+      new NextRequest("http://localhost:3000/api/reports/export", {
+        method: "POST",
+        headers: {
+          cookie,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          periodStart: "2026-11-01",
+          periodEnd: "2026-11-30",
+          groupingMode: "grouped",
+          sortBy: "time",
+          sortDir: "desc",
+        }),
+      })
+    );
+    expect(res.status).toBe(200);
+
+    const bytes = Buffer.from(await res.arrayBuffer());
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(bytes as unknown as ArrayBuffer);
+    const sheet = book.getWorksheet("Logbook Magang");
+    const serialized = JSON.stringify(sheet?.getSheetValues() ?? []);
+
+    // Wrapped 2026-11-09 (11:00) comes before 2026-11-08 (08:30) in time desc
+    expect(serialized).toContain("Total Entri: 2");
+    expect(serialized).toContain("101 mnt (1.7 jam)");
+    expect(serialized.indexOf("2026-11-09")).toBeLessThan(
+      serialized.indexOf("2026-11-08")
+    );
+
+    const [reportRecord] = await db
+      .select()
+      .from(reports)
+      .where(eq(reports.userId, user.id));
+    expect(reportRecord?.entryCount).toBe(2);
+
+    // Filtered export (category + query + grouped) matches web table parity
+    const filteredRes = await exportReportPost(
+      new NextRequest("http://localhost:3000/api/reports/export", {
+        method: "POST",
+        headers: {
+          cookie,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          periodStart: "2026-11-01",
+          periodEnd: "2026-11-30",
+          groupingMode: "grouped",
+          sortBy: "time",
+          sortDir: "asc",
+          category: "coding",
+          query: "Repo B",
+        }),
+      })
+    );
+    expect(filteredRes.status).toBe(200);
+    const filteredBytes = Buffer.from(await filteredRes.arrayBuffer());
+    const filteredBook = new ExcelJS.Workbook();
+    await filteredBook.xlsx.load(filteredBytes as unknown as ArrayBuffer);
+    const filteredSheet = filteredBook.getWorksheet("Logbook Magang");
+    const filteredSerialized = JSON.stringify(filteredSheet?.getSheetValues() ?? []);
+    expect(filteredSerialized).toContain("Repo B Commits");
+    expect(filteredSerialized).toContain("Total Entri: 1");
+    expect(filteredSerialized).toContain("56 mnt (0.9 jam)");
+    expect(filteredSerialized).not.toContain("Repo A PR");
+    expect(filteredSerialized).not.toContain("Morning Standup");
   });
 });

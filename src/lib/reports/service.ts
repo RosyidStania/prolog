@@ -16,19 +16,29 @@ import { decryptNullableText, decryptSensitiveText } from "@/lib/crypto";
 import { formatLocalWorkDate } from "@/lib/sync/duration-estimator";
 import type { InternshipDTO, LinkedAccountDTO, ReportDTO } from "@/types/contracts";
 import {
+  filterLogbookEntriesByKeyword,
+  sortLogbookEntries,
+  wrapLogbookEntriesByDate,
+} from "./grouping";
+import {
   customFieldsArraySchema,
   DEFAULT_EXPORT_TEMPLATE,
   exportTemplateSchema,
   normalizeExportTemplate,
+  sanitizeHttpUrl,
+  type LogbookActivityItem,
   type LogbookEntryRow,
+  type LogbookEvidenceLink,
+  type LogbookGroupingMode,
+  type LogbookSortDir,
+  type LogbookSortField,
 } from "./template";
 
 type DbInstance = ReturnType<typeof getDb>;
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-export type LogbookSortField = "date" | "duration" | "category" | "title";
-export type LogbookSortDir = "asc" | "desc";
+export type { LogbookGroupingMode, LogbookSortDir, LogbookSortField };
 
 export interface AcceptedLogbookQuery {
   userId: string;
@@ -38,6 +48,7 @@ export interface AcceptedLogbookQuery {
   source?: ActivitySource | "all";
   accountId?: string | "all";
   query?: string;
+  groupingMode?: LogbookGroupingMode;
   sortBy?: LogbookSortField;
   sortDir?: LogbookSortDir;
   db?: DbInstance;
@@ -70,6 +81,7 @@ export interface ReportsScreenData {
     source: ActivitySource | "all";
     accountId: string | "all";
     query: string;
+    groupingMode: LogbookGroupingMode;
     sortBy: LogbookSortField;
     sortDir: LogbookSortDir;
   };
@@ -127,9 +139,7 @@ function extractEvidenceUrl(rawMetadata: Record<string, unknown> | null): string
     rawMetadata.html_link ??
     rawMetadata.web_view_link ??
     rawMetadata.external_url;
-  return typeof candidate === "string" && candidate.startsWith("http")
-    ? candidate
-    : null;
+  return sanitizeHttpUrl(candidate);
 }
 
 export async function getReportsScreenDataForUser(
@@ -218,6 +228,7 @@ export async function getReportsScreenDataForUser(
   const sourceFilter = opts.source ?? "all";
   const accountIdFilter = opts.accountId ?? "all";
   const keywordQuery = (opts.query ?? "").trim();
+  const groupingMode: LogbookGroupingMode = opts.groupingMode ?? "split";
   const sortBy: LogbookSortField = opts.sortBy ?? "date";
   const sortDir: LogbookSortDir = opts.sortDir ?? "desc";
 
@@ -263,7 +274,15 @@ export async function getReportsScreenDataForUser(
         periodEnd,
         [],
         historyBounds,
-        { category: categoryFilter, source: sourceFilter, accountId: accountIdFilter, query: keywordQuery, sortBy, sortDir },
+        {
+          category: categoryFilter,
+          source: sourceFilter,
+          accountId: accountIdFilter,
+          query: keywordQuery,
+          groupingMode,
+          sortBy,
+          sortDir,
+        },
         internshipRow ?? null,
         accounts,
         reportRows
@@ -282,6 +301,8 @@ export async function getReportsScreenDataForUser(
   const actMap = new Map<
     string,
     Array<{
+      id: string;
+      source: ActivitySource;
       titlePlain: string;
       startedAt: Date;
       endedAt: Date | null;
@@ -294,7 +315,9 @@ export async function getReportsScreenDataForUser(
   if (draftIds.length > 0) {
     const actRows = await db
       .select({
+        id: activities.id,
         draftEntryId: activities.draftEntryId,
+        source: activities.source,
         title: activities.title,
         startedAt: activities.startedAt,
         endedAt: activities.endedAt,
@@ -319,6 +342,8 @@ export async function getReportsScreenDataForUser(
       if (!act.draftEntryId) continue;
       const list = actMap.get(act.draftEntryId) ?? [];
       list.push({
+        id: act.id,
+        source: act.source,
         titlePlain: decryptSafe(act.title).trim(),
         startedAt: act.startedAt,
         endedAt: act.endedAt,
@@ -348,13 +373,25 @@ export async function getReportsScreenDataForUser(
       : "";
 
     let evidenceUrl: string | null = null;
+    const evidenceUrls: LogbookEvidenceLink[] = [];
+    const seenUrls = new Set<string>();
     const labelSet = new Set<string>();
     const accountIdSet = new Set<string>();
     const itemTitles: string[] = [];
+    const activityItems: LogbookActivityItem[] = [];
+    const entryTitle = decryptSafe(row.title);
 
     for (const item of linked) {
-      if (!evidenceUrl) {
-        evidenceUrl = extractEvidenceUrl(item.rawMetadata);
+      const itemUrl = extractEvidenceUrl(item.rawMetadata);
+      if (itemUrl) {
+        if (!evidenceUrl) evidenceUrl = itemUrl;
+        if (!seenUrls.has(itemUrl)) {
+          seenUrls.add(itemUrl);
+          evidenceUrls.push({
+            label: item.titlePlain || entryTitle,
+            url: itemUrl,
+          });
+        }
       }
       if (item.linkedAccountId) accountIdSet.add(item.linkedAccountId);
       const label =
@@ -364,6 +401,18 @@ export async function getReportsScreenDataForUser(
           : "");
       if (label) labelSet.add(label);
       if (item.titlePlain) itemTitles.push(item.titlePlain);
+
+      const itemIsAllDay = item.rawMetadata?.is_all_day === true;
+      activityItems.push({
+        id: item.id,
+        title: item.titlePlain || entryTitle,
+        timeLabel: itemIsAllDay
+          ? "Sepanjang hari"
+          : formatTimeHm(item.startedAt, timezone),
+        startedAtIso: item.startedAt.toISOString(),
+        source: item.source,
+        externalUrl: itemUrl,
+      });
     }
 
     return {
@@ -374,45 +423,31 @@ export async function getReportsScreenDataForUser(
       durationMinutes: row.durationMinutes,
       category: row.category,
       source: row.source,
-      title: decryptSafe(row.title),
+      title: entryTitle,
       summary: decryptSafe(row.summary),
       impactNote: decryptNullableSafe(row.impactNote),
       evidenceUrl,
       accountLabels: Array.from(labelSet),
       linkedAccountIds: Array.from(accountIdSet),
+      startedAtIso: first ? first.startedAt.toISOString() : null,
+      endedAtIso: last ? (last.endedAt ?? last.startedAt).toISOString() : null,
+      ...(evidenceUrls.length > 0 ? { evidenceUrls } : {}),
+      ...(activityItems.length > 0 ? { activityItems } : {}),
       ...(itemTitles.length > 0 ? { itemTitles } : {}),
     };
   });
 
   // Post-decryption keyword search across title, summary, impactNote, commit titles, and account labels (AC-6.1)
   if (keywordQuery) {
-    const needle = keywordQuery.toLowerCase();
-    entries = entries.filter(
-      (entry) =>
-        entry.title.toLowerCase().includes(needle) ||
-        entry.summary.toLowerCase().includes(needle) ||
-        (entry.impactNote ?? "").toLowerCase().includes(needle) ||
-        (entry.itemTitles ?? []).some((t) => t.toLowerCase().includes(needle)) ||
-        entry.accountLabels.some((lbl) => lbl.toLowerCase().includes(needle))
-    );
+    entries = filterLogbookEntriesByKeyword(entries, keywordQuery);
+  }
+
+  if (groupingMode === "grouped") {
+    entries = wrapLogbookEntriesByDate(entries);
   }
 
   // Post-decryption sorting
-  const dirMultiplier = sortDir === "asc" ? 1 : -1;
-  entries.sort((a, b) => {
-    if (sortBy === "duration") {
-      return (a.durationMinutes - b.durationMinutes) * dirMultiplier;
-    }
-    if (sortBy === "category") {
-      return a.category.localeCompare(b.category) * dirMultiplier;
-    }
-    if (sortBy === "title") {
-      return a.title.localeCompare(b.title, "id") * dirMultiplier;
-    }
-    const dateCmp = a.workDate.localeCompare(b.workDate);
-    if (dateCmp !== 0) return dateCmp * dirMultiplier;
-    return a.startTime.localeCompare(b.startTime) * dirMultiplier;
-  });
+  entries = sortLogbookEntries(entries, sortBy, sortDir);
 
   return buildReportsResponseWithEntries(
     studentName,
@@ -426,6 +461,7 @@ export async function getReportsScreenDataForUser(
       source: sourceFilter,
       accountId: accountIdFilter,
       query: keywordQuery,
+      groupingMode,
       sortBy,
       sortDir,
     },
