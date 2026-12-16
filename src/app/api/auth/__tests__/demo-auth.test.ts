@@ -234,5 +234,37 @@ describe("Demo account auth reliability, cookie clearing, auto-heal & concurrenc
     ).toMatchObject({
       code: "DB_CONNECTION_ERROR",
     });
+
+    // Strips Drizzle "Failed query ... params: ..." and exposes safe PG cause message + expanded codes
+    const drizzleRlsErr = Object.assign(
+      new Error('Failed query: insert into "users" values ($1) params: secret@example.com'),
+      {
+        cause: Object.assign(
+          new Error('new row violates row-level security policy for table "users"'),
+          { code: "42501" }
+        ),
+      }
+    );
+    const classifiedRls = classifyDemoInitError(drizzleRlsErr);
+    expect(classifiedRls.code).toBe("DB_RLS_OR_PERMISSION");
+    expect(classifiedRls.safeDetail).toContain("row-level security policy");
+    expect(classifiedRls.safeDetail).not.toContain("Failed query:");
+    expect(classifiedRls.safeDetail).not.toContain("secret@example.com");
+
+    expect(
+      classifyDemoInitError(
+        Object.assign(new Error('null value in column "password_hash" violates not-null constraint'), {
+          code: "23502",
+        })
+      ).code
+    ).toBe("DB_CONSTRAINT_ERROR");
+
+    expect(
+      classifyDemoInitError(
+        Object.assign(new Error("Tenant or user not found"), {
+          code: "XX000",
+        })
+      ).code
+    ).toBe("DB_POOLER_ERROR");
   });
 });

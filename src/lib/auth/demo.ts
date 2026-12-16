@@ -67,7 +67,10 @@ export type DemoInitErrorCode =
   | "MISSING_ENCRYPTION_KEY"
   | "MISSING_AUTH_SECRET"
   | "DEMO_AUTH_USER_FK"
+  | "DB_RLS_OR_PERMISSION"
+  | "DB_CONSTRAINT_ERROR"
   | "DB_SCHEMA_MISMATCH"
+  | "DB_POOLER_ERROR"
   | "DB_CONNECTION_ERROR"
   | "DEMO_INIT_ERROR";
 
@@ -75,45 +78,92 @@ type ErrorWithPgMeta = {
   code?: unknown;
   constraint?: unknown;
   detail?: unknown;
+  table?: unknown;
   message?: unknown;
   cause?: unknown;
+  errors?: unknown;
 };
+
+function sanitizePublicErrorDetail(raw: string): string {
+  return redactSensitiveTokens(raw)
+    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9._-]+\b/g, "[REDACTED_JWT]")
+    .replace(/\b[0-9a-fA-F]{64}\b/g, "[REDACTED_HEX_KEY]")
+    .trim();
+}
 
 export function extractPgErrorMeta(err: unknown): {
   pgCode: string | null;
   constraint: string;
   redactedText: string;
+  safeDetail: string;
 } {
   const parts: string[] = [];
+  const safeParts: string[] = [];
   let pgCode: string | null = null;
   let constraint = "";
+  let table = "";
 
-  let current: unknown = err;
-  for (let depth = 0; depth < 4 && current && typeof current === "object"; depth += 1) {
-    const obj = current as ErrorWithPgMeta;
+  const queue: Array<{ val: unknown; depth: number }> = [{ val: err, depth: 0 }];
+  const visited = new Set<object>();
+
+  while (queue.length > 0) {
+    const item = queue.shift();
+    if (!item || !item.val || typeof item.val !== "object" || item.depth >= 4) {
+      continue;
+    }
+    if (visited.has(item.val)) continue;
+    visited.add(item.val);
+
+    const obj = item.val as ErrorWithPgMeta;
     if (!pgCode && typeof obj.code === "string" && obj.code.trim()) {
       pgCode = obj.code.trim();
     }
     if (!constraint && typeof obj.constraint === "string" && obj.constraint.trim()) {
       constraint = obj.constraint.trim();
     }
+    if (!table && typeof obj.table === "string" && obj.table.trim()) {
+      table = obj.table.trim();
+    }
     if (typeof obj.message === "string" && obj.message.trim()) {
-      parts.push(obj.message.trim());
+      const msg = obj.message.trim();
+      parts.push(msg);
+      if (!msg.startsWith("Failed query:")) {
+        safeParts.push(msg);
+      }
     }
     if (typeof obj.detail === "string" && obj.detail.trim()) {
       parts.push(obj.detail.trim());
     }
-    current = obj.cause;
+    if (obj.cause) {
+      queue.push({ val: obj.cause, depth: item.depth + 1 });
+    }
+    if (Array.isArray(obj.errors)) {
+      for (const nested of obj.errors.slice(0, 3)) {
+        queue.push({ val: nested, depth: item.depth + 1 });
+      }
+    }
   }
 
   if (parts.length === 0 && typeof err === "string" && err.trim()) {
     parts.push(err.trim());
+    safeParts.push(err.trim());
   }
+
+  const metaTags = [
+    pgCode ? `pg:${pgCode}` : null,
+    table ? `table:${table}` : null,
+    constraint ? `constraint:${constraint}` : null,
+  ].filter(Boolean);
+
+  const safeSummary = sanitizePublicErrorDetail(
+    [...safeParts, ...metaTags].join(" | ")
+  ).slice(0, 180);
 
   return {
     pgCode,
     constraint,
     redactedText: redactSensitiveTokens(parts.join(" | ")),
+    safeDetail: safeSummary,
   };
 }
 
@@ -121,8 +171,9 @@ export function classifyDemoInitError(err: unknown): {
   code: DemoInitErrorCode;
   message: string;
   redactedDetail: string;
+  safeDetail: string;
 } {
-  const { pgCode, constraint, redactedText } = extractPgErrorMeta(err);
+  const { pgCode, constraint, redactedText, safeDetail } = extractPgErrorMeta(err);
   const combined = `${constraint} ${redactedText}`;
 
   let code: DemoInitErrorCode = "DEMO_INIT_ERROR";
@@ -136,6 +187,16 @@ export function classifyDemoInitError(err: unknown): {
     (pgCode === "23503" && /users_id_fkey|auth\.users|table "users"/i.test(combined))
   ) {
     code = "DEMO_AUTH_USER_FK";
+  } else if (pgCode === "42501") {
+    code = "DB_RLS_OR_PERMISSION";
+  } else if (
+    pgCode === "23502" ||
+    pgCode === "23503" ||
+    pgCode === "23505" ||
+    pgCode === "23514" ||
+    pgCode === "22P02"
+  ) {
+    code = "DB_CONSTRAINT_ERROR";
   } else if (
     pgCode === "42P01" ||
     pgCode === "42703" ||
@@ -143,6 +204,13 @@ export function classifyDemoInitError(err: unknown): {
     pgCode === "42883"
   ) {
     code = "DB_SCHEMA_MISMATCH";
+  } else if (
+    pgCode === "XX000" ||
+    /Tenant or user not found|prepared statement|Max client connections|DbHandler exited/i.test(
+      combined
+    )
+  ) {
+    code = "DB_POOLER_ERROR";
   } else if (
     /DATABASE_URL|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|pooler|connection/i.test(
       combined
@@ -164,7 +232,10 @@ export function classifyDemoInitError(err: unknown): {
     MISSING_ENCRYPTION_KEY: "konfigurasi TOKEN_ENCRYPTION_KEY server belum valid",
     MISSING_AUTH_SECRET: "konfigurasi AUTH_SECRET server belum valid",
     DEMO_AUTH_USER_FK: "akun demo membutuhkan user Supabase Auth atau SUPABASE_SERVICE_ROLE_KEY",
+    DB_RLS_OR_PERMISSION: "akses tulis database terblokir RLS/permission role",
+    DB_CONSTRAINT_ERROR: "data demo ditolak constraint database",
     DB_SCHEMA_MISMATCH: "skema/migrasi database belum sinkron",
+    DB_POOLER_ERROR: "pooler database mengembalikan error sesi/koneksi",
     DB_CONNECTION_ERROR: "koneksi ke database gagal",
     DEMO_INIT_ERROR: "kesalahan internal saat menyiapkan data demo",
   };
@@ -173,5 +244,6 @@ export function classifyDemoInitError(err: unknown): {
     code,
     message: `Gagal menyiapkan sesi akun demo (${code}: ${hintMap[code]}). Coba lagi beberapa saat.`,
     redactedDetail: redactedText,
+    safeDetail,
   };
 }

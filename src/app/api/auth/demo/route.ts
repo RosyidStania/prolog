@@ -60,6 +60,7 @@ export async function POST(request?: NextRequest) {
       {
         error: classified.message,
         errorCode: classified.code,
+        detail: classified.safeDetail,
       },
       { status: 500, headers: { "Cache-Control": "no-store" } }
     );
