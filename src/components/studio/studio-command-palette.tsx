@@ -14,7 +14,6 @@ import {
   Search,
   Settings,
   Shield,
-  SunMoon,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -28,7 +27,6 @@ export interface StudioCommandPaletteProps {
   open: boolean;
   onClose: () => void;
   onTriggerSync?: () => void;
-  onToggleTheme?: () => void;
 }
 
 const COMMAND_ICONS: Record<string, LucideIcon> = {
@@ -41,7 +39,6 @@ const COMMAND_ICONS: Record<string, LucideIcon> = {
   "nav-onboarding": Compass,
   "nav-privacy": Shield,
   "action-sync": RefreshCw,
-  "action-toggle-theme": SunMoon,
 };
 
 const GROUP_ORDER: readonly StudioCommandGroup[] = ["NAVIGASI", "AKSI CEPAT"];
@@ -68,7 +65,6 @@ function getFocusableElements(container: HTMLElement | null): HTMLElement[] {
 function StudioCommandPalettePanel({
   onClose,
   onTriggerSync,
-  onToggleTheme,
 }: Omit<StudioCommandPaletteProps, "open">) {
   const router = useRouter();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -170,10 +166,6 @@ function StudioCommandPalettePanel({
     }
     if (command.action === "sync") {
       onTriggerSync?.();
-      return;
-    }
-    if (command.action === "toggle-theme") {
-      onToggleTheme?.();
     }
   }
 
@@ -277,7 +269,7 @@ function StudioCommandPalettePanel({
                 setActiveIndex(0);
               }}
               aria-label="Cari halaman atau aksi cepat"
-              placeholder="Cari halaman, laporan, sync, atau tema..."
+              placeholder="Cari halaman, laporan, atau sync..."
               className="min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-text-secondary focus:outline-none"
             />
           </div>
@@ -415,7 +407,6 @@ export function StudioCommandPalette({
   open,
   onClose,
   onTriggerSync,
-  onToggleTheme,
 }: StudioCommandPaletteProps) {
   if (!open) {
     return null;
@@ -425,7 +416,6 @@ export function StudioCommandPalette({
     <StudioCommandPalettePanel
       onClose={onClose}
       onTriggerSync={onTriggerSync}
-      onToggleTheme={onToggleTheme}
     />
   );
 }

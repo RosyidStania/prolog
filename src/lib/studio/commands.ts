@@ -1,6 +1,6 @@
 export type StudioCommandGroup = "NAVIGASI" | "AKSI CEPAT";
 
-export type StudioCommandAction = "sync" | "toggle-theme";
+export type StudioCommandAction = "sync";
 
 interface StudioCommandBase {
   id: string;
@@ -104,14 +104,6 @@ export const STUDIO_COMMANDS: readonly StudioCommand[] = [
     description: "Ambil aktivitas terbaru dari GitHub dan Google",
     keywords: ["sync", "sinkron", "refresh", "ambil", "github", "google", "update"],
     action: "sync",
-  },
-  {
-    id: "action-toggle-theme",
-    group: "AKSI CEPAT",
-    label: "Ganti Tema Light / Dark",
-    description: "Ubah tampilan studio antara mode gelap dan terang",
-    keywords: ["tema", "theme", "light", "dark", "gelap", "terang", "mode"],
-    action: "toggle-theme",
   },
 ] as const;
 

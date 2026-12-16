@@ -13,7 +13,7 @@ const EXPECTED_ROUTES = [
 ] as const;
 
 describe("STUDIO_COMMANDS registry and filterStudioCommands", () => {
-  it("contains only real Prolog routes (no '#' or dead links) and both quick actions", () => {
+  it("contains only real Prolog routes (no '#' or dead links) and quick actions", () => {
     const routes = STUDIO_COMMANDS.flatMap((cmd) => (cmd.href ? [cmd.href] : []));
     const actions = STUDIO_COMMANDS.flatMap((cmd) => (cmd.action ? [cmd.action] : []));
 
@@ -27,7 +27,7 @@ describe("STUDIO_COMMANDS registry and filterStudioCommands", () => {
     }
 
     expect(actions).toContain("sync");
-    expect(actions).toContain("toggle-theme");
+    expect(actions).not.toContain("toggle-theme");
   });
 
   it("matches /reports when filtering for 'excel'", () => {
@@ -46,8 +46,8 @@ describe("STUDIO_COMMANDS registry and filterStudioCommands", () => {
   });
 
   it("matches case-insensitively and returns empty array for unmatched queries", () => {
-    const themeResults = filterStudioCommands("DARK");
-    expect(themeResults.some((cmd) => cmd.action === "toggle-theme")).toBe(true);
+    const syncResults = filterStudioCommands("SYNC");
+    expect(syncResults.some((cmd) => cmd.action === "sync")).toBe(true);
 
     expect(filterStudioCommands("zzzz-nonexistent-command")).toEqual([]);
   });

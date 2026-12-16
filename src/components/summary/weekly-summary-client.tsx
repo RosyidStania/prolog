@@ -28,6 +28,7 @@ import {
 } from "@/components/studio/studio-metric-strip";
 import { StudioPageHeader } from "@/components/studio/studio-page-header";
 import { StudioRingGauge } from "@/components/studio/studio-ring-gauge";
+import { ActivityHeatmap } from "@/components/summary/activity-heatmap";
 import { WeeklyTimelineChart } from "@/components/summary/weekly-timeline-chart";
 import { cn } from "@/lib/utils";
 import { RULE_METADATA } from "@/lib/wellbeing/density-signal";
@@ -640,6 +641,15 @@ export function WeeklySummaryClient({ data }: WeeklySummaryClientProps) {
           </div>
         </section>
       </div>
+
+      {/* 3-Month GitHub-Style Monochrome Activity Heatmap */}
+      <ActivityHeatmap
+        data={data.activityHeatmap}
+        className={cn(
+          "transition-opacity duration-150",
+          isNavigating && "opacity-75"
+        )}
+      />
 
       {/* Sinyal Kepadatan (Geiger Studio Workflow Attention style; warm amber UN SDG 3) */}
       <section

@@ -29,7 +29,6 @@ import {
 import { toast } from "sonner";
 import { PrologLogo } from "@/components/prolog-logo";
 import { StudioCommandPalette } from "@/components/studio/studio-command-palette";
-import { readResolvedTheme, transitionTheme } from "@/lib/theme-transition";
 import { cn } from "@/lib/utils";
 
 interface ShellUserInfo {
@@ -308,11 +307,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     "/settings/internship",
     "/settings"
   );
-
-  const handleToggleTheme = useCallback(() => {
-    const next = readResolvedTheme(true) === "dark" ? "light" : "dark";
-    transitionTheme(next);
-  }, []);
 
   const handleSyncNow = useCallback(async () => {
     if (syncing) return;
@@ -922,7 +916,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         open={commandPaletteOpen}
         onClose={() => setCommandPaletteOpen(false)}
         onTriggerSync={handleSyncNow}
-        onToggleTheme={handleToggleTheme}
       />
     </div>
   );

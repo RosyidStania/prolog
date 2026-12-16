@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { toast } from "sonner";
+import { ScrollReveal } from "@/components/landing/scroll-reveal";
 import { GitHubIcon, GoogleIcon } from "@/components/provider-icons";
 import { StudioDatePickerButton } from "@/components/studio/studio-date-picker-button";
 import { StudioPageHeader } from "@/components/studio/studio-page-header";
@@ -1215,18 +1217,46 @@ function OnboardingContent() {
 export default function OnboardingPage() {
   return (
     <div className="studio-theme min-h-screen bg-background text-foreground flex flex-col">
-      <StudioPublicHeader maxWidthClass="max-w-4xl" />
+      <StudioPublicHeader maxWidthClass="max-w-6xl" />
 
-      <main className="flex-1 mx-auto w-full max-w-4xl px-4 sm:px-8 py-8 sm:py-10">
-        <StudioPageHeader
-          title="Setup Awal"
-          subtitle="Lengkapi profil dan tautkan sumber aktivitas (opsional, hanya metadata judul & waktu)."
-        />
+      <main className="relative flex-1 overflow-hidden">
+        {/* Subtle Aurora Wash matching landing page, auth, and privacy */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+        >
+          <div className="aurora-blob-neutral absolute -top-24 right-[-8%] h-[460px] w-[660px]" />
+          <div className="aurora-blob-amber absolute top-[28%] -left-28 h-[500px] w-[680px]" />
+          <div className="aurora-blob-emerald absolute -bottom-24 left-[18%] h-[480px] w-[680px]" />
+        </div>
 
-        <Suspense fallback={<OnboardingSkeleton />}>
-          <OnboardingContent />
-        </Suspense>
+        <div className="relative z-10 mx-auto w-full max-w-4xl px-4 sm:px-8 py-10 sm:py-12">
+          <ScrollReveal y={14}>
+            <StudioPageHeader
+              title="Setup Awal"
+              subtitle="Lengkapi profil dan tautkan sumber aktivitas (opsional, hanya metadata judul & waktu)."
+            />
+          </ScrollReveal>
+
+          <Suspense fallback={<OnboardingSkeleton />}>
+            <OnboardingContent />
+          </Suspense>
+        </div>
       </main>
+
+      <footer className="border-t border-border bg-surface-subtle/40">
+        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 sm:px-8 py-6 text-xs text-text-secondary sm:flex-row sm:items-center sm:justify-between">
+          <p>Prolog</p>
+          <div className="flex flex-wrap items-center gap-4">
+            <Link
+              href="/privacy"
+              className="inline-flex min-h-[44px] sm:min-h-0 items-center hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+            >
+              Kebijakan Privasi
+            </Link>
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }

@@ -15,6 +15,11 @@ import {
   type SyncStatusPayload,
 } from "@/lib/sync/status";
 import {
+  buildThreeMonthHeatmap,
+  getThreeMonthHeatmapRange,
+  type ActivityHeatmapData,
+} from "./activity-heatmap";
+import {
   computePeriodTargetHours,
   formatMonthLong,
   formatMonthShort,
@@ -25,7 +30,7 @@ import {
   type SummaryPeriod,
 } from "./summary-periods";
 
-export { getMondayOfIsoWeek, type SummaryPeriod };
+export { getMondayOfIsoWeek, type ActivityHeatmapData, type SummaryPeriod };
 
 type DbInstance = ReturnType<typeof getDb>;
 
@@ -99,6 +104,7 @@ export interface WeeklySummaryData {
   undismissedSignalDates: string[];
   nudgeVisible: boolean;
   allTimeSummary: WeeklyAllTimeSummary;
+  activityHeatmap: ActivityHeatmapData;
   syncStatus: SyncStatusPayload;
 }
 
@@ -122,6 +128,7 @@ export interface PeriodSummaryData {
   undismissedSignalDates: string[];
   nudgeVisible: boolean;
   allTimeSummary: WeeklyAllTimeSummary;
+  activityHeatmap: ActivityHeatmapData;
   syncStatus: SyncStatusPayload;
 }
 
@@ -331,8 +338,9 @@ export async function getPeriodSummaryForUser(opts: {
   );
 
   const bucketMap = buildInitialBuckets(period, periodStart, totalDaysInPeriod);
+  const heatmapRange = getThreeMonthHeatmapRange(todayLocal);
 
-  const [draftRows, signalRows] = await Promise.all([
+  const [draftRows, signalRows, heatmapRows] = await Promise.all([
     db
       .select({
         workDate: draftEntries.workDate,
@@ -367,6 +375,23 @@ export async function getPeriodSummaryForUser(opts: {
         )
       )
       .orderBy(asc(wellbeingSignals.signalDate)),
+    db
+      .select({
+        workDate: draftEntries.workDate,
+        activityCount: sql<number>`coalesce(sum(greatest(1, coalesce(${draftEntries.sourceItemCount}, 1))), 0)::int`,
+        draftCount: sql<number>`count(*)::int`,
+        totalMinutes: sql<number>`coalesce(sum(greatest(0, ${draftEntries.durationMinutes})), 0)::int`,
+      })
+      .from(draftEntries)
+      .where(
+        and(
+          eq(draftEntries.userId, opts.userId),
+          ne(draftEntries.status, "dismissed"),
+          gte(draftEntries.workDate, heatmapRange.startDate),
+          lte(draftEntries.workDate, heatmapRange.endDate)
+        )
+      )
+      .groupBy(draftEntries.workDate),
   ]);
 
   let totalMinutes = 0;
@@ -467,6 +492,16 @@ export async function getPeriodSummaryForUser(opts: {
     ? getPeriodBounds(period, latestWorkDate).start
     : null;
 
+  const activityHeatmap = buildThreeMonthHeatmap(
+    todayLocal,
+    heatmapRows.map((row) => ({
+      workDate: row.workDate,
+      activityCount: Number(row.activityCount ?? 0),
+      draftCount: Number(row.draftCount ?? 0),
+      totalMinutes: Number(row.totalMinutes ?? 0),
+    }))
+  );
+
   const syncStatus = buildSyncStatusPayload({
     lastManualSyncAt: userRow?.lastManualSyncAt ?? null,
     rows: syncStateRows,
@@ -512,6 +547,7 @@ export async function getPeriodSummaryForUser(opts: {
       latestActiveWeekStart,
       latestActivePeriodStart,
     },
+    activityHeatmap,
     syncStatus,
   };
 }
@@ -547,6 +583,7 @@ export async function getWeeklySummaryForUser(opts: {
     undismissedSignalDates: result.undismissedSignalDates,
     nudgeVisible: result.nudgeVisible,
     allTimeSummary: result.allTimeSummary,
+    activityHeatmap: result.activityHeatmap,
     syncStatus: result.syncStatus,
   };
 }
