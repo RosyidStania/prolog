@@ -148,18 +148,24 @@ describe("Sprint 4B: 2-Week Demo Seed Idempotency & Realistic Scenario", () => {
     expect(accounts).toHaveLength(2);
   });
 
-  it("recovers from 23503 users_id_fkey FK violation by provisioning auth user ID", async () => {
+  it("passes an explicit non-null UUID when inserting users and recovers from 23503 users_id_fkey FK violation", async () => {
     const demoEmail = `demo-fk-${randomUUID().slice(0, 8)}@student.uns.ac.id`;
     const provisionedAuthId = randomUUID();
-    let attempts = 0;
+    const seenIds: Array<string | undefined> = [];
 
     const userRow = await ensureDemoPublicUser({
       db,
       email: demoEmail,
       now: new Date("2026-12-04T12:00:00+07:00"),
       insertUser: async (explicitId?: string) => {
-        attempts += 1;
+        seenIds.push(explicitId);
         if (!explicitId) {
+          throw Object.assign(
+            new Error('null value in column "id" of relation "users" violates not-null constraint'),
+            { code: "23502" }
+          );
+        }
+        if (seenIds.length === 1) {
           throw Object.assign(
             new Error('insert or update on table "users" violates foreign key constraint "users_id_fkey"'),
             { code: "23503", constraint: "users_id_fkey" }
@@ -181,7 +187,9 @@ describe("Sprint 4B: 2-Week Demo Seed Idempotency & Realistic Scenario", () => {
     });
 
     createdUserIds.push(userRow.id);
-    expect(attempts).toBe(2);
+    expect(seenIds).toHaveLength(2);
+    expect(seenIds[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+    expect(seenIds[1]).toBe(provisionedAuthId);
     expect(userRow.id).toBe(provisionedAuthId);
     expect(userRow.email).toBe(demoEmail);
   });

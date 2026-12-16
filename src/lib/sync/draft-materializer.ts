@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import {
   activities,
@@ -294,6 +295,7 @@ export async function materializeDraftsForUser(opts: {
       const [insertedDraft] = await db
         .insert(draftEntries)
         .values({
+          id: randomUUID(),
           userId: opts.userId,
           workDate,
           category: item.category,
@@ -484,6 +486,7 @@ export async function materializeDraftsForUser(opts: {
       const [insertedDraft] = await db
         .insert(draftEntries)
         .values({
+          id: randomUUID(),
           userId: opts.userId,
           workDate: bucket.workDate,
           category: bucket.category,

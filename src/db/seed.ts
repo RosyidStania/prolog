@@ -146,7 +146,7 @@ export async function ensureDemoPublicUser(opts: {
   db: DbInstance;
   email: string;
   now: Date;
-  insertUser?: (explicitId?: string) => Promise<typeof users.$inferSelect>;
+  insertUser?: (explicitId: string) => Promise<typeof users.$inferSelect>;
   provisionAuthUserId?: (email: string) => Promise<string | null>;
 }): Promise<typeof users.$inferSelect> {
   const { db, email, now } = opts;
@@ -174,15 +174,17 @@ export async function ensureDemoPublicUser(opts: {
     return updateExisting(existing);
   }
 
-  const defaultInsert = async (explicitId?: string) => {
+  const defaultInsert = async (explicitId: string) => {
     const [inserted] = await db
       .insert(users)
       .values({
-        ...(explicitId ? { id: explicitId } : {}),
+        id: explicitId,
         name: "Raka Pratama",
         email,
         timezone: DEMO_TIMEZONE,
         draftGroupingMode: "aggregated",
+        createdAt: now,
+        updatedAt: now,
       })
       .returning();
     return inserted;
@@ -190,7 +192,7 @@ export async function ensureDemoPublicUser(opts: {
   const doInsert = opts.insertUser ?? defaultInsert;
 
   try {
-    return await doInsert();
+    return await doInsert(randomUUID());
   } catch (err) {
     const meta = extractPgErrorMeta(err);
     if (meta.pgCode === "23505") {
@@ -411,6 +413,7 @@ async function executeSeedTwoWeekDemoScenario(opts: {
   await db
     .insert(internships)
     .values({
+      id: randomUUID(),
       userId,
       companyName: "PT Prolog Teknologi Nusantara",
       position: "Software Engineer Intern",
@@ -437,6 +440,7 @@ async function executeSeedTwoWeekDemoScenario(opts: {
   const [ghAccount] = await db
     .insert(linkedAccounts)
     .values({
+      id: randomUUID(),
       userId,
       provider: "github",
       providerUserId: `demo-gh-${userId.slice(0, 8)}`,
@@ -467,6 +471,7 @@ async function executeSeedTwoWeekDemoScenario(opts: {
   const [googleAccount] = await db
     .insert(linkedAccounts)
     .values({
+      id: randomUUID(),
       userId,
       provider: "google",
       providerUserId: `demo-google-${userId.slice(0, 8)}`,
@@ -487,6 +492,7 @@ async function executeSeedTwoWeekDemoScenario(opts: {
   const fifteenMinAgo = new Date(now.getTime() - 15 * 60_000);
   await db.insert(syncStates).values([
     {
+      id: randomUUID(),
       userId,
       linkedAccountId: ghAccount.id,
       source: "github",
@@ -495,6 +501,7 @@ async function executeSeedTwoWeekDemoScenario(opts: {
       lastSyncedAt: fifteenMinAgo,
     },
     {
+      id: randomUUID(),
       userId,
       linkedAccountId: googleAccount.id,
       source: "calendar",
@@ -798,6 +805,7 @@ async function executeSeedTwoWeekDemoScenario(opts: {
           : { created_via: "quick_modal" };
 
     activityValues.push({
+      id: randomUUID(),
       userId,
       linkedAccountId:
         spec.source === "github"
@@ -928,6 +936,7 @@ async function executeSeedTwoWeekDemoScenario(opts: {
   );
 
   await db.insert(reports).values({
+    id: randomUUID(),
     userId,
     title: encryptSensitiveText(`Logbook Magang Pekan 1 (${w1Start} s/d ${w1End})`),
     periodStart: w1Start,

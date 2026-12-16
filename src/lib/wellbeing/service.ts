@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import {
   activities,
@@ -159,6 +160,7 @@ export async function recomputeDensitySignalsForUser(opts: {
     await db
       .insert(wellbeingSignals)
       .values({
+        id: randomUUID(),
         userId: opts.userId,
         signalDate: workDate,
         score: evaluation.score,
