@@ -478,7 +478,7 @@ export function WeeklySummaryClient({ data }: WeeklySummaryClientProps) {
           {
             label: "Target Periode",
             value: `${targetPercent}%`,
-            hint: `${data.totalHours.toFixed(1)} / ${data.targetHoursForPeriod} jam`,
+            hint: `${formatMinutesReadable(data.totalMinutes)} / ${data.targetHoursForPeriod} jam`,
             badge: targetBadge,
           },
           {

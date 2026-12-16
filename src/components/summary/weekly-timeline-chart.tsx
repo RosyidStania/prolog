@@ -32,15 +32,70 @@ function useIsClient(): boolean {
 }
 
 const SOURCE_SERIES = [
-  { key: "githubHours", name: "Coding (GitHub)", color: "var(--chart-github)" },
   {
-    key: "calendarHours",
+    key: "githubMinutes",
+    name: "Coding (GitHub)",
+    color: "var(--chart-github)",
+  },
+  {
+    key: "calendarMinutes",
     name: "Rapat (Calendar)",
     color: "var(--chart-calendar)",
   },
-  { key: "driveHours", name: "Dokumen (Drive)", color: "var(--chart-drive)" },
-  { key: "manualHours", name: "Manual", color: "var(--chart-manual)" },
+  {
+    key: "driveMinutes",
+    name: "Dokumen (Drive)",
+    color: "var(--chart-drive)",
+  },
+  { key: "manualMinutes", name: "Manual", color: "var(--chart-manual)" },
 ] as const;
+
+const NICE_HOUR_STEPS = [
+  2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 100, 200, 250, 500,
+] as const;
+
+export function formatDurationLong(totalMinutes: number): string {
+  const safe = Math.max(0, Math.round(totalMinutes));
+  if (safe === 0) return "0 menit";
+  if (safe < 60) return `${safe} menit`;
+  const h = Math.floor(safe / 60);
+  const m = safe % 60;
+  return m === 0 ? `${h} jam` : `${h} jam ${m} menit`;
+}
+
+export function formatAxisMinutes(totalMinutes: number): string {
+  const safe = Math.max(0, Math.round(totalMinutes));
+  if (safe === 0) return "0";
+  if (safe < 60) return `${safe}m`;
+  const h = Math.floor(safe / 60);
+  const m = safe % 60;
+  return m === 0 ? `${h}j` : `${h}j ${m}m`;
+}
+
+export function computeMinuteTicks(maxTotalMinutes: number): number[] {
+  if (maxTotalMinutes <= 0) return [0, 30, 60];
+  const rawStep = maxTotalMinutes / 4;
+  let step: number;
+  if (rawStep <= 15) {
+    step = 15;
+  } else if (rawStep <= 30) {
+    step = 30;
+  } else if (rawStep <= 60) {
+    step = 60;
+  } else {
+    const rawHours = rawStep / 60;
+    const stepHours =
+      NICE_HOUR_STEPS.find((h) => h >= rawHours) ??
+      Math.ceil(rawHours / 100) * 100;
+    step = stepHours * 60;
+  }
+  const top = Math.ceil(maxTotalMinutes / step) * step;
+  const ticks: number[] = [];
+  for (let t = 0; t <= top; t += step) {
+    ticks.push(t);
+  }
+  return ticks;
+}
 
 function getCaptionText(
   period: SummaryPeriod,
@@ -72,6 +127,12 @@ export function WeeklyTimelineChart({
   periodEnd,
 }: WeeklyTimelineChartProps) {
   const isClient = useIsClient();
+  const maxTotalMinutes = buckets.reduce(
+    (max, b) => Math.max(max, b.totalMinutes),
+    0
+  );
+  const yTicks = computeMinuteTicks(maxTotalMinutes);
+  const yMax = yTicks[yTicks.length - 1];
 
   return (
     <div className="w-full min-w-0 relative">
@@ -82,7 +143,7 @@ export function WeeklyTimelineChart({
             <BarChart
               accessibilityLayer={false}
               data={[...buckets]}
-              margin={{ top: 8, right: 12, left: -12, bottom: 4 }}
+              margin={{ top: 8, right: 12, left: 0, bottom: 4 }}
             >
               <CartesianGrid
                 strokeDasharray="3 3"
@@ -102,8 +163,10 @@ export function WeeklyTimelineChart({
                 tickLine={false}
               />
               <YAxis
-                unit="j"
-                allowDecimals
+                domain={[0, yMax]}
+                ticks={yTicks}
+                width={52}
+                tickFormatter={(val: number) => formatAxisMinutes(val)}
                 tick={{
                   fill: "var(--text-secondary)",
                   fontSize: 12,
@@ -132,7 +195,7 @@ export function WeeklyTimelineChart({
                   padding: "1px 0",
                 }}
                 formatter={(value, name) => [
-                  `${Number(value ?? 0).toFixed(2)} jam`,
+                  formatDurationLong(Number(value ?? 0)),
                   String(name ?? ""),
                 ]}
                 labelFormatter={(_label, payload) => {
@@ -157,7 +220,7 @@ export function WeeklyTimelineChart({
                   key={series.key}
                   dataKey={series.key}
                   name={series.name}
-                  stackId="hours"
+                  stackId="minutes"
                   fill={series.color}
                   radius={[2, 2, 0, 0]}
                   isAnimationActive={false}
@@ -177,11 +240,11 @@ export function WeeklyTimelineChart({
           <thead>
             <tr>
               <th scope="col">{getBucketColumnLabel(period)}</th>
-              <th scope="col">GitHub (jam)</th>
-              <th scope="col">Calendar (jam)</th>
-              <th scope="col">Drive (jam)</th>
-              <th scope="col">Manual (jam)</th>
-              <th scope="col">Total (jam)</th>
+              <th scope="col">GitHub</th>
+              <th scope="col">Calendar</th>
+              <th scope="col">Drive</th>
+              <th scope="col">Manual</th>
+              <th scope="col">Total</th>
               <th scope="col">Skor Kepadatan</th>
             </tr>
           </thead>
@@ -189,11 +252,11 @@ export function WeeklyTimelineChart({
             {buckets.map((bucket) => (
               <tr key={bucket.bucketKey}>
                 <td>{bucket.fullLabel}</td>
-                <td>{bucket.githubHours.toFixed(2)}</td>
-                <td>{bucket.calendarHours.toFixed(2)}</td>
-                <td>{bucket.driveHours.toFixed(2)}</td>
-                <td>{bucket.manualHours.toFixed(2)}</td>
-                <td>{bucket.totalHours.toFixed(2)}</td>
+                <td>{formatDurationLong(bucket.githubMinutes)}</td>
+                <td>{formatDurationLong(bucket.calendarMinutes)}</td>
+                <td>{formatDurationLong(bucket.driveMinutes)}</td>
+                <td>{formatDurationLong(bucket.manualMinutes)}</td>
+                <td>{formatDurationLong(bucket.totalMinutes)}</td>
                 <td>{bucket.densityScore}/3</td>
               </tr>
             ))}
