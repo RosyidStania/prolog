@@ -18,6 +18,7 @@ import {
   defaultSleep,
   type ConnectorResult,
 } from "@/lib/connectors/types";
+import { isDemoLinkedAccount } from "@/lib/auth/demo";
 import { encryptSensitiveText, redactSensitiveTokens } from "@/lib/crypto";
 import {
   getValidGitHubAccessToken,
@@ -68,6 +69,7 @@ export interface LockedSyncTarget {
   source: SyncSource;
   cursorToken: string | null;
   provider: OAuthProvider;
+  providerUserId?: string | null;
   accountLabel: string;
   accountStatus: LinkedAccountStatus;
   allowlistedRepos: string[];
@@ -314,6 +316,7 @@ async function fetchCandidateTargets(
       source: syncStates.source,
       cursorToken: syncStates.cursorToken,
       provider: linkedAccounts.provider,
+      providerUserId: linkedAccounts.providerUserId,
       accountLabel: linkedAccounts.accountLabel,
       accountStatus: linkedAccounts.status,
       allowlistedRepos: linkedAccounts.allowlistedRepos,
@@ -336,6 +339,7 @@ async function fetchCandidateTargets(
     source: row.source,
     cursorToken: row.cursorToken,
     provider: row.provider,
+    providerUserId: row.providerUserId,
     accountLabel: row.accountLabel,
     accountStatus: row.accountStatus,
     allowlistedRepos:
@@ -353,6 +357,15 @@ async function executeSourceConnector(
     sleepImpl: (ms: number) => Promise<void>;
   }
 ): Promise<ConnectorResult & { nextCursorToStore: string | null }> {
+  if (isDemoLinkedAccount(target.providerUserId)) {
+    return {
+      activities: [],
+      removedExternalIds: [],
+      nextCursor: target.cursorToken,
+      nextCursorToStore: target.cursorToken,
+    };
+  }
+
   const nowIso = new Date(opts.nowMs).toISOString();
 
   if (target.source === "github") {

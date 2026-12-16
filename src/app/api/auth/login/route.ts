@@ -77,6 +77,6 @@ export async function POST(request: NextRequest) {
     },
     { status: 200 }
   );
-  response.cookies.set(SESSION_COOKIE_NAME, "", buildSessionCookieOptions(0));
+  response.cookies.set(SESSION_COOKIE_NAME, "", buildSessionCookieOptions(0, request));
   return response;
 }

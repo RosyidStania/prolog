@@ -731,4 +731,86 @@ describe("Sprint 1D: Onboarding, Unlink, GitHub Repos & Allowlist (TC-S1-09..TC-
       .where(eq(users.id, user.id));
     expect(updatedUser.lastManualSyncAt).toBeNull();
   });
+
+  it("returns demo GitHub repositories for demo-gh-* accounts without external API calls or marking needs_relink", async () => {
+    const { user, sessionCookie } = await createAuthedUser();
+    const db = getDb();
+
+    const [demoGhAccount] = await db
+      .insert(linkedAccounts)
+      .values({
+        userId: user.id,
+        provider: "github",
+        providerUserId: `demo-gh-${user.id.slice(0, 8)}`,
+        accountLabel: "@demo-magang",
+        accessToken: encryptToken("gho_demoSeedToken_test"),
+        scopes: ["read:user", "public_repo", "repo"],
+        allowlistedRepos: {
+          has_private_scope: true,
+          repos: [
+            {
+              id: 9001,
+              full_name: "demo-student/prolog-web",
+              is_private: false,
+              owner_type: "User",
+            },
+            {
+              id: 9002,
+              full_name: "pt-prolog/internship-api",
+              is_private: true,
+              owner_type: "Organization",
+            },
+          ],
+        },
+        status: "connected",
+      })
+      .returning();
+
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("Unexpected external fetch for demo GitHub repos"));
+
+    const res = await githubReposGet(
+      new NextRequest(
+        `http://localhost:3000/api/github/repos?accountId=${demoGhAccount.id}`,
+        { headers: { cookie: sessionCookie } }
+      )
+    );
+
+    expect(res.status).toBe(200);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    const body = (await res.json()) as {
+      accountId: string;
+      repos: Array<{
+        id: number;
+        fullName: string;
+        name: string;
+        owner: string;
+        ownerType: string;
+        isPrivate: boolean;
+      }>;
+      allowedRepos: string[];
+      hasPrivateScope: boolean;
+    };
+
+    expect(body.accountId).toBe(demoGhAccount.id);
+    expect(body.hasPrivateScope).toBe(true);
+    expect(body.allowedRepos).toEqual([
+      "demo-student/prolog-web",
+      "pt-prolog/internship-api",
+    ]);
+    expect(body.repos.map((r) => r.fullName)).toEqual(
+      expect.arrayContaining([
+        "demo-student/prolog-web",
+        "pt-prolog/internship-api",
+      ])
+    );
+
+    const [accountAfter] = await db
+      .select({ status: linkedAccounts.status })
+      .from(linkedAccounts)
+      .where(eq(linkedAccounts.id, demoGhAccount.id));
+    expect(accountAfter.status).toBe("connected");
+  });
 });

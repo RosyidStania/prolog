@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Loader2, Play } from "lucide-react";
@@ -17,7 +16,6 @@ export function DemoLoginButton({
   variant = "outline",
   className,
 }: DemoLoginButtonProps) {
-  const router = useRouter();
   const [phase, setPhase] = useState<"idle" | "loading" | "redirecting">("idle");
   const loading = phase !== "idle";
 
@@ -42,8 +40,7 @@ export function DemoLoginButton({
 
       setPhase("redirecting");
       toast.success("Masuk ke akun demo (data contoh 2 minggu).");
-      router.push(data.redirectTo ?? "/drafts/today");
-      router.refresh();
+      window.location.assign(data.redirectTo ?? "/drafts/today");
     } catch {
       toast.error("Koneksi terganggu. Silakan coba kembali.");
       setPhase("idle");

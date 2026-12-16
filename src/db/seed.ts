@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import {
   activities,
   draftEntries,
@@ -69,12 +69,89 @@ export interface SeedDemoResult {
  * Manual entries, 2 density signal days, and 1 completed export report) for the
  * 90-second live demo.
  */
+const inFlightSeeds = new Map<string, Promise<SeedDemoResult>>();
+
+export async function ensureDemoAccountReady(opts?: {
+  db?: DbInstance;
+  email?: string;
+  todayLocal?: string;
+}): Promise<{ userId: string; email: string }> {
+  const db = opts?.db ?? getDb();
+  const email = (
+    opts?.email ??
+    process.env.SEED_DEMO_EMAIL ??
+    DEFAULT_DEMO_EMAIL
+  )
+    .trim()
+    .toLowerCase();
+  const todayLocal = opts?.todayLocal ?? formatLocalWorkDate(new Date(), "Asia/Jakarta");
+
+  const [existingUser] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.email, email))
+    .limit(1);
+
+  if (existingUser) {
+    const [profileRow] = await db
+      .select({ id: internships.id })
+      .from(internships)
+      .where(eq(internships.userId, existingUser.id))
+      .limit(1);
+
+    const [todayDraft] = await db
+      .select({ id: draftEntries.id })
+      .from(draftEntries)
+      .where(
+        and(
+          eq(draftEntries.userId, existingUser.id),
+          eq(draftEntries.workDate, todayLocal)
+        )
+      )
+      .limit(1);
+
+    const demoAccounts = await db
+      .select({
+        provider: linkedAccounts.provider,
+        status: linkedAccounts.status,
+        providerUserId: linkedAccounts.providerUserId,
+      })
+      .from(linkedAccounts)
+      .where(eq(linkedAccounts.userId, existingUser.id));
+
+    const hasConnectedDemoGitHub = demoAccounts.some(
+      (acc) =>
+        acc.provider === "github" &&
+        acc.status === "connected" &&
+        Boolean(acc.providerUserId?.startsWith("demo-gh-"))
+    );
+    const hasConnectedDemoGoogle = demoAccounts.some(
+      (acc) =>
+        acc.provider === "google" &&
+        acc.status === "connected" &&
+        Boolean(acc.providerUserId?.startsWith("demo-google-"))
+    );
+
+    if (
+      profileRow &&
+      todayDraft &&
+      hasConnectedDemoGitHub &&
+      hasConnectedDemoGoogle
+    ) {
+      return { userId: existingUser.id, email };
+    }
+  }
+
+  const seeded = await seedTwoWeekDemoScenario({ db, email });
+  return { userId: seeded.userId, email };
+}
+
 export async function seedTwoWeekDemoScenario(opts?: {
   db?: DbInstance;
   email?: string;
   now?: Date;
 }): Promise<SeedDemoResult> {
-  const db = opts?.db ?? getDb();
+  const rootDb = opts?.db ?? getDb();
   const now = opts?.now ?? new Date();
   const email = (
     opts?.email ??
@@ -83,6 +160,39 @@ export async function seedTwoWeekDemoScenario(opts?: {
   )
     .trim()
     .toLowerCase();
+
+  if (!opts?.db) {
+    const inFlight = inFlightSeeds.get(email);
+    if (inFlight) return inFlight;
+  }
+
+  const runPromise = rootDb.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${email}))`);
+    return executeSeedTwoWeekDemoScenario({
+      db: tx as unknown as DbInstance,
+      email,
+      now,
+    });
+  });
+
+  if (!opts?.db) {
+    inFlightSeeds.set(email, runPromise);
+  }
+  try {
+    return await runPromise;
+  } finally {
+    if (!opts?.db && inFlightSeeds.get(email) === runPromise) {
+      inFlightSeeds.delete(email);
+    }
+  }
+}
+
+async function executeSeedTwoWeekDemoScenario(opts: {
+  db: DbInstance;
+  email: string;
+  now: Date;
+}): Promise<SeedDemoResult> {
+  const { db, email, now } = opts;
 
   const todayLocal = formatLocalWorkDate(now, DEMO_TIMEZONE);
   const startDate = shiftIsoDate(todayLocal, -60);

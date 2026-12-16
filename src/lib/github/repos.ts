@@ -1,5 +1,5 @@
 import { and, eq, ne } from "drizzle-orm";
-import { getDb, linkedAccounts } from "@/db";
+import { getDb, linkedAccounts, type AllowlistedRepoItem } from "@/db";
 import { redactSensitiveTokens } from "@/lib/crypto";
 import { GitHubRelinkRequiredError } from "@/lib/oauth/github";
 
@@ -172,4 +172,60 @@ export async function fetchGitHubUserRepos(opts: {
   }
 
   return results;
+}
+
+const DEFAULT_DEMO_REPOS: GitHubRepoMetadata[] = [
+  {
+    id: 990001,
+    fullName: "pt-prolog/prolog-web",
+    name: "prolog-web",
+    owner: "pt-prolog",
+    ownerType: "Organization",
+    isPrivate: true,
+    description: "Aplikasi logbook & analitik magang Prolog (demo)",
+    updatedAt: "2026-12-04T09:00:00.000Z",
+  },
+  {
+    id: 990002,
+    fullName: "demo-magang/kampus-notes",
+    name: "kampus-notes",
+    owner: "demo-magang",
+    ownerType: "User",
+    isPrivate: false,
+    description: "Repository publik latihan selama magang (demo)",
+    updatedAt: "2026-12-03T16:30:00.000Z",
+  },
+];
+
+export function buildDemoGitHubRepos(opts: {
+  allowlistedRepos?: readonly AllowlistedRepoItem[];
+  includePrivate: boolean;
+}): GitHubRepoMetadata[] {
+  const byFullName = new Map<string, GitHubRepoMetadata>();
+
+  for (const item of opts.allowlistedRepos ?? []) {
+    if (item.is_private && !opts.includePrivate) continue;
+    const [owner = "", ...rest] = item.full_name.split("/");
+    const name = rest.join("/") || item.full_name;
+    byFullName.set(item.full_name.toLowerCase(), {
+      id: item.id,
+      fullName: item.full_name,
+      name,
+      owner,
+      ownerType: item.owner_type,
+      isPrivate: item.is_private,
+      description: "Repository demo magang",
+      updatedAt: "2026-12-04T09:00:00.000Z",
+    });
+  }
+
+  for (const sample of DEFAULT_DEMO_REPOS) {
+    if (sample.isPrivate && !opts.includePrivate) continue;
+    const key = sample.fullName.toLowerCase();
+    if (!byFullName.has(key)) {
+      byFullName.set(key, sample);
+    }
+  }
+
+  return Array.from(byFullName.values());
 }

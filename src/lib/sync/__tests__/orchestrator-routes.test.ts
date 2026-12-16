@@ -556,4 +556,110 @@ describe("Sprint 2B: Sync Orchestrator, Cron Security & Manual Throttle (TC-S2-0
     expect(statusBody.syncStates[0]?.status).toBe("idle");
     expect(statusBody.syncStates[0]?.lockedUntil).toBeNull();
   });
+
+  it("succeeds on sync for demo-gh-* and demo-google-* accounts without external HTTP calls or needs_relink", async () => {
+    const [user] = await db
+      .insert(users)
+      .values({
+        name: "Akun Demo Sync",
+        email: `demo-sync-${randomUUID().slice(0, 8)}@student.uns.ac.id`,
+        timezone: "Asia/Jakarta",
+      })
+      .returning();
+    createdUserIds.push(user.id);
+
+    const [ghAcc] = await db
+      .insert(linkedAccounts)
+      .values({
+        userId: user.id,
+        provider: "github",
+        providerUserId: `demo-gh-${user.id.slice(0, 8)}`,
+        accountLabel: "@demo-magang",
+        accessToken: encryptToken("gho_demoSeedToken_test"),
+        scopes: ["read:user", "public_repo"],
+        allowlistedRepos: {
+          has_private_scope: false,
+          repos: [
+            {
+              id: 9101,
+              full_name: "demo-student/prolog-web",
+              is_private: false,
+              owner_type: "User",
+            },
+          ],
+        },
+        status: "connected",
+      })
+      .returning();
+
+    const [googleAcc] = await db
+      .insert(linkedAccounts)
+      .values({
+        userId: user.id,
+        provider: "google",
+        providerUserId: `demo-google-${user.id.slice(0, 8)}`,
+        accountLabel: user.email,
+        accessToken: encryptToken("ya29.demoSeedToken_test"),
+        scopes: ["https://www.googleapis.com/auth/calendar.readonly"],
+        sourceConfig: {
+          calendar_enabled: true,
+          selected_calendar_ids: ["primary"],
+          drive_enabled: false,
+          selected_drive_folder_ids: [],
+        },
+        status: "connected",
+      })
+      .returning();
+
+    const [ghSync] = await db
+      .insert(syncStates)
+      .values({
+        userId: user.id,
+        linkedAccountId: ghAcc.id,
+        source: "github",
+        status: "idle",
+      })
+      .returning();
+
+    const [calSync] = await db
+      .insert(syncStates)
+      .values({
+        userId: user.id,
+        linkedAccountId: googleAcc.id,
+        source: "calendar",
+        status: "idle",
+      })
+      .returning();
+
+    const fetchCalls: string[] = [];
+    const batch = await runCronSyncBatch({
+      db,
+      userIds: [user.id],
+      nowMs: () => Date.parse("2026-12-08T10:00:00Z"),
+      fetchImpl: async (input) => {
+        fetchCalls.push(String(input));
+        throw new Error(`Unexpected external fetch for demo account: ${String(input)}`);
+      },
+      sleepImpl: async () => undefined,
+    });
+
+    expect(fetchCalls).toEqual([]);
+    expect(batch.processed).toBe(2);
+    expect(batch.failed).toBe(0);
+    expect(batch.results.every((r) => r.outcome === "succeeded")).toBe(true);
+
+    const accountsAfter = await db
+      .select({ status: linkedAccounts.status })
+      .from(linkedAccounts)
+      .where(eq(linkedAccounts.userId, user.id));
+    expect(accountsAfter.every((a) => a.status === "connected")).toBe(true);
+
+    const statesAfter = await db
+      .select({ status: syncStates.status, lastSyncedAt: syncStates.lastSyncedAt })
+      .from(syncStates)
+      .where(eq(syncStates.userId, user.id));
+    expect(statesAfter.map((s) => s.status)).toEqual(["idle", "idle"]);
+    expect(statesAfter.every((s) => s.lastSyncedAt !== null)).toBe(true);
+    expect([ghSync.id, calSync.id]).toHaveLength(2);
+  });
 });

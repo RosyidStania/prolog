@@ -128,4 +128,23 @@ describe("Sprint 4B: 2-Week Demo Seed Idempotency & Realistic Scenario", () => {
     expect(reportRows[0].status).toBe("completed");
     expect(isEncryptedPayload(reportRows[0].title)).toBe(true);
   });
+
+  it("handles concurrent seedTwoWeekDemoScenario executions for the same email cleanly", async () => {
+    const demoEmail = `demo-concurrent-${randomUUID().slice(0, 8)}@student.uns.ac.id`;
+    const fixedNow = new Date("2026-12-04T12:00:00+07:00");
+
+    const [res1, res2] = await Promise.all([
+      seedTwoWeekDemoScenario({ db, email: demoEmail, now: fixedNow }),
+      seedTwoWeekDemoScenario({ db, email: demoEmail, now: fixedNow }),
+    ]);
+
+    createdUserIds.push(res1.userId);
+    expect(res1.userId).toBe(res2.userId);
+
+    const accounts = await db
+      .select()
+      .from(linkedAccounts)
+      .where(eq(linkedAccounts.userId, res1.userId));
+    expect(accounts).toHaveLength(2);
+  });
 });

@@ -44,7 +44,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
       response.cookies.set(
         SESSION_COOKIE_NAME,
         "",
-        buildSessionCookieOptions(0)
+        buildSessionCookieOptions(0, request)
       );
     }
     return response;
@@ -99,7 +99,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
       redirectResponse.cookies.set(
         SESSION_COOKIE_NAME,
         "",
-        buildSessionCookieOptions(0)
+        buildSessionCookieOptions(0, request)
       );
     }
     return redirectResponse;

@@ -103,11 +103,65 @@ export function verifySessionToken(
   }
 }
 
-export function buildSessionCookieOptions(maxAge = SESSION_TTL_SECONDS) {
+export type CookieRequestLike = {
+  headers: Pick<Headers, "get">;
+  url?: string;
+  nextUrl?: { protocol?: string };
+};
+
+export function resolveIsSecureCookieRequest(
+  request?: CookieRequestLike
+): boolean {
+  if (request) {
+    const forwardedProto = request.headers
+      .get("x-forwarded-proto")
+      ?.split(",")[0]
+      ?.trim()
+      .toLowerCase();
+    if (forwardedProto === "https") return true;
+    if (forwardedProto === "http") return false;
+
+    const forwardedHeader = request.headers.get("forwarded");
+    if (forwardedHeader) {
+      const protoMatch = /(?:^|[;,\s])proto=(?:"([^"]+)"|([^;,\s]+))/i.exec(
+        forwardedHeader
+      );
+      const proto = (protoMatch?.[1] ?? protoMatch?.[2])?.trim().toLowerCase();
+      if (proto === "https") return true;
+      if (proto === "http") return false;
+    }
+
+    if (request.nextUrl?.protocol) {
+      return request.nextUrl.protocol === "https:";
+    }
+
+    if (request.url) {
+      try {
+        return new URL(request.url).protocol === "https:";
+      } catch {
+        // Fallback to configured APP_URL / NODE_ENV
+      }
+    }
+  }
+
+  const configuredAppUrl =
+    process.env.NEXT_PUBLIC_APP_URL?.trim() || process.env.APP_URL?.trim();
+  if (configuredAppUrl) {
+    if (configuredAppUrl.startsWith("https://")) return true;
+    if (configuredAppUrl.startsWith("http://")) return false;
+  }
+
+  return process.env.NODE_ENV === "production";
+}
+
+export function buildSessionCookieOptions(
+  maxAge = SESSION_TTL_SECONDS,
+  request?: CookieRequestLike
+) {
   return {
     httpOnly: true,
     sameSite: "lax" as const,
-    secure: process.env.NODE_ENV === "production",
+    secure: resolveIsSecureCookieRequest(request),
     path: "/",
     maxAge,
   };

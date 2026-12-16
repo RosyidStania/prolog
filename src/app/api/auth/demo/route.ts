@@ -1,16 +1,15 @@
-import { and, eq } from "drizzle-orm";
-import { NextResponse } from "next/server";
-import { draftEntries, getDb, internships, users } from "@/db";
-import { DEFAULT_DEMO_EMAIL, seedTwoWeekDemoScenario } from "@/db/seed";
+import { NextRequest, NextResponse } from "next/server";
+import { getDb } from "@/db";
+import { ensureDemoAccountReady } from "@/db/seed";
+import { clearSupabaseCookiesOnResponse } from "@/lib/auth/demo";
 import {
   buildSessionCookieOptions,
   createSessionToken,
   SESSION_COOKIE_NAME,
 } from "@/lib/auth";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { formatLocalWorkDate } from "@/lib/sync/duration-estimator";
 
-export async function POST() {
+export async function POST(request?: NextRequest) {
   if (process.env.ENABLE_DEMO_LOGIN === "false") {
     return NextResponse.json(
       { error: "Akses akun demo dinonaktifkan." },
@@ -25,55 +24,27 @@ export async function POST() {
     }
 
     const db = getDb();
-    const todayLocal = formatLocalWorkDate(new Date(), "Asia/Jakarta");
-
-    const [existingUser] = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.email, DEFAULT_DEMO_EMAIL))
-      .limit(1);
-
-    let demoUserId = existingUser?.id ?? null;
-
-    if (demoUserId) {
-      const [profileRow] = await db
-        .select({ id: internships.id })
-        .from(internships)
-        .where(eq(internships.userId, demoUserId))
-        .limit(1);
-
-      const [todayDraft] = await db
-        .select({ id: draftEntries.id })
-        .from(draftEntries)
-        .where(
-          and(
-            eq(draftEntries.userId, demoUserId),
-            eq(draftEntries.workDate, todayLocal)
-          )
-        )
-        .limit(1);
-
-      if (!profileRow || !todayDraft) {
-        const seeded = await seedTwoWeekDemoScenario({ db });
-        demoUserId = seeded.userId;
-      }
-    } else {
-      const seeded = await seedTwoWeekDemoScenario({ db });
-      demoUserId = seeded.userId;
-    }
+    const { userId: demoUserId, email: demoEmail } =
+      await ensureDemoAccountReady({ db });
 
     const token = createSessionToken(demoUserId);
     const response = NextResponse.json(
       {
         ok: true,
         redirectTo: "/drafts/today",
-        email: DEFAULT_DEMO_EMAIL,
+        email: demoEmail,
       },
       { status: 200, headers: { "Cache-Control": "no-store" } }
     );
-    response.cookies.set(SESSION_COOKIE_NAME, token, buildSessionCookieOptions());
+    clearSupabaseCookiesOnResponse(response, request);
+    response.cookies.set(
+      SESSION_COOKIE_NAME,
+      token,
+      buildSessionCookieOptions(undefined, request)
+    );
     return response;
-  } catch {
+  } catch (err) {
+    console.error("[auth/demo] failed to initialize demo session:", err);
     return NextResponse.json(
       { error: "Gagal menyiapkan sesi akun demo. Coba lagi beberapa saat." },
       { status: 500 }

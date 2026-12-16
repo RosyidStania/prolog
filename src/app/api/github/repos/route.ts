@@ -4,9 +4,11 @@ import { getDb, linkedAccounts } from "@/db";
 import { getRequestAuthUser } from "@/lib/auth/guard";
 import { redactSensitiveTokens } from "@/lib/crypto";
 import {
+  buildDemoGitHubRepos,
   fetchGitHubUserRepos,
   hasGitHubPrivateRepoScope,
 } from "@/lib/github/repos";
+import { isDemoLinkedAccount } from "@/lib/auth/demo";
 import {
   getValidGitHubAccessToken,
   GitHubRelinkRequiredError,
@@ -28,6 +30,7 @@ export async function GET(request: NextRequest) {
   const [account] = await db
     .select({
       id: linkedAccounts.id,
+      providerUserId: linkedAccounts.providerUserId,
       status: linkedAccounts.status,
       scopes: linkedAccounts.scopes,
       allowlistedRepos: linkedAccounts.allowlistedRepos,
@@ -64,6 +67,25 @@ export async function GET(request: NextRequest) {
   const hasPrivateScope = hasGitHubPrivateRepoScope(account.scopes);
   const allowedRepos =
     account.allowlistedRepos?.repos.map((r) => r.full_name) ?? [];
+
+  if (isDemoLinkedAccount(account.providerUserId)) {
+    const repos = buildDemoGitHubRepos({
+      allowlistedRepos: account.allowlistedRepos?.repos ?? [],
+      includePrivate: hasPrivateScope,
+    });
+    return NextResponse.json(
+      {
+        accountId: account.id,
+        repos,
+        hasPrivateScope,
+        allowedRepos,
+        privateReposOptIn:
+          hasPrivateScope ||
+          Boolean(account.allowlistedRepos?.has_private_scope),
+      },
+      { status: 200, headers: { "Cache-Control": "no-store" } }
+    );
+  }
 
   try {
     const accessToken = await getValidGitHubAccessToken(user.id, {

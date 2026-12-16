@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
       { status: 401 }
     );
     if (cookieToken) {
-      response.cookies.set(SESSION_COOKIE_NAME, "", buildSessionCookieOptions(0));
+      response.cookies.set(SESSION_COOKIE_NAME, "", buildSessionCookieOptions(0, request));
     }
     return response;
   }
