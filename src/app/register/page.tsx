@@ -17,6 +17,8 @@ export default function RegisterPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [acceptedPrivacy, setAcceptedPrivacy] = useState(false);
+  const [step, setStep] = useState<"details" | "password">("details");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [authPhase, setAuthPhase] = useState<AuthPhase>("idle");
@@ -36,6 +38,31 @@ export default function RegisterPage() {
     if (isBusy) return;
     setError(null);
     setNotice(null);
+
+    const trimmedName = name.trim();
+    const trimmedEmail = email.trim();
+
+    if (step === "details") {
+      if (!trimmedName) {
+        setError("Masukkan nama lengkap Anda.");
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+        setError("Masukkan alamat email yang valid.");
+        return;
+      }
+      if (!acceptedPrivacy) {
+        setError("Setujui Kebijakan Privasi terlebih dahulu untuk melanjutkan.");
+        return;
+      }
+      setStep("password");
+      return;
+    }
+
+    if (!acceptedPrivacy) {
+      setError("Setujui Kebijakan Privasi terlebih dahulu untuk melanjutkan.");
+      return;
+    }
 
     if (password.length < 8) {
       setError("Kata sandi minimal 8 karakter.");
@@ -119,9 +146,8 @@ export default function RegisterPage() {
 
   return (
     <AuthFrame
-      eyebrow="Pendaftaran Baru"
       title="Buat akun baru"
-      subtitle="Satu akun pribadi untuk pencatatan aktivitas otomatis tanpa pelacakan pihak eksternal."
+      subtitle="Catat aktivitas harian secara otomatis tanpa mengganggu fokusmu."
       footer={
         <p className="text-center text-sm text-muted-foreground">
           Sudah punya akun?{" "}
@@ -155,107 +181,171 @@ export default function RegisterPage() {
 
             <AuthLoadingStatus message={statusBannerMessage} />
 
-            <OAuthLoginButtons
-              nextPath="/onboarding"
-              disabled={authPhase !== "idle"}
-              onError={(msg) => setError(msg || null)}
-              onPendingChange={setOauthStatus}
-            />
-
-            <div className="relative flex items-center py-1">
-              <div className="flex-grow border-t border-border" />
-              <span className="mx-3 shrink font-mono text-[11px] uppercase tracking-wider text-text-secondary">
-                atau daftar dengan email
-              </span>
-              <div className="flex-grow border-t border-border" />
-            </div>
-
             <form
               onSubmit={handleSubmit}
               className="flex flex-col gap-4"
               noValidate
             >
-              <div className="flex flex-col gap-1.5">
-                <label
-                  htmlFor="register-name"
-                  className="text-xs font-medium text-foreground"
-                >
-                  Nama lengkap
-                </label>
-                <input
-                  id="register-name"
-                  name="name"
-                  type="text"
-                  autoComplete="name"
-                  required
-                  disabled={isBusy}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Nama lengkap"
-                  className="min-h-[44px] rounded-md border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-                />
-              </div>
+              {step === "details" ? (
+                <>
+                  <div className="flex flex-col gap-1.5">
+                    <label
+                      htmlFor="register-name"
+                      className="text-xs font-medium text-foreground"
+                    >
+                      Nama lengkap
+                    </label>
+                    <input
+                      id="register-name"
+                      name="name"
+                      type="text"
+                      autoComplete="name"
+                      required
+                      disabled={isBusy}
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Nama lengkap"
+                      className="min-h-[44px] rounded-md border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                    />
+                  </div>
 
-              <div className="flex flex-col gap-1.5">
-                <label
-                  htmlFor="register-email"
-                  className="text-xs font-medium text-foreground"
-                >
-                  Email
-                </label>
-                <input
-                  id="register-email"
-                  name="email"
-                  type="email"
-                  autoComplete="email"
-                  required
-                  disabled={isBusy}
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="nama@domain.com"
-                  className="min-h-[44px] rounded-md border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-                />
-              </div>
+                  <div className="flex flex-col gap-1.5">
+                    <label
+                      htmlFor="register-email"
+                      className="text-xs font-medium text-foreground"
+                    >
+                      Email
+                    </label>
+                    <input
+                      id="register-email"
+                      name="email"
+                      type="email"
+                      autoComplete="email"
+                      required
+                      disabled={isBusy}
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="nama@domain.com"
+                      className="min-h-[44px] rounded-md border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-surface-subtle px-3.5 py-2.5 text-xs">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-foreground">
+                        {name.trim()}
+                      </p>
+                      <p className="truncate text-muted-foreground">
+                        {email.trim()}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => {
+                        setError(null);
+                        setPassword("");
+                        setStep("details");
+                      }}
+                      className="shrink-0 font-medium text-muted-foreground hover:text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm cursor-pointer"
+                    >
+                      Ubah
+                    </button>
+                  </div>
 
-              <div className="flex flex-col gap-1.5">
-                <label
-                  htmlFor="register-password"
-                  className="text-xs font-medium text-foreground"
-                >
-                  Kata sandi
-                </label>
+                  <div className="flex flex-col gap-1.5">
+                    <label
+                      htmlFor="register-password"
+                      className="text-xs font-medium text-foreground"
+                    >
+                      Kata sandi
+                    </label>
+                    <input
+                      id="register-password"
+                      name="password"
+                      type="password"
+                      autoComplete="new-password"
+                      autoFocus
+                      required
+                      minLength={8}
+                      disabled={isBusy}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Minimal 8 karakter"
+                      className="min-h-[44px] rounded-md border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                    />
+                  </div>
+                </>
+              )}
+
+              <div className="-mt-2 flex items-start gap-2.5">
                 <input
-                  id="register-password"
-                  name="password"
-                  type="password"
-                  autoComplete="new-password"
+                  id="register-privacy"
+                  name="acceptedPrivacy"
+                  type="checkbox"
+                  checked={acceptedPrivacy}
+                  onChange={(e) => {
+                    setAcceptedPrivacy(e.target.checked);
+                    if (e.target.checked) setError(null);
+                  }}
                   required
-                  minLength={8}
                   disabled={isBusy}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimal 8 karakter"
-                  className="min-h-[44px] rounded-md border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border border-border bg-background accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 cursor-pointer"
                 />
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  <label htmlFor="register-privacy" className="cursor-pointer">
+                    Saya telah membaca dan menyetujui{" "}
+                  </label>
+                  <Link
+                    href="/privacy"
+                    className="font-medium text-foreground underline underline-offset-4 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+                  >
+                    kebijakan privasi
+                  </Link>
+                  <label htmlFor="register-privacy" className="cursor-pointer">
+                    .
+                  </label>
+                </p>
               </div>
 
               <button
                 type="submit"
                 disabled={isBusy}
-                className="mt-1 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary px-5 text-sm font-medium text-primary-foreground hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 disabled:cursor-not-allowed transition-opacity cursor-pointer"
+                className="cta-shimmer mt-1 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary px-5 text-sm font-medium text-primary-foreground hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 disabled:cursor-not-allowed transition-opacity cursor-pointer"
               >
-                {authPhase !== "idle" && (
-                  <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />
-                )}
-                <span>
-                  {authPhase === "submitting"
-                    ? "Mendaftarkan akun..."
-                    : authPhase === "redirecting"
-                      ? "Menyiapkan onboarding..."
-                      : "Daftar & Mulai Onboarding"}
+                <span className="relative z-10 inline-flex items-center gap-2">
+                  {authPhase !== "idle" && (
+                    <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />
+                  )}
+                  <span>
+                    {step === "details"
+                      ? "Berikutnya"
+                      : authPhase === "submitting"
+                        ? "Mendaftarkan akun..."
+                        : authPhase === "redirecting"
+                          ? "Menyiapkan ruang kerja..."
+                          : "Daftar sekarang"}
+                  </span>
                 </span>
               </button>
             </form>
+
+            <div className="relative flex items-center py-1">
+              <div className="flex-grow border-t border-border" />
+              <span className="mx-3 shrink font-mono text-[11px] uppercase tracking-wider text-text-secondary">
+                atau lanjutkan dengan
+              </span>
+              <div className="flex-grow border-t border-border" />
+            </div>
+
+            <OAuthLoginButtons
+              nextPath="/onboarding"
+              disabled={authPhase !== "idle" || !acceptedPrivacy}
+              onError={(msg) => setError(msg || null)}
+              onPendingChange={setOauthStatus}
+            />
           </div>
     </AuthFrame>
   );

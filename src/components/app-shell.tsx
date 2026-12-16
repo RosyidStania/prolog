@@ -29,7 +29,6 @@ import {
 import { toast } from "sonner";
 import { PrologLogo } from "@/components/prolog-logo";
 import { StudioCommandPalette } from "@/components/studio/studio-command-palette";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { readResolvedTheme, transitionTheme } from "@/lib/theme-transition";
 import { cn } from "@/lib/utils";
 
@@ -500,15 +499,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               ) : null}
             </span>
           </button>
-
-          {/* Theme Toggle (Light / Dark) */}
-          <div onClickCapture={() => setOpenPopover(null)}>
-            <ThemeToggle
-              compact
-              studioDefaultDark
-              className="min-h-[44px] min-w-[44px] px-0 rounded-md border-transparent bg-transparent text-text-secondary hover:border-border hover:bg-surface-hover hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-          </div>
 
           {/* Account Avatar Menu */}
           <button

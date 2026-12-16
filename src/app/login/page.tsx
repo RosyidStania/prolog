@@ -44,6 +44,7 @@ function LoginForm() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [step, setStep] = useState<"email" | "password">("email");
   const [error, setError] = useState<string | null>(
     callbackError
       ? callbackDetail
@@ -67,6 +68,22 @@ function LoginForm() {
     event.preventDefault();
     if (isBusy) return;
     setError(null);
+
+    const trimmedEmail = email.trim();
+    if (step === "email") {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+        setError("Masukkan alamat email yang valid.");
+        return;
+      }
+      setStep("password");
+      return;
+    }
+
+    if (!password) {
+      setError("Masukkan kata sandi Anda.");
+      return;
+    }
+
     setAuthPhase("submitting");
 
     try {
@@ -159,89 +176,116 @@ function LoginForm() {
 
       <AuthLoadingStatus message={statusBannerMessage} />
 
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
+        {step === "email" ? (
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="login-email"
+              className="text-xs font-medium text-foreground"
+            >
+              Email
+            </label>
+            <input
+              id="login-email"
+              name="email"
+              type="email"
+              autoComplete="email"
+              required
+              disabled={isBusy}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="nama@domain.com"
+              className="min-h-[44px] rounded-md border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+            />
+          </div>
+        ) : (
+          <>
+            <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-surface-subtle px-3.5 py-2.5 text-xs">
+              <span className="truncate font-medium text-foreground">
+                {email.trim()}
+              </span>
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => {
+                  setError(null);
+                  setPassword("");
+                  setStep("email");
+                }}
+                className="shrink-0 font-medium text-muted-foreground hover:text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm cursor-pointer"
+              >
+                Ubah
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between">
+                <label
+                  htmlFor="login-password"
+                  className="text-xs font-medium text-foreground"
+                >
+                  Kata sandi
+                </label>
+                <Link
+                  href="/forgot-password"
+                  className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+                >
+                  Lupa kata sandi?
+                </Link>
+              </div>
+              <input
+                id="login-password"
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                autoFocus
+                required
+                disabled={isBusy}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Minimal 8 karakter"
+                className="min-h-[44px] rounded-md border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+              />
+            </div>
+          </>
+        )}
+
+        <button
+          type="submit"
+          disabled={isBusy}
+          className="cta-shimmer mt-1 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary px-5 text-sm font-medium text-primary-foreground hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 disabled:cursor-not-allowed transition-opacity cursor-pointer"
+        >
+          <span className="relative z-10 inline-flex items-center gap-2">
+            {authPhase !== "idle" && (
+              <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />
+            )}
+            <span>
+              {step === "email"
+                ? "Berikutnya"
+                : authPhase === "submitting"
+                  ? "Memeriksa akun..."
+                  : authPhase === "redirecting"
+                    ? "Membuka ruang kerja..."
+                    : "Masuk"}
+            </span>
+          </span>
+        </button>
+      </form>
+
+      <div className="relative flex items-center py-1">
+        <div className="flex-grow border-t border-border" />
+        <span className="mx-3 shrink font-mono text-[11px] uppercase tracking-wider text-text-secondary">
+          atau lanjutkan dengan
+        </span>
+        <div className="flex-grow border-t border-border" />
+      </div>
+
       <OAuthLoginButtons
         nextPath={explicitNextPath}
         disabled={authPhase !== "idle"}
         onError={(msg) => setError(msg || null)}
         onPendingChange={setOauthStatus}
       />
-
-      <div className="relative flex items-center py-1">
-        <div className="flex-grow border-t border-border" />
-        <span className="mx-3 shrink font-mono text-[11px] uppercase tracking-wider text-text-secondary">
-          atau masuk dengan email
-        </span>
-        <div className="flex-grow border-t border-border" />
-      </div>
-
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
-        <div className="flex flex-col gap-1.5">
-          <label
-            htmlFor="login-email"
-            className="text-xs font-medium text-foreground"
-          >
-            Email
-          </label>
-          <input
-            id="login-email"
-            name="email"
-            type="email"
-            autoComplete="email"
-            required
-            disabled={isBusy}
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="nama@domain.com"
-            className="min-h-[44px] rounded-md border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-          />
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between">
-            <label
-              htmlFor="login-password"
-              className="text-xs font-medium text-foreground"
-            >
-              Kata sandi
-            </label>
-            <Link
-              href="/forgot-password"
-              className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
-            >
-              Lupa kata sandi?
-            </Link>
-          </div>
-          <input
-            id="login-password"
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            required
-            disabled={isBusy}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Minimal 8 karakter"
-            className="min-h-[44px] rounded-md border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-          />
-        </div>
-
-        <button
-          type="submit"
-          disabled={isBusy}
-          className="mt-1 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary px-5 text-sm font-medium text-primary-foreground hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 disabled:cursor-not-allowed transition-opacity cursor-pointer"
-        >
-          {authPhase !== "idle" && (
-            <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />
-          )}
-          <span>
-            {authPhase === "submitting"
-              ? "Memeriksa akun..."
-              : authPhase === "redirecting"
-                ? "Membuka ruang kerja..."
-                : "Masuk ke Prolog"}
-          </span>
-        </button>
-      </form>
     </div>
   );
 }
@@ -249,9 +293,8 @@ function LoginForm() {
 export default function LoginPage() {
   return (
     <AuthFrame
-      eyebrow="Masuk Akun"
-      title="Masuk ke akun Anda"
-      subtitle="Catat aktivitas harian dan pantau kepadatan kerja Anda dengan tenang."
+      title="Masuk ke Prolog"
+      subtitle="Lanjutkan pencatatan aktivitas harian dan jaga ritme kerjamu."
       footer={
         <p className="text-center text-sm text-muted-foreground">
           Belum punya akun?{" "}
@@ -268,19 +311,12 @@ export default function LoginPage() {
         <LoginForm />
       </Suspense>
 
-      <div className="mt-6 border-t border-border pt-5 space-y-2.5">
-        <p className="text-xs font-medium text-foreground">
-          Ingin mencoba fitur tanpa mendaftar?
-        </p>
+      <div className="mt-6 border-t border-border pt-5">
         <DemoLoginButton
           variant="outline"
-          label="Coba Akun Demo (Data 2 Minggu)"
+          label="Coba Akun Demo"
           className="w-full"
         />
-        <p className="text-[11px] text-text-secondary leading-relaxed">
-          Memuat contoh aktivitas GitHub, Calendar, sinyal kepadatan kerja, dan
-          laporan Excel.
-        </p>
       </div>
     </AuthFrame>
   );

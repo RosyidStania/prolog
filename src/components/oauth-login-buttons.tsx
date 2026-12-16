@@ -334,11 +334,6 @@ export function OAuthLoginButtons({
             : "Lanjutkan dengan GitHub"}
         </span>
       </button>
-
-      <p className="text-[11px] text-text-secondary text-center leading-relaxed">
-        Login 1-klik hanya meminta identitas dasar (email &amp; profil) dan
-        terpisah dari tautan sumber aktivitas.
-      </p>
     </div>
   );
 }

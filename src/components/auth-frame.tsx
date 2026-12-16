@@ -1,10 +1,10 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Lock, ShieldCheck } from "lucide-react";
+import { ScrollReveal } from "@/components/landing/scroll-reveal";
 import { StudioPublicHeader } from "@/components/studio/studio-public-header";
 
 interface AuthFrameProps {
-  eyebrow: string;
+  eyebrow?: string;
   title: string;
   subtitle: string;
   children: ReactNode;
@@ -12,11 +12,10 @@ interface AuthFrameProps {
 }
 
 /**
- * Shared responsive 2-column Geiger Studio frame for public authentication routes.
- * Desktop displays calm product context alongside the form; mobile stacks cleanly.
+ * Shared centered Geiger Studio frame for public authentication routes,
+ * matching the landing page's minimal copy, aurora atmosphere, and header/footer.
  */
 export function AuthFrame({
-  eyebrow,
   title,
   subtitle,
   children,
@@ -24,52 +23,22 @@ export function AuthFrame({
 }: AuthFrameProps) {
   return (
     <div className="studio-theme min-h-screen bg-background text-foreground flex flex-col">
-      <StudioPublicHeader backHref="/" backLabel="Beranda" />
+      <StudioPublicHeader maxWidthClass="max-w-6xl" />
 
-      <main className="flex-1 flex flex-col justify-between px-4 sm:px-8 py-8 sm:py-12">
-        <div className="mx-auto w-full max-w-5xl my-auto grid gap-10 lg:grid-cols-[0.9fr_1.1fr] lg:items-center">
-          {/* Desktop Editorial Context Column */}
-          <aside className="hidden lg:block space-y-6 pr-6">
-            <div className="space-y-3">
-              <h2 className="text-3xl font-bold tracking-tight text-foreground leading-tight">
-                Ruang kerja pencatatan aktivitas yang tenang dan menjaga privasi.
-              </h2>
-              <p className="text-sm text-muted-foreground leading-relaxed">
-                Otomatiskan draf harian dari jejak GitHub, Google Calendar, dan
-                Drive tanpa mengorbankan waktu istirahat atau privasi kode.
-              </p>
-            </div>
+      <main className="relative flex-1 overflow-hidden flex items-center justify-center px-4 sm:px-8 py-12 sm:py-16">
+        {/* Subtle Aurora Wash matching the landing page */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+        >
+          <div className="aurora-blob-neutral absolute -top-28 right-[-8%] h-[440px] w-[620px]" />
+          <div className="aurora-blob-amber absolute top-[20%] -left-28 h-[460px] w-[640px]" />
+          <div className="aurora-blob-emerald absolute -bottom-28 left-[20%] h-[420px] w-[620px]" />
+        </div>
 
-            <ul className="space-y-3 border-t border-border pt-5 text-xs text-muted-foreground">
-              <li className="flex items-start gap-2.5">
-                <ShieldCheck
-                  className="h-4 w-4 shrink-0 text-foreground mt-0.5"
-                  aria-hidden="true"
-                />
-                <span>
-                  Hanya menarik metadata aktivitas; tidak pernah membaca diff
-                  kode atau isi dokumen Drive.
-                </span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <Lock
-                  className="h-4 w-4 shrink-0 text-foreground mt-0.5"
-                  aria-hidden="true"
-                />
-                <span>
-                  Nol akses Gmail, tanpa gamifikasi toksik, dan terenkripsi
-                  AES-256-GCM per pengguna.
-                </span>
-              </li>
-            </ul>
-          </aside>
-
-          {/* Authentication Card */}
-          <section className="w-full max-w-md mx-auto lg:mx-0 lg:ml-auto rounded-xl border border-border bg-surface-subtle p-6 sm:p-8">
-            <p className="font-mono text-[11px] font-medium uppercase tracking-wider text-text-secondary">
-              {eyebrow}
-            </p>
-            <h1 className="text-2xl font-bold tracking-tight text-foreground mt-1.5">
+        <ScrollReveal y={16} className="relative z-10 w-full max-w-md">
+          <section className="w-full rounded-xl border border-border bg-card/95 p-6 sm:p-8 backdrop-blur-sm">
+            <h1 className="text-2xl font-bold tracking-tight text-foreground">
               {title}
             </h1>
             <p className="text-sm text-muted-foreground mt-1.5 leading-relaxed">
@@ -82,18 +51,22 @@ export function AuthFrame({
               <div className="mt-6 border-t border-border pt-5">{footer}</div>
             ) : null}
           </section>
-        </div>
-
-        <footer className="mx-auto w-full max-w-5xl pt-8 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-[11px] text-text-secondary">
-          <p>Prolog (Project Log) · UN SDG 3 Good Health and Well-Being</p>
-          <Link
-            href="/privacy"
-            className="inline-flex min-h-[44px] sm:min-h-0 items-center hover:text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
-          >
-            Kebijakan Privasi
-          </Link>
-        </footer>
+        </ScrollReveal>
       </main>
+
+      <footer className="border-t border-border bg-surface-subtle/40">
+        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 sm:px-8 py-6 text-xs text-text-secondary sm:flex-row sm:items-center sm:justify-between">
+          <p>Prolog</p>
+          <div className="flex flex-wrap items-center gap-4">
+            <Link
+              href="/privacy"
+              className="inline-flex min-h-[44px] sm:min-h-0 items-center hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+            >
+              Kebijakan Privasi
+            </Link>
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }

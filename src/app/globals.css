@@ -578,8 +578,251 @@ html.theme-gradual-transition [data-theme-icon="true"] {
   outline-offset: 2px;
 }
 
+/* Landing page non-WebGL Bayer fallback & active integration graph rail pulse */
+.dither-fallback-grid {
+  background-color: var(--surface-subtle);
+  background-image:
+    radial-gradient(var(--muted-foreground) 1.5px, transparent 1.5px),
+    radial-gradient(var(--border-strong) 1.2px, transparent 1.2px);
+  background-size: 10px 10px;
+  background-position: 0 0, 5px 5px;
+  opacity: 0.42;
+}
+
+@keyframes graph-signal-flow {
+  from {
+    stroke-dashoffset: 40;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-graph-flow {
+  animation: graph-signal-flow 1.8s linear infinite;
+}
+
+@keyframes border-beam-orbit {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-border-beam {
+  animation: border-beam-orbit 3.4s linear infinite;
+}
+
+.cta-beam-wrap {
+  position: relative;
+  display: inline-flex;
+  overflow: hidden;
+  border-radius: 10px;
+  padding: 1.5px;
+  background-color: var(--border-strong);
+}
+
+.cta-beam-spinner {
+  position: absolute;
+  inset: -200%;
+  pointer-events: none;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    transparent 260deg,
+    var(--foreground) 320deg,
+    transparent 360deg
+  );
+  animation: border-beam-orbit 3.2s linear infinite;
+}
+
+.cta-beam-inner {
+  position: relative;
+  z-index: 10;
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8.5px;
+  background-color: var(--background);
+  padding: 0 2rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--foreground);
+  transition: background-color 150ms ease;
+}
+
+.cta-beam-inner:hover {
+  background-color: var(--surface-hover);
+}
+
+.cta-beam-inner--nav {
+  min-height: 44px;
+  padding: 0 1rem;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+@media (min-width: 640px) {
+  .cta-beam-inner--nav {
+    padding: 0 1.25rem;
+    font-size: 0.875rem;
+  }
+}
+
+.cta-beam-primary-wrap {
+  position: relative;
+  display: inline-flex;
+  overflow: hidden;
+  border-radius: 10px;
+  padding: 2px;
+  background-color: color-mix(in srgb, var(--primary) 30%, var(--border));
+}
+
+.cta-beam-primary-spinner {
+  position: absolute;
+  inset: -200%;
+  pointer-events: none;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    transparent 240deg,
+    var(--signal-border) 300deg,
+    var(--foreground) 340deg,
+    transparent 360deg
+  );
+  animation: border-beam-orbit 3.2s linear infinite;
+}
+
+.cta-beam-primary-inner {
+  position: relative;
+  z-index: 10;
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background-color: var(--primary);
+  padding: 0 1.5rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--primary-foreground);
+  box-shadow: 0 0 0 1px var(--background);
+  transition: opacity 150ms ease;
+}
+
+.cta-beam-primary-inner:hover {
+  opacity: 0.92;
+}
+
+@keyframes cta-shimmer-sweep {
+  0% {
+    transform: translateX(-140%) skewX(-20deg);
+  }
+  45%,
+  100% {
+    transform: translateX(240%) skewX(-20deg);
+  }
+}
+
+.cta-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.cta-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: -20% auto -20% -35%;
+  width: 45%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--primary-foreground) 24%, transparent) 50%,
+    transparent 100%
+  );
+  animation: cta-shimmer-sweep 3.6s ease-in-out infinite;
+}
+
+@keyframes aurora-float-a {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(4%, -3%, 0) scale(1.06);
+  }
+}
+
+@keyframes aurora-float-b {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1.04);
+  }
+  100% {
+    transform: translate3d(-4%, 3%, 0) scale(0.98);
+  }
+}
+
+.aurora-blob-amber {
+  background: radial-gradient(
+    ellipse 68% 58% at 50% 50%,
+    rgba(217, 119, 6, 0.24) 0%,
+    rgba(217, 119, 6, 0.1) 46%,
+    transparent 74%
+  );
+  animation: aurora-float-a 20s ease-in-out infinite alternate;
+}
+
+.aurora-blob-emerald {
+  background: radial-gradient(
+    ellipse 66% 56% at 50% 50%,
+    rgba(16, 185, 129, 0.22) 0%,
+    rgba(16, 185, 129, 0.09) 46%,
+    transparent 74%
+  );
+  animation: aurora-float-b 24s ease-in-out infinite alternate;
+}
+
+.aurora-blob-neutral {
+  background: radial-gradient(
+    ellipse 65% 55% at 50% 50%,
+    color-mix(in srgb, var(--foreground) 14%, transparent) 0%,
+    color-mix(in srgb, var(--foreground) 5%, transparent) 46%,
+    transparent 72%
+  );
+  animation: aurora-float-a 26s ease-in-out infinite alternate-reverse;
+}
+
+:root[data-theme="light"] .studio-theme .aurora-blob-amber {
+  background: radial-gradient(
+    ellipse 68% 58% at 50% 50%,
+    rgba(180, 83, 9, 0.13) 0%,
+    rgba(217, 119, 6, 0.05) 45%,
+    transparent 74%
+  );
+}
+
+:root[data-theme="light"] .studio-theme .aurora-blob-emerald {
+  background: radial-gradient(
+    ellipse 66% 56% at 50% 50%,
+    rgba(4, 120, 87, 0.12) 0%,
+    rgba(16, 185, 129, 0.04) 46%,
+    transparent 74%
+  );
+}
+
 @media (prefers-reduced-motion: reduce) {
   .motion-card-accept,
+  .animate-graph-flow,
+  .animate-border-beam,
+  .cta-beam-spinner,
+  .cta-beam-primary-spinner,
+  .cta-shimmer::after,
+  .aurora-blob-amber,
+  .aurora-blob-emerald,
+  .aurora-blob-neutral,
   *,
   *::before,
   *::after {

@@ -45,3 +45,43 @@ export function GoogleIcon({ className = "h-4 w-4" }: IconProps) {
     </svg>
   );
 }
+
+export function GoogleCalendarIcon({ className = "h-4 w-4" }: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M5 4h11l4 4v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" />
+      <path d="M8 2v4M16 2v4" />
+      <path d="M9.5 11.5h2a1.25 1.25 0 0 1 0 2.5h-1 1a1.25 1.25 0 0 1 0 2.5h-2" />
+      <path d="M15 12l1-.75V16.5" />
+    </svg>
+  );
+}
+
+export function GoogleDriveIcon({ className = "h-4 w-4" }: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M9 3h6l6 10.5-3 5.25H6l-3-5.25L9 3Z" />
+      <path d="M9 3l6 10.5H3" />
+      <path d="M15 3L9 13.5l3 5.25" />
+      <path d="M15 13.5h6" />
+    </svg>
+  );
+}
