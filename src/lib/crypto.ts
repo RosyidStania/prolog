@@ -6,7 +6,7 @@ const AUTH_TAG_LENGTH = 16;
 const VERSION_PREFIX = "v1";
 
 function getEncryptionKey(hexKey?: string): Buffer {
-  const raw = hexKey ?? process.env.TOKEN_ENCRYPTION_KEY;
+  const raw = (hexKey ?? process.env.TOKEN_ENCRYPTION_KEY ?? "").trim();
   if (!raw || !/^[0-9a-fA-F]{64}$/.test(raw)) {
     throw new Error(
       "TOKEN_ENCRYPTION_KEY must be a 64-character hex string (32 bytes)."
@@ -142,7 +142,8 @@ export function redactSensitiveTokens(input: string): string {
     .replace(/\b(gh[opusr]_[A-Za-z0-9_]+)\b/g, "[REDACTED_GITHUB_TOKEN]")
     .replace(/\b(ya29\.[A-Za-z0-9._-]+)\b/g, "[REDACTED_GOOGLE_TOKEN]")
     .replace(/\b(1\/\/[A-Za-z0-9._-]+)\b/g, "[REDACTED_GOOGLE_REFRESH]")
-    .replace(/\bBearer\s+\S+/gi, "Bearer [REDACTED]");
+    .replace(/\bBearer\s+\S+/gi, "Bearer [REDACTED]")
+    .replace(/(postgres(?:ql)?:\/\/)([^:\s]+):([^@\s]+)@/gi, "$1[REDACTED]@");
 }
 
 export const redactSecrets = redactSensitiveTokens;

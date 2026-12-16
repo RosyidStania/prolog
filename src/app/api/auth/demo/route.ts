@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { ensureDemoAccountReady } from "@/db/seed";
-import { clearSupabaseCookiesOnResponse } from "@/lib/auth/demo";
+import {
+  classifyDemoInitError,
+  clearSupabaseCookiesOnResponse,
+} from "@/lib/auth/demo";
+import { redactSensitiveTokens } from "@/lib/crypto";
 import {
   buildSessionCookieOptions,
   createSessionToken,
@@ -44,10 +48,20 @@ export async function POST(request?: NextRequest) {
     );
     return response;
   } catch (err) {
-    console.error("[auth/demo] failed to initialize demo session:", err);
+    const classified = classifyDemoInitError(err);
+    console.error(
+      `[auth/demo] failed to initialize demo session (${classified.code}):`,
+      classified.redactedDetail ||
+        redactSensitiveTokens(
+          err instanceof Error ? (err.stack ?? err.message) : String(err)
+        )
+    );
     return NextResponse.json(
-      { error: "Gagal menyiapkan sesi akun demo. Coba lagi beberapa saat." },
-      { status: 500 }
+      {
+        error: classified.message,
+        errorCode: classified.code,
+      },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
     );
   }
 }

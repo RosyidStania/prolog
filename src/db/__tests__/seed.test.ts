@@ -23,7 +23,7 @@ import {
 } from "@/db";
 import { resolveDbUrl } from "@/db/connection";
 import { isEncryptedPayload } from "@/lib/crypto";
-import { seedTwoWeekDemoScenario } from "../seed";
+import { ensureDemoPublicUser, seedTwoWeekDemoScenario } from "../seed";
 
 const testDbUrl = resolveDbUrl(
   process.env.TEST_DATABASE_URL,
@@ -146,5 +146,43 @@ describe("Sprint 4B: 2-Week Demo Seed Idempotency & Realistic Scenario", () => {
       .from(linkedAccounts)
       .where(eq(linkedAccounts.userId, res1.userId));
     expect(accounts).toHaveLength(2);
+  });
+
+  it("recovers from 23503 users_id_fkey FK violation by provisioning auth user ID", async () => {
+    const demoEmail = `demo-fk-${randomUUID().slice(0, 8)}@student.uns.ac.id`;
+    const provisionedAuthId = randomUUID();
+    let attempts = 0;
+
+    const userRow = await ensureDemoPublicUser({
+      db,
+      email: demoEmail,
+      now: new Date("2026-12-04T12:00:00+07:00"),
+      insertUser: async (explicitId?: string) => {
+        attempts += 1;
+        if (!explicitId) {
+          throw Object.assign(
+            new Error('insert or update on table "users" violates foreign key constraint "users_id_fkey"'),
+            { code: "23503", constraint: "users_id_fkey" }
+          );
+        }
+        const [inserted] = await db
+          .insert(users)
+          .values({
+            id: explicitId,
+            name: "Raka Pratama",
+            email: demoEmail,
+            timezone: "Asia/Jakarta",
+            draftGroupingMode: "aggregated",
+          })
+          .returning();
+        return inserted;
+      },
+      provisionAuthUserId: async () => provisionedAuthId,
+    });
+
+    createdUserIds.push(userRow.id);
+    expect(attempts).toBe(2);
+    expect(userRow.id).toBe(provisionedAuthId);
+    expect(userRow.email).toBe(demoEmail);
   });
 });

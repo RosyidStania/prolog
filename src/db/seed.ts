@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { createClient } from "@supabase/supabase-js";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import {
   activities,
   draftEntries,
@@ -15,6 +16,7 @@ import {
   type CustomFieldItem,
 } from "@/db";
 import { loadLocalEnvIfPresent } from "@/db/connection";
+import { extractPgErrorMeta } from "@/lib/auth/demo";
 import {
   encryptNullableText,
   encryptSensitiveText,
@@ -70,6 +72,182 @@ export interface SeedDemoResult {
  * 90-second live demo.
  */
 const inFlightSeeds = new Map<string, Promise<SeedDemoResult>>();
+
+async function findSupabaseAuthUserIdBySql(
+  db: DbInstance,
+  email: string
+): Promise<string | null> {
+  try {
+    const res = await db.execute<{ id: string }>(
+      sql`SELECT id FROM auth.users WHERE LOWER(TRIM(email)) = ${email} LIMIT 1`
+    );
+    const id = res.rows?.[0]?.id;
+    return typeof id === "string" && id.trim() ? id.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+async function provisionSupabaseAuthUserId(
+  db: DbInstance,
+  email: string
+): Promise<string | null> {
+  const existingSqlId = await findSupabaseAuthUserIdBySql(db, email);
+  if (existingSqlId) {
+    return existingSqlId;
+  }
+
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!supabaseUrl || !serviceRoleKey) {
+    return null;
+  }
+
+  try {
+    const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+
+    const { data, error } = await adminClient.auth.admin.createUser({
+      email,
+      email_confirm: true,
+      user_metadata: { full_name: "Raka Pratama" },
+    });
+
+    if (!error && data.user?.id) {
+      return data.user.id;
+    }
+
+    const postSqlId = await findSupabaseAuthUserIdBySql(db, email);
+    if (postSqlId) {
+      return postSqlId;
+    }
+
+    for (let page = 1; page <= 5; page += 1) {
+      const { data: listData, error: listErr } =
+        await adminClient.auth.admin.listUsers({ page, perPage: 200 });
+      if (listErr || !listData?.users?.length) break;
+      const match = listData.users.find(
+        (u) => u.email?.trim().toLowerCase() === email
+      );
+      if (match?.id) {
+        return match.id;
+      }
+      if (listData.users.length < 200) break;
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
+export async function ensureDemoPublicUser(opts: {
+  db: DbInstance;
+  email: string;
+  now: Date;
+  insertUser?: (explicitId?: string) => Promise<typeof users.$inferSelect>;
+  provisionAuthUserId?: (email: string) => Promise<string | null>;
+}): Promise<typeof users.$inferSelect> {
+  const { db, email, now } = opts;
+
+  const updateExisting = async (row: typeof users.$inferSelect) => {
+    const [updated] = await db
+      .update(users)
+      .set({
+        timezone: DEMO_TIMEZONE,
+        draftGroupingMode: "aggregated",
+        updatedAt: now,
+      })
+      .where(eq(users.id, row.id))
+      .returning();
+    return updated ?? row;
+  };
+
+  const [existing] = await db
+    .select()
+    .from(users)
+    .where(eq(users.email, email))
+    .limit(1);
+
+  if (existing) {
+    return updateExisting(existing);
+  }
+
+  const defaultInsert = async (explicitId?: string) => {
+    const [inserted] = await db
+      .insert(users)
+      .values({
+        ...(explicitId ? { id: explicitId } : {}),
+        name: "Raka Pratama",
+        email,
+        timezone: DEMO_TIMEZONE,
+        draftGroupingMode: "aggregated",
+      })
+      .returning();
+    return inserted;
+  };
+  const doInsert = opts.insertUser ?? defaultInsert;
+
+  try {
+    return await doInsert();
+  } catch (err) {
+    const meta = extractPgErrorMeta(err);
+    if (meta.pgCode === "23505") {
+      const [raced] = await db
+        .select()
+        .from(users)
+        .where(eq(users.email, email))
+        .limit(1);
+      if (raced) {
+        return updateExisting(raced);
+      }
+    }
+
+    if (meta.pgCode === "23503") {
+      const authUserId = opts.provisionAuthUserId
+        ? await opts.provisionAuthUserId(email)
+        : await provisionSupabaseAuthUserId(db, email);
+
+      if (!authUserId) {
+        throw Object.assign(
+          new Error(
+            "Akun demo membutuhkan user di Supabase auth.users atau SUPABASE_SERVICE_ROLE_KEY untuk memenuhi FK users_id_fkey."
+          ),
+          { code: "DEMO_AUTH_USER_FK", cause: err }
+        );
+      }
+
+      const [triggeredRow] = await db
+        .select()
+        .from(users)
+        .where(eq(users.email, email))
+        .limit(1);
+      if (triggeredRow) {
+        return updateExisting(triggeredRow);
+      }
+
+      try {
+        return await doInsert(authUserId);
+      } catch (retryErr) {
+        const retryMeta = extractPgErrorMeta(retryErr);
+        if (retryMeta.pgCode === "23505") {
+          const [raced] = await db
+            .select()
+            .from(users)
+            .where(eq(users.email, email))
+            .limit(1);
+          if (raced) {
+            return updateExisting(raced);
+          }
+        }
+        throw retryErr;
+      }
+    }
+
+    throw err;
+  }
+}
 
 export async function ensureDemoAccountReady(opts?: {
   db?: DbInstance;
@@ -166,14 +344,30 @@ export async function seedTwoWeekDemoScenario(opts?: {
     if (inFlight) return inFlight;
   }
 
-  const runPromise = rootDb.transaction(async (tx) => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${email}))`);
-    return executeSeedTwoWeekDemoScenario({
-      db: tx as unknown as DbInstance,
+  const runPromise = (async () => {
+    const ensuredUser = await ensureDemoPublicUser({
+      db: rootDb,
       email,
       now,
     });
-  });
+
+    return rootDb.transaction(async (tx) => {
+      await tx
+        .transaction(async (lockTx) => {
+          await lockTx.execute(
+            sql`SELECT pg_advisory_xact_lock(hashtext(${email}))`
+          );
+        })
+        .catch(() => undefined);
+
+      return executeSeedTwoWeekDemoScenario({
+        db: tx as unknown as DbInstance,
+        userId: ensuredUser.id,
+        email,
+        now,
+      });
+    });
+  })();
 
   if (!opts?.db) {
     inFlightSeeds.set(email, runPromise);
@@ -189,47 +383,15 @@ export async function seedTwoWeekDemoScenario(opts?: {
 
 async function executeSeedTwoWeekDemoScenario(opts: {
   db: DbInstance;
+  userId: string;
   email: string;
   now: Date;
 }): Promise<SeedDemoResult> {
-  const { db, email, now } = opts;
+  const { db, userId, email, now } = opts;
 
   const todayLocal = formatLocalWorkDate(now, DEMO_TIMEZONE);
   const startDate = shiftIsoDate(todayLocal, -60);
   const endDate = shiftIsoDate(todayLocal, 30);
-
-  // Upsert demo student user
-  let [userRow] = await db
-    .select()
-    .from(users)
-    .where(eq(users.email, email))
-    .limit(1);
-
-  if (!userRow) {
-    const [inserted] = await db
-      .insert(users)
-      .values({
-        name: "Raka Pratama",
-        email,
-        timezone: DEMO_TIMEZONE,
-        draftGroupingMode: "aggregated",
-      })
-      .returning();
-    userRow = inserted;
-  } else {
-    const [updated] = await db
-      .update(users)
-      .set({
-        timezone: DEMO_TIMEZONE,
-        draftGroupingMode: "aggregated",
-        updatedAt: now,
-      })
-      .where(eq(users.id, userRow.id))
-      .returning();
-    userRow = updated;
-  }
-
-  const userId = userRow.id;
 
   // Clean existing activity/draft/signal/report/sync/linked rows for clean idempotency
   await db.delete(activities).where(eq(activities.userId, userId));
@@ -601,6 +763,7 @@ async function executeSeedTwoWeekDemoScenario(opts: {
     string,
     { status: "accepted" | "pending"; impactNote?: string }
   >();
+  const activityValues: Array<typeof activities.$inferInsert> = [];
 
   for (const spec of specs) {
     const workDate = shiftIsoDate(todayLocal, spec.dayOffset);
@@ -634,7 +797,7 @@ async function executeSeedTwoWeekDemoScenario(opts: {
             }
           : { created_via: "quick_modal" };
 
-    await db.insert(activities).values({
+    activityValues.push({
       userId,
       linkedAccountId:
         spec.source === "github"
@@ -662,6 +825,10 @@ async function executeSeedTwoWeekDemoScenario(opts: {
       status: spec.targetStatus,
       impactNote: spec.impactNote,
     });
+  }
+
+  if (activityValues.length > 0) {
+    await db.insert(activities).values(activityValues);
   }
 
   const matRes = await materializeDraftsForUser({ db, userId });
@@ -704,22 +871,42 @@ async function executeSeedTwoWeekDemoScenario(opts: {
     }
   }
 
+  const draftUpdateGroups = new Map<
+    string,
+    { status: "accepted" | "pending"; impactNote?: string; ids: string[] }
+  >();
   for (const draft of allDrafts) {
     const target = metaByDraftId.get(draft.id);
     if (!target) continue;
     if (target.status === "accepted" || target.impactNote) {
-      await db
-        .update(draftEntries)
-        .set({
+      const key = `${target.status}::${target.impactNote ?? ""}`;
+      const existingGroup = draftUpdateGroups.get(key);
+      if (existingGroup) {
+        existingGroup.ids.push(draft.id);
+      } else {
+        draftUpdateGroups.set(key, {
           status: target.status,
-          acceptedAt: target.status === "accepted" ? now : null,
-          impactNote: target.impactNote
-            ? encryptNullableText(target.impactNote)
-            : draft.impactNote,
-          updatedAt: now,
-        })
-        .where(eq(draftEntries.id, draft.id));
+          impactNote: target.impactNote,
+          ids: [draft.id],
+        });
+      }
     }
+  }
+
+  for (const group of draftUpdateGroups.values()) {
+    await db
+      .update(draftEntries)
+      .set({
+        status: group.status,
+        acceptedAt: group.status === "accepted" ? now : null,
+        ...(group.impactNote
+          ? { impactNote: encryptNullableText(group.impactNote) }
+          : {}),
+        updatedAt: now,
+      })
+      .where(
+        and(eq(draftEntries.userId, userId), inArray(draftEntries.id, group.ids))
+      );
   }
 
   // Recompute deterministic DensitySignal + Opsi 5a card flags across all seeded dates

@@ -98,4 +98,16 @@ describe("token & Opsi 7a text encryption + redaction", () => {
     expect(redacted).toContain("Bearer [REDACTED]");
     expect(redactSecrets(log)).toBe(redacted);
   });
+
+  it("trims whitespace and newlines around TOKEN_ENCRYPTION_KEY", () => {
+    const prevKey = process.env.TOKEN_ENCRYPTION_KEY;
+    try {
+      process.env.TOKEN_ENCRYPTION_KEY = `  ${TEST_KEY}\n`;
+      const encrypted = encryptToken("gho_whitespaceEnvTest");
+      expect(decryptToken(encrypted)).toBe("gho_whitespaceEnvTest");
+    } finally {
+      if (prevKey === undefined) delete process.env.TOKEN_ENCRYPTION_KEY;
+      else process.env.TOKEN_ENCRYPTION_KEY = prevKey;
+    }
+  });
 });

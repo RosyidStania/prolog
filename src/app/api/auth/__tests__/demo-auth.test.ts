@@ -16,6 +16,7 @@ import {
 import { getDb, linkedAccounts, syncStates, users } from "@/db";
 import { POST as demoPost } from "@/app/api/auth/demo/route";
 import { SESSION_COOKIE_NAME } from "@/lib/auth";
+import { classifyDemoInitError } from "@/lib/auth/demo";
 
 const hasDbUrl = Boolean(process.env.DATABASE_URL?.trim());
 
@@ -189,5 +190,49 @@ describe("Demo account auth reliability, cookie clearing, auto-heal & concurrenc
       .where(eq(linkedAccounts.userId, demoUser.id));
     expect(accounts).toHaveLength(2);
     expect(accounts.every((acc) => acc.status === "connected")).toBe(true);
+  });
+
+  it("surfaces non-secret errorCode when POST /api/auth/demo fails (e.g. invalid TOKEN_ENCRYPTION_KEY)", async () => {
+    makeUniqueDemoEmail();
+    vi.stubEnv("TOKEN_ENCRYPTION_KEY", "not-a-valid-hex-key");
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const res = await demoPost(
+      new NextRequest("http://localhost:3000/api/auth/demo", { method: "POST" })
+    );
+    expect(res.status).toBe(500);
+    const body = (await res.json()) as { error?: string; errorCode?: string };
+    expect(body.errorCode).toBe("MISSING_ENCRYPTION_KEY");
+    expect(body.error).toContain("MISSING_ENCRYPTION_KEY");
+    expect(errSpy).toHaveBeenCalled();
+  });
+
+  it("classifies PostgreSQL FK, schema, connection, and secret-redacted errors safely", () => {
+    expect(
+      classifyDemoInitError(
+        Object.assign(new Error("violates foreign key users_id_fkey"), {
+          code: "23503",
+          constraint: "users_id_fkey",
+        })
+      ).code
+    ).toBe("DEMO_AUTH_USER_FK");
+
+    expect(
+      classifyDemoInitError(
+        Object.assign(new Error('relation "draft_entries" does not exist'), {
+          code: "42P01",
+        })
+      ).code
+    ).toBe("DB_SCHEMA_MISMATCH");
+
+    expect(
+      classifyDemoInitError(
+        Object.assign(new Error("connect ECONNREFUSED gho_secret123"), {
+          code: "ECONNREFUSED",
+        })
+      )
+    ).toMatchObject({
+      code: "DB_CONNECTION_ERROR",
+    });
   });
 });
