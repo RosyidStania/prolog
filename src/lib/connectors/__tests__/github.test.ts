@@ -5,6 +5,7 @@ import {
   truncateCommitMessage,
 } from "@/lib/connectors/github";
 import { ConnectorRateLimitError } from "@/lib/connectors/types";
+import { GitHubRelinkRequiredError } from "@/lib/oauth/github";
 
 describe("GitHub Metadata Connector (TC-S1-11, TC-S2-01..TC-S2-03)", () => {
   it("TC-S2-01: truncates 250-char commit messages to <= 140 chars and strips files[].patch / diffs", async () => {
@@ -410,5 +411,163 @@ describe("GitHub Metadata Connector (TC-S1-11, TC-S2-01..TC-S2-03)", () => {
     const firstCommitUrl = new URL(requestedUrls[0]);
     expect(firstCommitUrl.searchParams.has("since")).toBe(false);
     expect(result.activities).toHaveLength(2);
+  });
+
+  it("extracts GitHub deployments fallback when includeDeploymentsFallback=true without fetching patch/diff", async () => {
+    const requestedUrls: string[] = [];
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input));
+      requestedUrls.push(url.toString());
+
+      if (url.pathname === "/repos/octo/prolog/deployments") {
+        return new Response(
+          JSON.stringify([
+            {
+              id: 701,
+              environment: "production",
+              ref: "main",
+              created_at: "2026-12-01T10:00:00Z",
+              updated_at: "2026-12-01T10:03:00Z",
+              description: "Deploy main",
+            },
+            {
+              id: 702,
+              environment: "preview",
+              ref: "feat/v2",
+              created_at: "2026-12-01T11:00:00Z",
+            },
+          ]),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+
+      if (url.pathname === "/repos/octo/prolog/deployments/701/statuses") {
+        return new Response(
+          JSON.stringify([
+            {
+              id: 9001,
+              state: "success",
+              environment_url: "https://prolog.vercel.app",
+            },
+          ]),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+
+      if (url.pathname === "/repos/octo/prolog/deployments/702/statuses") {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+
+      return new Response("[]", {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+
+    const result = await fetchGitHubActivities({
+      accessToken: "gho_testToken123",
+      allowedRepos: ["octo/prolog"],
+      accountLogin: "octo",
+      includeDeploymentsFallback: true,
+      fetchImpl: fetchMock,
+    });
+
+    expect(
+      requestedUrls.some((u) =>
+        u.includes("/repos/octo/prolog/deployments?per_page=20")
+      )
+    ).toBe(true);
+    expect(
+      requestedUrls.some((u) =>
+        u.includes("/repos/octo/prolog/deployments/701/statuses?per_page=1")
+      )
+    ).toBe(true);
+    expect(
+      requestedUrls.some((u) =>
+        u.includes("/repos/octo/prolog/deployments/702/statuses?per_page=1")
+      )
+    ).toBe(true);
+
+    expect(result.activities).toHaveLength(2);
+    const prod = result.activities.find(
+      (a) => a.externalId === "deploy:octo/prolog:701"
+    );
+    expect(prod).toBeDefined();
+    expect(prod?.source).toBe("github");
+    expect(prod?.category).toBe("deployment");
+    expect(prod?.externalUrl).toBe("https://prolog.vercel.app");
+    expect(prod?.metadata).toEqual({
+      kind: "deployment",
+      repo: "octo/prolog",
+      unit_key: "octo/prolog",
+      ref_id: "701",
+      html_url: "https://prolog.vercel.app",
+      account_label: "@octo",
+      environment: "production",
+      state: "success",
+    });
+
+    const preview = result.activities.find(
+      (a) => a.externalId === "deploy:octo/prolog:702"
+    );
+    expect(preview).toBeDefined();
+    expect(preview?.category).toBe("deployment");
+    expect(preview?.externalUrl).toBeNull();
+    expect(preview?.metadata).toEqual({
+      kind: "deployment",
+      repo: "octo/prolog",
+      unit_key: "octo/prolog",
+      ref_id: "702",
+      html_url: null,
+      account_label: "@octo",
+      environment: "preview",
+      state: "pending",
+    });
+
+    expect(JSON.stringify(result.activities)).not.toContain("patch");
+
+    // 401 on deployments throws GitHubRelinkRequiredError
+    const unauthFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/deployments")) {
+        return new Response("Bad credentials", { status: 401 });
+      }
+      return new Response("[]", { status: 200 });
+    });
+    await expect(
+      fetchGitHubActivities({
+        accessToken: "gho_expired",
+        allowedRepos: ["octo/prolog"],
+        accountLogin: "octo",
+        includeDeploymentsFallback: true,
+        fetchImpl: unauthFetch,
+      })
+    ).rejects.toBeInstanceOf(GitHubRelinkRequiredError);
+
+    // 429 on deployments throws ConnectorRateLimitError
+    const rateLimitedFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/deployments")) {
+        return new Response("Rate limit", {
+          status: 429,
+          headers: { "retry-after": "4" },
+        });
+      }
+      return new Response("[]", { status: 200 });
+    });
+    await expect(
+      fetchGitHubActivities({
+        accessToken: "gho_rl",
+        allowedRepos: ["octo/prolog"],
+        accountLogin: "octo",
+        includeDeploymentsFallback: true,
+        fetchImpl: rateLimitedFetch,
+        sleepImpl: async () => {},
+        maxRateLimitRetries: 0,
+      })
+    ).rejects.toBeInstanceOf(ConnectorRateLimitError);
   });
 });

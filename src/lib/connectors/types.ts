@@ -1,10 +1,23 @@
 import { redactSensitiveTokens } from "@/lib/crypto";
 
-export type ConnectorSource = "github" | "calendar" | "drive";
-export type ConnectorCategory = "coding" | "meeting" | "document";
+export type ConnectorSource =
+  | "github"
+  | "calendar"
+  | "drive"
+  | "vercel"
+  | "supabase"
+  | "jira";
+export type ConnectorCategory =
+  | "coding"
+  | "meeting"
+  | "document"
+  | "deployment"
+  | "planning";
+export type MeetingPlatform = "google_meet" | "zoom" | "other";
+export type DriveDocKind = "google_docs" | "google_sheets" | "other";
 
 export type GitHubRawMetadata = {
-  kind: "commit" | "pr" | "issue";
+  kind: "commit" | "pr" | "issue" | "deployment";
   repo: string;
   unit_key: string;
   ref_id: string;
@@ -12,12 +25,14 @@ export type GitHubRawMetadata = {
   account_label: string;
   state?: string;
   merged?: boolean;
+  environment?: string;
 };
 
 export type CalendarRawMetadata = {
   calendar_id: string;
   event_id: string;
   is_all_day: boolean;
+  meeting_platform?: MeetingPlatform;
   html_link?: string;
   attendee_count?: number;
   account_label: string;
@@ -41,6 +56,8 @@ export type ConnectorResult = {
   activities: NormalizedActivity[];
   removedExternalIds: string[];
   nextCursor: string | null;
+  skippedPausedProjects?: Array<{ projectRef: string; name: string }>;
+  rateLimitedNotice?: string | null;
 };
 
 export class ConnectorRateLimitError extends Error {

@@ -5,26 +5,97 @@ import {
   ConnectorRateLimitError,
   type CalendarRawMetadata,
   type ConnectorResult,
+  type MeetingPlatform,
   type NormalizedActivity,
 } from "./types";
 
 const CALENDAR_ENDPOINT = "https://www.googleapis.com/calendar/v3/calendars";
+const CALENDAR_EVENT_FIELDS =
+  "nextPageToken,items(id,status,summary,description,location,hangoutLink,conferenceData,htmlLink,start,end,attendees(self,responseStatus))";
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const GOOGLE_MEET_URI_RE = /meet\.google\.com\/[a-z-]+/i;
+const ZOOM_URI_RE = /zoom\.us\/(j|my|wc)\//i;
 
-type RawCalendarEvent = {
+export type RawCalendarEventAttendee = {
+  self?: boolean;
+  responseStatus?: string;
+};
+
+export type RawCalendarConferenceData = {
+  conferenceSolution?: {
+    name?: string | null;
+  } | null;
+  entryPoints?: Array<{
+    entryPointType?: string | null;
+    uri?: string | null;
+  }> | null;
+};
+
+export type RawCalendarEvent = {
   id?: string;
   status?: string;
   summary?: string;
+  description?: string;
+  location?: string;
+  hangoutLink?: string;
+  conferenceData?: RawCalendarConferenceData | null;
   htmlLink?: string;
   start?: { dateTime?: string; date?: string };
   end?: { dateTime?: string; date?: string };
-  attendees?: unknown[];
+  attendees?: RawCalendarEventAttendee[];
 };
 
 type RawCalendarListResponse = {
   items?: RawCalendarEvent[];
   nextPageToken?: string;
 };
+
+/**
+ * Infers the meeting platform (`google_meet`, `zoom`, or `other`) from calendar event
+ * conference metadata and meeting links without persisting raw location or description text.
+ */
+export function detectMeetingPlatform(event: RawCalendarEvent): MeetingPlatform {
+  const solutionName = event.conferenceData?.conferenceSolution?.name ?? "";
+  if (/google\s*meet/i.test(solutionName)) return "google_meet";
+  if (/zoom/i.test(solutionName)) return "zoom";
+
+  const entryUris = (event.conferenceData?.entryPoints ?? [])
+    .map((ep) => ep?.uri)
+    .filter((uri): uri is string => typeof uri === "string" && uri.length > 0);
+  const structuredLinks = [event.hangoutLink, ...entryUris].filter(
+    (val): val is string => typeof val === "string" && val.length > 0
+  );
+
+  if (structuredLinks.some((uri) => GOOGLE_MEET_URI_RE.test(uri))) {
+    return "google_meet";
+  }
+  if (structuredLinks.some((uri) => ZOOM_URI_RE.test(uri))) {
+    return "zoom";
+  }
+
+  const textFields = [event.location, event.description].filter(
+    (val): val is string => typeof val === "string" && val.length > 0
+  );
+  if (textFields.some((val) => GOOGLE_MEET_URI_RE.test(val))) {
+    return "google_meet";
+  }
+  if (textFields.some((val) => ZOOM_URI_RE.test(val))) {
+    return "zoom";
+  }
+
+  return "other";
+}
+
+function isSelfDeclined(event: RawCalendarEvent): boolean {
+  if (!Array.isArray(event.attendees)) return false;
+  return event.attendees.some(
+    (attendee) =>
+      attendee &&
+      typeof attendee === "object" &&
+      attendee.self === true &&
+      attendee.responseStatus === "declined"
+  );
+}
 
 function parseAllDayUtcDate(date: string): Date | null {
   if (!ISO_DATE_RE.test(date)) return null;
@@ -64,10 +135,12 @@ function normalizeCalendarEvent(
     ? item.summary.trim()
     : "Agenda tanpa judul";
   const externalUrl = typeof item.htmlLink === "string" ? item.htmlLink : null;
+  const meetingPlatform = detectMeetingPlatform(item);
   const metadata: CalendarRawMetadata = {
     calendar_id: calendarId,
     event_id: eventId,
     is_all_day: isAllDay,
+    meeting_platform: meetingPlatform,
     ...(externalUrl ? { html_link: externalUrl } : {}),
     attendee_count: Array.isArray(item.attendees) ? item.attendees.length : 0,
     account_label: accountLabel,
@@ -114,10 +187,7 @@ export async function fetchCalendarActivities(opts: {
     url.searchParams.set("orderBy", "startTime");
     url.searchParams.set("showDeleted", "true");
     url.searchParams.set("maxResults", "250");
-    url.searchParams.set(
-      "fields",
-      "nextPageToken,items(id,status,summary,htmlLink,start,end,attendees(self))"
-    );
+    url.searchParams.set("fields", CALENDAR_EVENT_FIELDS);
     if (opts.timeMin) url.searchParams.set("timeMin", new Date(opts.timeMin).toISOString());
     if (opts.timeMax) url.searchParams.set("timeMax", new Date(opts.timeMax).toISOString());
     const seenPageTokens = new Set<string>();
@@ -164,7 +234,7 @@ export async function fetchCalendarActivities(opts: {
         const externalId = `event:${encodeURIComponent(calendarId)}:${item.id}`;
         if (item.status === "cancelled") {
           removedExternalIds.push(externalId);
-        } else {
+        } else if (!isSelfDeclined(item)) {
           const activity = normalizeCalendarEvent(item, item.id, externalId, calendarId, opts.accountLabel);
           if (activity) activities.push(activity);
         }

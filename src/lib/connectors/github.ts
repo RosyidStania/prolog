@@ -196,6 +196,24 @@ type RawGitHubIssueOrPr = {
   };
 };
 
+type RawGitHubDeployment = {
+  id?: number;
+  ref?: string;
+  environment?: string;
+  html_url?: string | null;
+  created_at?: string;
+  updated_at?: string;
+};
+
+type RawGitHubDeploymentStatus = {
+  state?: string;
+  environment_url?: string | null;
+  target_url?: string | null;
+  log_url?: string | null;
+  created_at?: string;
+  updated_at?: string;
+};
+
 export async function fetchGitHubActivities(opts: {
   accessToken: string;
   allowedRepos: readonly string[];
@@ -203,6 +221,7 @@ export async function fetchGitHubActivities(opts: {
   accountLabel?: string | null;
   since?: Date | string | null;
   until?: Date | string | null;
+  includeDeploymentsFallback?: boolean;
   fetchImpl?: typeof fetch;
   sleepImpl?: (ms: number) => Promise<void>;
   nowMs?: () => number;
@@ -230,6 +249,7 @@ export async function fetchGitHubActivities(opts: {
   const loginKey = accountLogin.toLowerCase();
   const cursor = new Date(nowMs()).toISOString();
   const sinceIso = opts.since ? new Date(opts.since).toISOString() : null;
+  const sinceMs = sinceIso ? Date.parse(sinceIso) : null;
   const untilIso = opts.until ? new Date(opts.until).toISOString() : cursor;
   const boundary = untilIso < cursor ? untilIso : cursor;
   const upperBound = Date.parse(boundary);
@@ -357,6 +377,116 @@ export async function fetchGitHubActivities(opts: {
       }
 
       nextIssuesUrl = page.nextUrl;
+    }
+
+    // 3. Optional Deployments fallback when Vercel is not connected (metadata-only)
+    if (opts.includeDeploymentsFallback) {
+      const deploymentsUrl = new URL(
+        `${GITHUB_API_ORIGIN}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/deployments`
+      );
+      deploymentsUrl.searchParams.set("per_page", "20");
+
+      const deployPage = await fetchGitHubJsonPage({
+        url: deploymentsUrl.toString(),
+        accessToken: opts.accessToken,
+        fetchImpl,
+        sleepImpl,
+        nowMs,
+        maxRateLimitRetries,
+      });
+
+      for (const raw of deployPage.data as RawGitHubDeployment[]) {
+        if (
+          !raw ||
+          typeof raw.id !== "number" ||
+          !Number.isSafeInteger(raw.id) ||
+          raw.id <= 0
+        ) {
+          continue;
+        }
+        const deployDateStr = raw.updated_at ?? raw.created_at;
+        const deployTime = deployDateStr ? new Date(deployDateStr) : null;
+        if (deployTime && !Number.isNaN(deployTime.getTime())) {
+          if (sinceMs !== null && deployTime.getTime() < sinceMs) continue;
+          if (deployTime.getTime() > upperBound) continue;
+        }
+
+        const statusesUrl = new URL(
+          `${GITHUB_API_ORIGIN}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/deployments/${raw.id}/statuses`
+        );
+        statusesUrl.searchParams.set("per_page", "1");
+
+        const statusesPage = await fetchGitHubJsonPage({
+          url: statusesUrl.toString(),
+          accessToken: opts.accessToken,
+          fetchImpl,
+          sleepImpl,
+          nowMs,
+          maxRateLimitRetries,
+        });
+
+        const latestStatus = (
+          statusesPage.data as RawGitHubDeploymentStatus[]
+        )[0];
+        const fallbackDateStr =
+          deployDateStr ?? latestStatus?.updated_at ?? latestStatus?.created_at;
+        if (!fallbackDateStr) continue;
+        const occurredAt = new Date(fallbackDateStr);
+        if (
+          Number.isNaN(occurredAt.getTime()) ||
+          occurredAt.getTime() > upperBound ||
+          (sinceMs !== null && occurredAt.getTime() < sinceMs)
+        ) {
+          continue;
+        }
+
+        const environment =
+          typeof raw.environment === "string" && raw.environment.trim()
+            ? raw.environment.trim()
+            : "production";
+        const state =
+          typeof latestStatus?.state === "string" && latestStatus.state.trim()
+            ? latestStatus.state.trim()
+            : "pending";
+        const externalUrl =
+          [
+            latestStatus?.environment_url,
+            latestStatus?.target_url,
+            latestStatus?.log_url,
+            raw.html_url,
+          ].find(
+            (candidate): candidate is string =>
+              typeof candidate === "string" && /^https?:\/\//i.test(candidate)
+          ) ?? null;
+        const refSuffix =
+          typeof raw.ref === "string" && raw.ref.trim()
+            ? ` (${raw.ref.trim()})`
+            : "";
+        const title = truncateCommitMessage(`Deploy ${environment}${refSuffix}`);
+        const metadata: GitHubRawMetadata = {
+          kind: "deployment",
+          repo,
+          unit_key: repo.toLowerCase(),
+          ref_id: String(raw.id),
+          html_url: externalUrl,
+          account_label: accountLabel,
+          environment,
+          state,
+        };
+
+        activities.push({
+          source: "github",
+          category: "deployment",
+          externalId: `deploy:${repo}:${raw.id}`,
+          title,
+          summary: `Deployment #${raw.id} (${environment} · ${state}) pada ${repo}`,
+          occurredAt,
+          endedAt: null,
+          durationMinutes: 0,
+          externalUrl,
+          metadata,
+        });
+      }
     }
   }
 
