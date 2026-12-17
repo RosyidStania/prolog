@@ -143,7 +143,7 @@ describe("Demo account auth reliability, cookie clearing, auto-heal & concurrenc
       .select({ status: linkedAccounts.status })
       .from(linkedAccounts)
       .where(eq(linkedAccounts.userId, demoUser.id));
-    expect(healedAccounts).toHaveLength(2);
+    expect(healedAccounts).toHaveLength(4);
     expect(healedAccounts.every((acc) => acc.status === "connected")).toBe(true);
 
     // Also auto-heals if a demo linked account row was unlinked/deleted
@@ -160,7 +160,7 @@ describe("Demo account auth reliability, cookie clearing, auto-heal & concurrenc
       .select({ status: linkedAccounts.status })
       .from(linkedAccounts)
       .where(eq(linkedAccounts.userId, demoUser.id));
-    expect(restoredAccounts).toHaveLength(2);
+    expect(restoredAccounts).toHaveLength(4);
     expect(restoredAccounts.every((acc) => acc.status === "connected")).toBe(true);
   });
 
@@ -188,7 +188,7 @@ describe("Demo account auth reliability, cookie clearing, auto-heal & concurrenc
       .select({ status: linkedAccounts.status })
       .from(linkedAccounts)
       .where(eq(linkedAccounts.userId, demoUser.id));
-    expect(accounts).toHaveLength(2);
+    expect(accounts).toHaveLength(4);
     expect(accounts.every((acc) => acc.status === "connected")).toBe(true);
   });
 

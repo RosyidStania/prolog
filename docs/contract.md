@@ -2,7 +2,7 @@
 
 Dokumen ini mengunci kontrak teknis Sprint 0 (`S0-Foundation`) untuk aplikasi **Prolog — SDG Digital Wellbeing Internship Log** berbasis **Next.js 16 App Router (TypeScript) + Supabase (PostgreSQL, Auth, RLS, `pg_cron`/`pg_net`) + Drizzle ORM + ExcelJS + Tailwind CSS v4 (*Calm Productivity & Data Dashboard*)**.
 
-Referensi utama: [BRD.md](BRD.md) *(Final v3.0)* · [PRD.md](PRD.md) *(Final v1.0)* · [ARCHITECTURE.md](ARCHITECTURE.md) *(Final v1.0)*.
+Referensi utama: [BRD.md](BRD.md) *(Final v3.0)* · [PRD.md](PRD.md) *(Final v1.0)* · [ARCHITECTURE.md](ARCHITECTURE.md) *(Final v1.0)* · [brd-v2.md](brd-v2.md) · [prd-v2.md](prd-v2.md) · [architecture-v2.md](architecture-v2.md) · [google-drive-picker-migration.md](google-drive-picker-migration.md).
 
 ---
 
@@ -25,7 +25,7 @@ Referensi utama: [BRD.md](BRD.md) *(Final v3.0)* · [PRD.md](PRD.md) *(Final v1.
 ```mermaid
 erDiagram
   users ||--o| internships : "1:1 profil magang & format prodi"
-  users ||--o{ linked_accounts : "1:N akun OAuth GitHub/Google"
+  users ||--o{ linked_accounts : "1:N akun OAuth/PAT (github, google, vercel, supabase, jira, zoom)"
   users ||--o{ sync_states : "1:N kursor & lock sync"
   users ||--o{ activities : "1:N metadata aktivitas"
   users ||--o{ draft_entries : "1:N draf harian"
@@ -39,10 +39,10 @@ erDiagram
 ### Constraint & Kolom Kunci
 - `users`: `draft_grouping_mode` (`aggregated` | `individual`, default `aggregated`), `last_manual_sync_at` (throttle 1×/menit), tanpa kolom `role`/`mentor_id`.
 - `internships`: `UNIQUE(user_id)`, `custom_fields` (JSONB maks. 10 variabel header prodi), `export_template` (JSONB urutan/visibilitas/label kolom).
-- `linked_accounts`: `access_token_encrypted` & `refresh_token_encrypted` (AES-256-GCM), `account_label`, `allowlisted_repos` (JSONB), `source_config` (JSONB `9route`: `calendar_enabled`, `selected_calendar_ids`, `drive_enabled`, `selected_drive_folder_ids`).
-- `sync_states`: `cursor_token`, `locked_until` (atomic lock +60 menit untuk batching `pg_cron`), index `(status, last_synced_at)` untuk seleksi batch maks. 5 akun.
-- `activities`: `UNIQUE(user_id, source, external_id)` untuk idempotent upsert; `source` enum (`github | calendar | drive | manual`, menolak `gmail`); `draft_entry_id` (`ON DELETE SET NULL`); `is_duration_estimated` (Opsi 3b).
-- `draft_entries`: `summary`, `impact`, `is_duration_estimated`, `source_item_count`, `has_density_flag`, `density_flag_reasons` (Opsi 5a), index `(user_id, entry_date, status)`.
+- `linked_accounts`: `provider` (`github | google | vercel | supabase | jira | zoom`), `access_token_encrypted` & `refresh_token_encrypted` (AES-256-GCM), `account_label`, `allowlisted_repos` (JSONB), `source_config` (JSONB `ProviderSourceConfig` discriminated union untuk `google`, `vercel`, `supabase`, `jira`).
+- `sync_states`: `source` (`github | calendar | drive | vercel | supabase | jira`), `cursor_token`, `locked_until` (atomic lock +60 menit untuk batching `pg_cron`), `error_message` (termasuk notice non-blocking proyek Supabase terjeda), index `(status, last_synced_at)` untuk seleksi batch maks. 5 akun.
+- `activities`: `UNIQUE(user_id, source, external_id)` untuk idempotent upsert; `source` enum (`github | calendar | drive | vercel | supabase | jira | zoom | extension | manual`, menolak `gmail`); `category` enum (`coding | meeting | document | deployment | planning | manual`); `draft_entry_id` (`ON DELETE SET NULL`); `is_duration_estimated` (Opsi 3b).
+- `draft_entries`: `category` enum (6 nilai), `source` enum (9 nilai), `summary`, `impact`, `is_duration_estimated`, `source_item_count`, `has_density_flag`, `density_flag_reasons` (Opsi 5a), index `(user_id, entry_date, status)`.
 - `reports`: `title` (AES-256-GCM), `period_start`, `period_end`, `entry_count`, `filename` (`logbook-magang-<start>-sd-<end>.xlsx`), `status` (`completed | failed`).
 - `wellbeing_signals`: `UNIQUE(user_id, signal_date)`, `density_score` (`0..3`), `triggered_rules` & `reasons` (1 kalimat netral per aturan), `nudge_dismissed_at`.
 
@@ -54,10 +54,10 @@ erDiagram
 | Layar | Route | Fokus Utama |
 |---|---|---|
 | 1. Onboarding & Tautan Akun | `/onboarding` | Stepper 3 langkah: profil magang, tautan GitHub, tautan Google Calendar, opsi `'Lewati dulu'` |
-| 2. Draf Hari Ini | `/drafts/today` | Mode Agregasi (default) vs 1:1, 4 kategori (`Coding`, `Rapat`, `Dokumen`, `Manual`), flag amber (Opsi 5a), `A`/`E`/`X`, `+ Aktivitas` (≤ 3 field) |
-| 3. Ringkasan Mingguan | `/summary/weekly` | Grafik timeline 7 hari (Recharts + tabel `sr-only`), panel Sinyal Kepadatan *amber*, banner *nudge* tanpa penalti |
-| 4. Logbook DataTable & Export | `/reports` | DataTable draf `accepted` (filter SQL + search pasca-dekripsi), panel `Sesuaikan Format Prodi`, export 1-klik `.xlsx` (ExcelJS) & riwayat |
-| 5. Pengaturan & Allowlist | `/settings/internship` | Profil magang, variabel header `custom_fields`, allowlist repo GitHub, routing sumber Google |
+| 2. Draf Hari Ini | `/drafts/today` | Mode Agregasi (default) vs 1:1, 6 kategori (`Coding`, `Rapat`, `Dokumen`, `Deployment`, `Perencanaan`, `Manual`), label platform granular, notice Supabase terjeda, flag amber (Opsi 5a), `A`/`E`/`X`, `+ Aktivitas` |
+| 3. Ringkasan Mingguan | `/summary/weekly` | Grafik timeline bertumpuk 6 sumber inti + Manual (Recharts + tabel `sr-only`), panel Sinyal Kepadatan *amber*, banner *nudge* tanpa penalti |
+| 4. Logbook DataTable & Export | `/reports` | DataTable draf `accepted` (filter SQL 6 kategori/9 sumber + search pasca-dekripsi), panel `Sesuaikan Format Prodi`, export 1-klik `.xlsx` (ExcelJS) & riwayat |
+| 5. Pengaturan & Allowlist | `/settings/internship` | Profil magang, variabel header `custom_fields`, allowlist repo GitHub, routing sumber Google, Vercel, Supabase, dan Jira Cloud (+ PAT opsional) |
 | Dev Tokens (QA) | `/dev/tokens` | Audit kontras Light/Dark WCAG 2.2 AA (`≥ 4.5:1`) & 4 token status kartu |
 
 ### Route Handlers (`/api/*` & `/auth/callback`)
@@ -66,7 +66,15 @@ erDiagram
 | `/auth/callback` | `GET` | S1 | Callback PKCE/OAuth Supabase Auth (Opsi A) |
 | `/api/health` | `GET` | S0 | Cek koneksi PostgreSQL (`SELECT 1`); dipakai keep-alive 3 harian |
 | `/api/oauth/github/{connect,callback}` | `GET` | S1 | GitHub OAuth App (`read:user public_repo read:org`, Stretch opt-in `repo`) + CSRF `state` |
-| `/api/oauth/google/{connect,callback}` | `GET` | S1 | Google OAuth (`calendar.readonly`, Stretch `drive.metadata.readonly`, **0 `gmail.*`**) |
+| `/api/oauth/google/{connect,callback}` | `GET` | S1 | Google OAuth (`calendar.readonly`, `drive.metadata.readonly` Testing / `drive.file` publik, **0 `gmail.*`**) |
+| `/api/oauth/vercel/{start,connect,callback}` | `GET` | v2.0 | Vercel OAuth (`openid email profile offline_access`) + CSRF `state` |
+| `/api/oauth/supabase/{start,connect,callback}` | `GET` | v2.0 | Supabase Management API OAuth dengan PKCE `S256` & HTTP Basic Auth token exchange |
+| `/api/oauth/jira/{start,connect,callback}` | `GET` | v2.0 | Jira Cloud OAuth 2.0 3LO (`read:jira-work read:jira-user offline_access`) |
+| `/api/linked-accounts` | `GET`/`PATCH` | v2.0 | Daftar akun & simpan `source_config` discriminated union (`google`, `vercel`, `supabase`, `jira`) |
+| `/api/linked-accounts/token` | `POST` | v2.0 | Tautan Personal Access Token terenkripsi AES-256-GCM untuk Vercel/Supabase |
+| `/api/providers/{vercel,supabase,jira}/resources` | `GET` | v2.0 | Daftar project/site Jira Cloud, Vercel, Supabase (isolasi error per site & flag proyek terjeda) |
+| `/api/webhooks/zoom` | `POST` | v2.1 | Webhook Zoom (`endpoint.url_validation` CRC + `x-zm-signature` HMAC-SHA256 + `meeting.*`) |
+| `/api/ingest/extension` | `POST` | v2.1 | Ingest metadata-only browser extension (sesi atau `X-Extension-Ingest-Secret`, skema `.strict()`) |
 | `/api/cron/sync` | `POST` | S2 | Dipanggil `pg_cron`+`pg_net` (`Authorization: Bearer <CRON_SECRET>`), batch maks. 5 akun + lock 60 mnt |
 | `/api/sync` | `POST` | S2 | Pemicu sync manual (throttle `users.last_manual_sync_at` 1×/mnt → `429`), non-blocking via `after()` |
 | `/api/sync/status` | `GET` | S2 | Status `sync_states` milik mahasiswa untuk polling client ringan |

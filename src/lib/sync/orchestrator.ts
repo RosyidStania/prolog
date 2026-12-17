@@ -15,7 +15,7 @@ import {
   type VercelSourceConfig,
 } from "@/db";
 import { fetchCalendarActivities } from "@/lib/connectors/calendar";
-import { fetchDriveActivities, saveDriveSyncCursor } from "@/lib/connectors/drive";
+import { fetchDriveActivities } from "@/lib/connectors/drive";
 import { fetchGitHubActivities } from "@/lib/connectors/github";
 import { fetchJiraActivities } from "@/lib/connectors/jira";
 import { fetchSupabaseActivities } from "@/lib/connectors/supabase";
@@ -549,15 +549,6 @@ async function executeSourceConnector(
             );
           })
         : res.activities;
-
-    if (res.nextCursor) {
-      await saveDriveSyncCursor(
-        target.userId,
-        res.nextCursor,
-        db,
-        target.linkedAccountId
-      );
-    }
 
     return {
       activities: filteredActivities,
