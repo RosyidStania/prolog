@@ -398,6 +398,99 @@ describe("Sprint 3A: DensitySignal Pure Rule Engine (TC-S3-01..TC-S3-04, AC-5.1)
       "weekend_activity",
     ]);
   });
+
+  it("includes deployment and planning activities in daily_duration_exceeded, short_break_gaps, after_hours_activity, and weekend_activity", () => {
+    // 1. Weekday: deployment + planning exceed daily limit, share <15m break gap, and run past 22:00
+    const weekday = evaluateDailyDensitySignal({
+      workDate: "2026-12-04", // Friday
+      timezone: "Asia/Jakarta",
+      targetHoursPerWeek: 35, // 420m daily limit
+      activities: [
+        {
+          id: "dep-1",
+          draftEntryId: "draft-dep-1",
+          category: "deployment",
+          startedAt: new Date("2026-12-04T09:00:00+07:00"),
+          endedAt: new Date("2026-12-04T12:00:00+07:00"),
+          durationMinutes: 180,
+        },
+        {
+          id: "plan-1",
+          draftEntryId: "draft-plan-1",
+          category: "planning",
+          startedAt: new Date("2026-12-04T12:10:00+07:00"), // 10m gap -> short_break_gaps
+          endedAt: new Date("2026-12-04T16:10:00+07:00"),
+          durationMinutes: 240,
+        },
+        {
+          id: "dep-late",
+          draftEntryId: "draft-dep-late",
+          category: "deployment",
+          startedAt: new Date("2026-12-04T22:15:00+07:00"),
+          endedAt: null,
+          durationMinutes: 15, // total 435m > 420m
+        },
+      ],
+    });
+
+    expect(weekday.totalMinutes).toBe(435);
+    expect(weekday.score).toBe(3);
+    expect(weekday.triggeredRules.map((r) => r.code)).toEqual([
+      "daily_duration_exceeded",
+      "short_break_gaps",
+      "after_hours_activity",
+    ]);
+    expect(weekday.flaggedDraftIds["draft-dep-1"]).toEqual(
+      expect.arrayContaining(["Durasi harian", "Jeda singkat"])
+    );
+    expect(weekday.flaggedDraftIds["draft-plan-1"]).toEqual(
+      expect.arrayContaining(["Durasi harian", "Jeda singkat"])
+    );
+    expect(weekday.flaggedDraftIds["draft-dep-late"]).toEqual(
+      expect.arrayContaining(["Durasi harian", "Lewat 22:00"])
+    );
+
+    // 2. Weekend: Saturday deployment & Sunday planning trigger weekend_activity
+    const satDeploy = evaluateDailyDensitySignal({
+      workDate: "2026-12-05",
+      timezone: "Asia/Jakarta",
+      targetHoursPerWeek: 40,
+      activities: [
+        {
+          id: "sat-dep",
+          draftEntryId: "draft-sat-dep",
+          category: "deployment",
+          startedAt: new Date("2026-12-05T11:00:00+07:00"),
+          endedAt: new Date("2026-12-05T11:10:00+07:00"),
+          durationMinutes: 10,
+        },
+      ],
+    });
+    expect(satDeploy.triggeredRules.map((r) => r.code)).toEqual([
+      "weekend_activity",
+    ]);
+    expect(satDeploy.flaggedDraftIds["draft-sat-dep"]).toEqual(["Akhir pekan"]);
+
+    const sunPlan = evaluateDailyDensitySignal({
+      workDate: "2026-12-06",
+      timezone: "Asia/Jakarta",
+      targetHoursPerWeek: 40,
+      activities: [
+        {
+          id: "sun-plan",
+          draftEntryId: "draft-sun-plan",
+          category: "planning",
+          startedAt: new Date("2026-12-06T15:00:00+07:00"),
+          endedAt: new Date("2026-12-06T15:45:00+07:00"),
+          durationMinutes: 45,
+        },
+      ],
+    });
+    expect(sunPlan.triggeredRules.map((r) => r.code)).toEqual([
+      "weekend_activity",
+    ]);
+    expect(sunPlan.flaggedDraftIds["draft-sun-plan"]).toEqual(["Akhir pekan"]);
+  });
 });
 
 describe("Sprint 3A: Wellbeing DB Persistence & Opsi 5a Card Flag Sync", () => {

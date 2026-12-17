@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import {
   activities,
   draftEntries,
@@ -24,6 +24,14 @@ interface ActivityRow extends DurationEstimableActivity {
   titleCipherOrPlain: string;
 }
 
+const AGGREGATABLE_SOURCES = new Set<ActivitySource>([
+  "github",
+  "drive",
+  "vercel",
+  "supabase",
+  "jira",
+]);
+
 function decryptTitleSafe(raw: string): string {
   try {
     return decryptSensitiveText(raw);
@@ -32,62 +40,192 @@ function decryptTitleSafe(raw: string): string {
   }
 }
 
+function formatSummaryWithDetails(
+  prefix: string,
+  details: readonly string[]
+): string {
+  if (details.length === 0) {
+    return prefix.slice(0, 495);
+  }
+  const fullSummary = `${prefix}: ${details.join("; ")}`;
+  return fullSummary.length <= 495
+    ? fullSummary
+    : `${fullSummary.slice(0, 494).trimEnd()}…`;
+}
+
+function escapeLikeWithBang(value: string): string {
+  return value.replace(/[!%_]/g, (ch) => `!${ch}`);
+}
+
+function buildSingleItemDraftCopy(
+  item: ActivityRow,
+  durationMinutes: number
+): { title: string; summary: string } {
+  const decryptedTitle =
+    decryptTitleSafe(item.titleCipherOrPlain).trim() || "Aktivitas";
+  const meta = item.rawMetadata ?? {};
+
+  if (item.source === "github") {
+    const repo = typeof meta.repo === "string" ? meta.repo : "repository";
+    const kind = meta.kind;
+    const refId = typeof meta.ref_id === "string" ? meta.ref_id : "";
+    const env = typeof meta.environment === "string" ? meta.environment : "";
+    const state = typeof meta.state === "string" ? meta.state : "";
+    const summary =
+      kind === "pr"
+        ? `Pull Request #${refId} di ${repo}`
+        : kind === "issue"
+          ? `Issue #${refId} di ${repo}`
+          : kind === "deployment"
+            ? `Deployment${env ? ` ${env}` : ""}${state ? ` (${state})` : ""} pada ${repo}`
+            : `Commit pada ${repo}`;
+    return { title: decryptedTitle.slice(0, 140), summary };
+  }
+
+  if (item.source === "calendar") {
+    const isAllDay = meta.is_all_day === true;
+    const platform = meta.meeting_platform;
+    const platformLabel =
+      platform === "google_meet"
+        ? "Google Meet"
+        : platform === "zoom"
+          ? "Zoom"
+          : null;
+    const summary = isAllDay
+      ? platformLabel
+        ? `Agenda ${platformLabel} sepanjang hari`
+        : "Agenda sepanjang hari"
+      : platformLabel
+        ? `Rapat ${platformLabel} ${durationMinutes} menit`
+        : `Rapat ${durationMinutes} menit`;
+    return { title: decryptedTitle.slice(0, 140), summary };
+  }
+
+  if (item.source === "drive") {
+    const docKind = meta.doc_kind;
+    const summary =
+      docKind === "google_docs"
+        ? `Perubahan Google Docs: ${decryptedTitle.slice(0, 120)}`
+        : docKind === "google_sheets"
+          ? `Perubahan Google Sheets: ${decryptedTitle.slice(0, 120)}`
+          : `Perubahan dokumen: ${decryptedTitle.slice(0, 120)}`;
+    return { title: decryptedTitle.slice(0, 140), summary };
+  }
+
+  if (item.source === "vercel") {
+    const projectName =
+      (typeof meta.project_name === "string" && meta.project_name.trim()) ||
+      (typeof meta.project_id === "string" && meta.project_id.trim()) ||
+      "proyek Vercel";
+    if (meta.kind === "deployment") {
+      const targetLabel =
+        meta.target === "production"
+          ? "Production"
+          : typeof meta.target === "string" && meta.target
+            ? meta.target
+            : "Preview";
+      const stateLabel =
+        typeof meta.state === "string" && meta.state ? ` ${meta.state}` : "";
+      return {
+        title: decryptedTitle.slice(0, 140),
+        summary: `Deployment Vercel${stateLabel} (${targetLabel}) pada ${projectName}`,
+      };
+    }
+    return {
+      title: decryptedTitle.slice(0, 140),
+      summary: `Aktivitas setup Vercel pada ${projectName}: ${decryptedTitle.slice(0, 120)}`,
+    };
+  }
+
+  if (item.source === "supabase") {
+    const projectName =
+      (typeof meta.project_name === "string" && meta.project_name.trim()) ||
+      (typeof meta.project_ref === "string" && meta.project_ref.trim()) ||
+      "proyek Supabase";
+    const summary =
+      meta.kind === "migration"
+        ? `Migrasi database Supabase pada ${projectName}: ${decryptedTitle.slice(0, 120)}`
+        : meta.kind === "edge_function"
+          ? `Deploy Edge Function Supabase pada ${projectName}: ${decryptedTitle.slice(0, 120)}`
+          : meta.kind === "ddl_log"
+            ? `Query DDL Supabase pada ${projectName}: ${
+                typeof meta.ddl_command === "string" && meta.ddl_command
+                  ? meta.ddl_command
+                  : decryptedTitle.slice(0, 120)
+              }`
+            : `Aktivitas Supabase pada ${projectName}`;
+    return { title: decryptedTitle.slice(0, 140), summary };
+  }
+
+  if (item.source === "jira") {
+    const issueKey =
+      (typeof meta.issue_key === "string" && meta.issue_key.trim()) ||
+      "tiket Jira";
+    if (meta.kind === "worklog") {
+      return {
+        title: decryptedTitle.slice(0, 140),
+        summary: `Worklog ${durationMinutes} menit pada tiket Jira ${issueKey}`,
+      };
+    }
+    const fromVal =
+      typeof meta.from_value === "string" ? meta.from_value.trim() : "";
+    const toVal = typeof meta.to_value === "string" ? meta.to_value.trim() : "";
+    const transition =
+      fromVal && toVal
+        ? `: ${fromVal} → ${toVal}`
+        : toVal
+          ? `: ${toVal}`
+          : "";
+    return {
+      title: decryptedTitle.slice(0, 140),
+      summary: `Perubahan status tiket Jira ${issueKey}${transition}`,
+    };
+  }
+
+  if (item.source === "zoom") {
+    return {
+      title: decryptedTitle.slice(0, 140),
+      summary: `Rapat Zoom (${durationMinutes} menit)`,
+    };
+  }
+
+  if (item.source === "extension") {
+    return {
+      title: decryptedTitle.slice(0, 140),
+      summary: `Aktivitas browser extension (${durationMinutes} menit)`,
+    };
+  }
+
+  return {
+    title: decryptedTitle.slice(0, 140),
+    summary: `Aktivitas manual (${durationMinutes} menit)`,
+  };
+}
+
 function buildAggregatedDraftCopy(
   items: readonly ActivityRow[],
   durationMinutes: number
 ): { title: string; summary: string } {
   if (items.length === 1) {
-    const item = items[0];
-    const decryptedTitle = decryptTitleSafe(item.titleCipherOrPlain).trim() || "Aktivitas";
-    const meta = item.rawMetadata ?? {};
-
-    if (item.source === "github") {
-      const repo = typeof meta.repo === "string" ? meta.repo : "repository";
-      const kind = meta.kind;
-      const refId = typeof meta.ref_id === "string" ? meta.ref_id : "";
-      const summary =
-        kind === "pr"
-          ? `Pull Request #${refId} di ${repo}`
-          : kind === "issue"
-            ? `Issue #${refId} di ${repo}`
-            : `Commit pada ${repo}`;
-      return { title: decryptedTitle.slice(0, 140), summary };
-    }
-
-    if (item.source === "calendar") {
-      const isAllDay = meta.is_all_day === true;
-      return {
-        title: decryptedTitle.slice(0, 140),
-        summary: isAllDay ? "Agenda sepanjang hari" : `Rapat ${durationMinutes} menit`,
-      };
-    }
-
-    if (item.source === "drive") {
-      return {
-        title: decryptedTitle.slice(0, 140),
-        summary: `Perubahan dokumen: ${decryptedTitle.slice(0, 120)}`,
-      };
-    }
-
-    return {
-      title: decryptedTitle.slice(0, 140),
-      summary: `Aktivitas manual (${durationMinutes} menit)`,
-    };
+    return buildSingleItemDraftCopy(items[0], durationMinutes);
   }
 
   const first = items[0];
   const meta = first.rawMetadata ?? {};
 
   if (first.source === "github") {
-    const repo = typeof meta.repo === "string" && meta.repo ? meta.repo : "repository GitHub";
+    const repo =
+      typeof meta.repo === "string" && meta.repo ? meta.repo : "repository GitHub";
     let commits = 0;
     let prs = 0;
     let issues = 0;
+    let deployments = 0;
     const itemTitles: string[] = [];
     for (const item of items) {
       const kind = item.rawMetadata?.kind;
       if (kind === "pr") prs += 1;
       else if (kind === "issue") issues += 1;
+      else if (kind === "deployment") deployments += 1;
       else commits += 1;
 
       const t = decryptTitleSafe(item.titleCipherOrPlain).trim();
@@ -97,37 +235,129 @@ function buildAggregatedDraftCopy(
     if (commits > 0) parts.push(`${commits} commit`);
     if (prs > 0) parts.push(`${prs} PR`);
     if (issues > 0) parts.push(`${issues} issue`);
+    if (deployments > 0) parts.push(`${deployments} deployment`);
 
     const prefix = `${parts.join(", ")} pada ${repo}`;
-    if (itemTitles.length === 0) {
-      return {
-        title: repo.slice(0, 140),
-        summary: prefix,
-      };
-    }
-
-    const joinedTitles = itemTitles.join("; ");
-    const fullSummary = `${prefix}: ${joinedTitles}`;
-    const trimmedSummary =
-      fullSummary.length <= 495
-        ? fullSummary
-        : `${fullSummary.slice(0, 494).trimEnd()}…`;
-
     return {
       title: repo.slice(0, 140),
-      summary: trimmedSummary,
+      summary: formatSummaryWithDetails(prefix, itemTitles),
     };
   }
 
   if (first.source === "drive") {
-    const fileName = decryptTitleSafe(first.titleCipherOrPlain).trim() || "Dokumen Google Drive";
+    const fileName =
+      decryptTitleSafe(first.titleCipherOrPlain).trim() || "Dokumen Google Drive";
+    const docKind = meta.doc_kind;
+    const platformLabel =
+      docKind === "google_docs"
+        ? "Google Docs"
+        : docKind === "google_sheets"
+          ? "Google Sheets"
+          : null;
     return {
       title: fileName.slice(0, 140),
-      summary: `${items.length} pembaruan pada ${fileName}`,
+      summary: platformLabel
+        ? `${items.length} pembaruan ${platformLabel} pada ${fileName}`
+        : `${items.length} pembaruan pada ${fileName}`,
     };
   }
 
-  const fallbackTitle = decryptTitleSafe(first.titleCipherOrPlain).trim() || "Aktivitas";
+  if (first.source === "vercel") {
+    const projectName =
+      (typeof meta.project_name === "string" && meta.project_name.trim()) ||
+      (typeof meta.project_id === "string" && meta.project_id.trim()) ||
+      "Proyek Vercel";
+    let deploys = 0;
+    let setups = 0;
+    const itemTitles: string[] = [];
+    for (const item of items) {
+      if (item.rawMetadata?.kind === "deployment") deploys += 1;
+      else setups += 1;
+      const t = decryptTitleSafe(item.titleCipherOrPlain).trim();
+      if (t) itemTitles.push(t);
+    }
+    const parts: string[] = [];
+    if (deploys > 0) parts.push(`${deploys} deployment`);
+    if (setups > 0) parts.push(`${setups} aktivitas setup`);
+    const prefix = `${parts.join(", ")} Vercel pada ${projectName}`;
+    return {
+      title: projectName.slice(0, 140),
+      summary: formatSummaryWithDetails(prefix, itemTitles),
+    };
+  }
+
+  if (first.source === "supabase") {
+    const projectName =
+      (typeof meta.project_name === "string" && meta.project_name.trim()) ||
+      (typeof meta.project_ref === "string" && meta.project_ref.trim()) ||
+      "Proyek Supabase";
+    let migrations = 0;
+    let functions = 0;
+    let ddlLogs = 0;
+    let others = 0;
+    const itemTitles: string[] = [];
+    for (const item of items) {
+      const kind = item.rawMetadata?.kind;
+      if (kind === "migration") migrations += 1;
+      else if (kind === "edge_function") functions += 1;
+      else if (kind === "ddl_log") ddlLogs += 1;
+      else others += 1;
+      const t = decryptTitleSafe(item.titleCipherOrPlain).trim();
+      if (t) itemTitles.push(t);
+    }
+    const parts: string[] = [];
+    if (migrations > 0) parts.push(`${migrations} migrasi DB`);
+    if (functions > 0) parts.push(`${functions} Edge Function`);
+    if (ddlLogs > 0) parts.push(`${ddlLogs} log DDL`);
+    if (others > 0) parts.push(`${others} aktivitas`);
+    const prefix = `${parts.join(", ")} Supabase pada ${projectName}`;
+    return {
+      title: projectName.slice(0, 140),
+      summary: formatSummaryWithDetails(prefix, itemTitles),
+    };
+  }
+
+  if (first.source === "jira") {
+    const issueKey =
+      (typeof meta.issue_key === "string" && meta.issue_key.trim()) ||
+      "Tiket Jira";
+    const baseTitle =
+      decryptTitleSafe(first.titleCipherOrPlain).trim() || issueKey;
+    let changelogs = 0;
+    let worklogs = 0;
+    let others = 0;
+    const details: string[] = [];
+    for (const item of items) {
+      const itemMeta = item.rawMetadata ?? {};
+      if (itemMeta.kind === "worklog") {
+        worklogs += 1;
+        details.push(`worklog ${item.durationMinutes} menit`);
+      } else if (itemMeta.kind === "changelog") {
+        changelogs += 1;
+        const fromVal =
+          typeof itemMeta.from_value === "string" ? itemMeta.from_value.trim() : "";
+        const toVal =
+          typeof itemMeta.to_value === "string" ? itemMeta.to_value.trim() : "";
+        if (fromVal && toVal) details.push(`${fromVal} → ${toVal}`);
+        else if (toVal) details.push(toVal);
+      } else {
+        others += 1;
+      }
+    }
+    const parts: string[] = [];
+    if (changelogs > 0) parts.push(`${changelogs} perubahan status`);
+    if (worklogs > 0) parts.push(`${worklogs} worklog`);
+    if (others > 0) parts.push(`${others} pembaruan`);
+    const durationSuffix = worklogs > 0 ? ` (${durationMinutes} menit)` : "";
+    const prefix = `${parts.join(" & ")} pada tiket Jira ${issueKey}${durationSuffix}`;
+    return {
+      title: baseTitle.slice(0, 140),
+      summary: formatSummaryWithDetails(prefix, details),
+    };
+  }
+
+  const fallbackTitle =
+    decryptTitleSafe(first.titleCipherOrPlain).trim() || "Aktivitas";
   return {
     title: fallbackTitle.slice(0, 140),
     summary: `${items.length} aktivitas tercatat`,
@@ -143,6 +373,26 @@ export async function removeCancelledActivities(opts: {
   if (opts.removedExternalIds.length === 0) return 0;
   const db = opts.db ?? getDb();
 
+  const exactIds = Array.from(
+    new Set(opts.removedExternalIds.map((id) => id.trim()).filter(Boolean))
+  );
+  if (exactIds.length === 0) return 0;
+
+  const revPrefixMatchers =
+    opts.source === "drive"
+      ? exactIds
+          .filter((id) => id.startsWith("drive:") && !id.includes(":rev:"))
+          .map(
+            (id) =>
+              sql`${activities.externalId} LIKE ${`${escapeLikeWithBang(id)}:rev:%`} ESCAPE '!'`
+          )
+      : [];
+
+  const externalIdFilter =
+    revPrefixMatchers.length > 0
+      ? or(inArray(activities.externalId, exactIds), ...revPrefixMatchers)
+      : inArray(activities.externalId, exactIds);
+
   const matching = await db
     .select({
       id: activities.id,
@@ -153,7 +403,7 @@ export async function removeCancelledActivities(opts: {
       and(
         eq(activities.userId, opts.userId),
         eq(activities.source, opts.source),
-        inArray(activities.externalId, [...opts.removedExternalIds])
+        externalIdFilter
       )
     );
 
@@ -400,10 +650,13 @@ export async function materializeDraftsForUser(opts: {
       if (list) list.push(mapped);
       else existingLinkedByDraft.set(row.draftEntryId, [mapped]);
 
-      if (mapped.source === "github" || mapped.source === "drive") {
+      if (AGGREGATABLE_SOURCES.has(mapped.source)) {
         const workDate = formatLocalWorkDate(mapped.startedAt, timezone);
         const unitKey = resolveActivityUnitKey(mapped);
-        pendingDraftLookup.set(`${workDate}::${unitKey}`, row.draftEntryId);
+        pendingDraftLookup.set(
+          `${workDate}::${mapped.category}::${unitKey}`,
+          row.draftEntryId
+        );
       }
     }
   }
@@ -423,10 +676,10 @@ export async function materializeDraftsForUser(opts: {
     const workDate = formatLocalWorkDate(item.startedAt, timezone);
     affectedDateSet.add(workDate);
 
-    const isAggregatable = item.source === "github" || item.source === "drive";
+    const isAggregatable = AGGREGATABLE_SOURCES.has(item.source);
     const unitKey = resolveActivityUnitKey(item);
     const bucketKey = isAggregatable
-      ? `${workDate}::${unitKey}`
+      ? `${workDate}::${item.category}::${unitKey}`
       : `single::${item.id}`;
 
     let bucket = buckets.get(bucketKey);
@@ -461,7 +714,9 @@ export async function materializeDraftsForUser(opts: {
       0
     );
     const isDurationEstimated =
-      bucket.source === "github" || bucket.source === "drive";
+      sessions.length > 0
+        ? sessions.some((session) => session.isDurationEstimated)
+        : allItems.some((item) => item.isDurationEstimated);
     const copy = buildAggregatedDraftCopy(allItems, totalDurationMinutes);
     const encryptedTitle = encryptSensitiveText(copy.title);
     const encryptedSummary = encryptSensitiveText(copy.summary);

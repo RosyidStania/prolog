@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { NextRequest } from "next/server";
 import {
@@ -28,7 +28,12 @@ import { SESSION_COOKIE_NAME } from "@/lib/auth";
 import { decryptSensitiveText, encryptToken, isEncryptedPayload } from "@/lib/crypto";
 import { createSessionToken } from "@/lib/session-token";
 import * as orchestrator from "../orchestrator";
-import { runCronSyncBatch, tryAcquireSyncLock } from "../orchestrator";
+import {
+  ensureSyncStatesForUser,
+  processLockedSyncTarget,
+  runCronSyncBatch,
+  tryAcquireSyncLock,
+} from "../orchestrator";
 
 const hasDbUrl = Boolean(process.env.DATABASE_URL?.trim());
 
@@ -661,5 +666,813 @@ describe("Sprint 2B: Sync Orchestrator, Cron Security & Manual Throttle (TC-S2-0
     expect(statesAfter.map((s) => s.status)).toEqual(["idle", "idle"]);
     expect(statesAfter.every((s) => s.lastSyncedAt !== null)).toBe(true);
     expect([ghSync.id, calSync.id]).toHaveLength(2);
+  });
+
+  it("wires ensureSyncStatesForUser and POST /api/sync across all 6 core sources", async () => {
+    const [user] = await db
+      .insert(users)
+      .values({
+        name: "Mahasiswa Multi",
+        email: `v2-sync-${randomUUID().slice(0, 8)}@campus.ac.id`,
+        timezone: "Asia/Jakarta",
+      })
+      .returning();
+    createdUserIds.push(user.id);
+
+    await db.insert(linkedAccounts).values([
+      {
+        userId: user.id,
+        provider: "github",
+        providerUserId: `gh-${randomUUID().slice(0, 6)}`,
+        accountLabel: "@mhs",
+        accessToken: encryptToken("gho_validMulti"),
+        status: "connected",
+      },
+      {
+        userId: user.id,
+        provider: "google",
+        providerUserId: `gg-${randomUUID().slice(0, 6)}`,
+        accountLabel: user.email,
+        accessToken: encryptToken("ya29.validMulti"),
+        sourceConfig: {
+          calendar_enabled: true,
+          selected_calendar_ids: ["primary"],
+          drive_enabled: true,
+          selected_drive_folder_ids: [],
+        },
+        status: "connected",
+      },
+      {
+        userId: user.id,
+        provider: "vercel",
+        providerUserId: `vc-${randomUUID().slice(0, 6)}`,
+        accountLabel: "mhs-vercel",
+        accessToken: encryptToken("vcp_validMulti"),
+        sourceConfig: {
+          selected_vercel_project_ids: [],
+          team_id: null,
+          include_setup_events: true,
+        },
+        status: "connected",
+      },
+      {
+        userId: user.id,
+        provider: "supabase",
+        providerUserId: `sb-${randomUUID().slice(0, 6)}`,
+        accountLabel: "mhs-supa",
+        accessToken: encryptToken("sbp_validMulti"),
+        sourceConfig: {
+          selected_supabase_project_refs: [],
+          include_ddl_logs: true,
+        },
+        status: "connected",
+      },
+      {
+        userId: user.id,
+        provider: "jira",
+        providerUserId: `jr-${randomUUID().slice(0, 6)}`,
+        accountLabel: "mhs-jira",
+        accessToken: encryptToken("jira_validMulti"),
+        sourceConfig: {
+          selected_jira_cloud_ids: ["cloud-1"],
+          selected_jira_project_keys: [],
+          include_worklogs: true,
+        },
+        status: "connected",
+      },
+    ]);
+
+    await ensureSyncStatesForUser(db, user.id);
+
+    const states = await db
+      .select({ source: syncStates.source, status: syncStates.status })
+      .from(syncStates)
+      .where(eq(syncStates.userId, user.id));
+    expect(states.map((s) => s.source).sort()).toEqual([
+      "calendar",
+      "drive",
+      "github",
+      "jira",
+      "supabase",
+      "vercel",
+    ]);
+    expect(states.every((s) => s.status === "idle")).toBe(true);
+
+    const cookie = `${SESSION_COOKIE_NAME}=${createSessionToken(user.id)}`;
+
+    // Invalid source rejected with 400
+    const badRes = await manualSyncPost(
+      new NextRequest("http://localhost:3000/api/sync", {
+        method: "POST",
+        headers: { cookie, "content-type": "application/json" },
+        body: JSON.stringify({ sources: ["unknown_src"] }),
+      })
+    );
+    expect(badRes.status).toBe(400);
+
+    const runSpy = vi
+      .spyOn(orchestrator, "runLockedSyncTargets")
+      .mockResolvedValue({
+        processed: 6,
+        skipped: 0,
+        failed: 0,
+        results: [],
+      });
+
+    // Empty body defaults to all 6 core sources
+    const defaultRes = await manualSyncPost(
+      new NextRequest("http://localhost:3000/api/sync", {
+        method: "POST",
+        headers: { cookie },
+      })
+    );
+    expect(defaultRes.status).toBe(202);
+    const defaultBody = (await defaultRes.json()) as {
+      accepted: boolean;
+      sources: string[];
+    };
+    expect(defaultBody.accepted).toBe(true);
+    expect(defaultBody.sources).toEqual([
+      "github",
+      "calendar",
+      "drive",
+      "vercel",
+      "supabase",
+      "jira",
+    ]);
+
+    // Second user explicitly triggers vercel, supabase, jira
+    const [user2] = await db
+      .insert(users)
+      .values({
+        name: "Mahasiswa Subset",
+        email: `v2-sub-${randomUUID().slice(0, 8)}@campus.ac.id`,
+      })
+      .returning();
+    createdUserIds.push(user2.id);
+    const cookie2 = `${SESSION_COOKIE_NAME}=${createSessionToken(user2.id)}`;
+
+    const subsetRes = await manualSyncPost(
+      new NextRequest("http://localhost:3000/api/sync", {
+        method: "POST",
+        headers: { cookie: cookie2, "content-type": "application/json" },
+        body: JSON.stringify({ sources: ["vercel", "supabase", "jira"] }),
+      })
+    );
+    expect(subsetRes.status).toBe(202);
+    const subsetBody = (await subsetRes.json()) as { sources: string[] };
+    expect(subsetBody.sources).toEqual(["vercel", "supabase", "jira"]);
+    expect(runSpy).toHaveBeenCalled();
+  });
+
+  it("handles Supabase cron priority, paused project skip without needs_relink, and TokenNeedsRelinkError", async () => {
+    const [user] = await db
+      .insert(users)
+      .values({
+        name: "Mahasiswa Supa Jira",
+        email: `v2-supa-${randomUUID().slice(0, 8)}@campus.ac.id`,
+        timezone: "Asia/Jakarta",
+      })
+      .returning();
+    createdUserIds.push(user.id);
+
+    const [ghAcc] = await db
+      .insert(linkedAccounts)
+      .values({
+        userId: user.id,
+        provider: "github",
+        providerUserId: `gh-${randomUUID().slice(0, 6)}`,
+        accountLabel: "@mhs",
+        accessToken: encryptToken("gho_validSupa"),
+        allowlistedRepos: { has_private_scope: false, repos: [] },
+        status: "connected",
+      })
+      .returning();
+
+    const [supaAcc] = await db
+      .insert(linkedAccounts)
+      .values({
+        userId: user.id,
+        provider: "supabase",
+        providerUserId: `sb-${randomUUID().slice(0, 6)}`,
+        accountLabel: "Org Magang",
+        accessToken: encryptToken("sbp_validToken123"),
+        sourceConfig: {
+          selected_supabase_project_refs: ["proj-aktif", "proj-idle"],
+          include_ddl_logs: false,
+        },
+        status: "connected",
+      })
+      .returning();
+
+    const [jiraAcc] = await db
+      .insert(linkedAccounts)
+      .values({
+        userId: user.id,
+        provider: "jira",
+        providerUserId: `jr-${randomUUID().slice(0, 6)}`,
+        accountLabel: "jira@campus.ac.id",
+        accessToken: encryptToken("jira_revokedToken"),
+        sourceConfig: {
+          selected_jira_cloud_ids: ["cloud-1"],
+          selected_jira_project_keys: ["PROJ"],
+          include_worklogs: true,
+        },
+        status: "connected",
+      })
+      .returning();
+
+    // GitHub was synced earlier (Dec 1) than Supabase (Dec 3 10:00Z),
+    // but at nowMs = Dec 4 10:00Z Supabase is >12h stale and must be prioritized first.
+    await db.insert(syncStates).values([
+      {
+        userId: user.id,
+        linkedAccountId: ghAcc.id,
+        source: "github",
+        status: "idle",
+        lastSyncedAt: new Date("2026-12-01T00:00:00Z"),
+      },
+      {
+        userId: user.id,
+        linkedAccountId: supaAcc.id,
+        source: "supabase",
+        status: "idle",
+        lastSyncedAt: new Date("2026-12-03T10:00:00Z"),
+      },
+      {
+        userId: user.id,
+        linkedAccountId: jiraAcc.id,
+        source: "jira",
+        status: "idle",
+        lastSyncedAt: new Date("2026-12-04T09:00:00Z"),
+      },
+    ]);
+
+    let includePaused = true;
+    const mockFetch: typeof fetch = async (input) => {
+      const url = new URL(String(input));
+      if (url.hostname === "api.supabase.com") {
+        if (url.pathname === "/v1/projects") {
+          return new Response(
+            JSON.stringify([
+              { id: "1", ref: "proj-aktif", name: "Prolog Active", status: "ACTIVE_HEALTHY" },
+              ...(includePaused
+                ? [{ id: "2", ref: "proj-idle", name: "Legacy Sandbox", status: "INACTIVE" }]
+                : []),
+            ]),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        if (url.pathname === "/v1/projects/proj-aktif/database/migrations") {
+          return new Response(
+            JSON.stringify([
+              {
+                version: "20261204080000",
+                name: "add_v2_connectors",
+                inserted_at: "2026-12-04T08:00:00Z",
+              },
+            ]),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        return new Response("[]", {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.hostname === "api.atlassian.com") {
+        return new Response(JSON.stringify({ message: "Unauthorized" }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response("[]", {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+
+    const prioritizedRun = await runCronSyncBatch({
+      db,
+      limit: 1,
+      userIds: [user.id],
+      nowMs: () => Date.parse("2026-12-04T10:00:00Z"),
+      fetchImpl: mockFetch,
+      sleepImpl: async () => undefined,
+    });
+
+    expect(prioritizedRun.processed).toBe(1);
+    expect(prioritizedRun.results[0]?.source).toBe("supabase");
+    expect(prioritizedRun.results[0]?.outcome).toBe("succeeded");
+
+    const [supaAccAfter] = await db
+      .select({ status: linkedAccounts.status })
+      .from(linkedAccounts)
+      .where(eq(linkedAccounts.id, supaAcc.id));
+    expect(supaAccAfter.status).toBe("connected");
+
+    const [supaStateAfter] = await db
+      .select({
+        status: syncStates.status,
+        errorMessage: syncStates.errorMessage,
+      })
+      .from(syncStates)
+      .where(
+        and(
+          eq(syncStates.linkedAccountId, supaAcc.id),
+          eq(syncStates.source, "supabase")
+        )
+      );
+    expect(supaStateAfter.status).toBe("idle");
+    expect(supaStateAfter.errorMessage).toContain("Proyek terjeda (>7 hari idle)");
+    expect(supaStateAfter.errorMessage).toContain("Legacy Sandbox");
+
+    const supaDrafts = await db
+      .select()
+      .from(draftEntries)
+      .where(
+        and(
+          eq(draftEntries.userId, user.id),
+          eq(draftEntries.source, "supabase")
+        )
+      );
+    expect(supaDrafts).toHaveLength(1);
+    expect(supaDrafts[0].category).toBe("deployment");
+
+    // Subsequent clean Supabase sync clears paused errorMessage
+    includePaused = false;
+    await db
+      .update(syncStates)
+      .set({ lastSyncedAt: new Date("2026-12-03T00:00:00Z") })
+      .where(
+        and(
+          eq(syncStates.linkedAccountId, supaAcc.id),
+          eq(syncStates.source, "supabase")
+        )
+      );
+    await runCronSyncBatch({
+      db,
+      limit: 1,
+      userIds: [user.id],
+      nowMs: () => Date.parse("2026-12-04T10:05:00Z"),
+      fetchImpl: mockFetch,
+      sleepImpl: async () => undefined,
+    });
+    const [supaStateCleared] = await db
+      .select({ errorMessage: syncStates.errorMessage })
+      .from(syncStates)
+      .where(
+        and(
+          eq(syncStates.linkedAccountId, supaAcc.id),
+          eq(syncStates.source, "supabase")
+        )
+      );
+    expect(supaStateCleared.errorMessage).toBeNull();
+
+    // Remaining targets run -> Jira hits 401 -> TokenNeedsRelinkError marks needs_relink immediately (1 attempt)
+    const remainingRun = await runCronSyncBatch({
+      db,
+      limit: 5,
+      userIds: [user.id],
+      nowMs: () => Date.parse("2026-12-04T10:10:00Z"),
+      fetchImpl: mockFetch,
+      sleepImpl: async () => undefined,
+      maxAttempts: 3,
+      retryBaseDelayMs: 50,
+    });
+
+    const jiraResult = remainingRun.results.find((r) => r.source === "jira");
+    expect(jiraResult).toMatchObject({
+      outcome: "needs_relink",
+      attempts: 1,
+    });
+
+    const [jiraAccAfter] = await db
+      .select({ status: linkedAccounts.status })
+      .from(linkedAccounts)
+      .where(eq(linkedAccounts.id, jiraAcc.id));
+    expect(jiraAccAfter.status).toBe("needs_relink");
+  });
+
+  it("syncs Vercel, Jira worklog precedence, Drive revisions+cleanup, GitHub deployments fallback toggle, and guards unknown source", async () => {
+    const [user] = await db
+      .insert(users)
+      .values({
+        name: "Mahasiswa Full V2",
+        email: `v2-full-${randomUUID().slice(0, 8)}@campus.ac.id`,
+        timezone: "Asia/Jakarta",
+      })
+      .returning();
+    createdUserIds.push(user.id);
+
+    const [ghAcc] = await db
+      .insert(linkedAccounts)
+      .values({
+        userId: user.id,
+        provider: "github",
+        providerUserId: `gh-${randomUUID().slice(0, 6)}`,
+        accountLabel: "@octo",
+        accessToken: encryptToken("gho_fullV2"),
+        allowlistedRepos: {
+          has_private_scope: false,
+          repos: [
+            {
+              id: 201,
+              full_name: "octo/prolog",
+              is_private: false,
+              owner_type: "User",
+            },
+          ],
+        },
+        status: "connected",
+      })
+      .returning();
+
+    const [googleAcc] = await db
+      .insert(linkedAccounts)
+      .values({
+        userId: user.id,
+        provider: "google",
+        providerUserId: `gg-${randomUUID().slice(0, 6)}`,
+        accountLabel: user.email,
+        accessToken: encryptToken("ya29.fullV2"),
+        sourceConfig: {
+          calendar_enabled: false,
+          selected_calendar_ids: ["primary"],
+          drive_enabled: true,
+          selected_drive_folder_ids: ["folder-magang"],
+        },
+        status: "connected",
+      })
+      .returning();
+
+    const [ghState] = await db
+      .insert(syncStates)
+      .values({
+        userId: user.id,
+        linkedAccountId: ghAcc.id,
+        source: "github",
+        status: "idle",
+        cursorToken: "2026-12-04T08:00:00Z",
+      })
+      .returning();
+
+    const [driveState] = await db
+      .insert(syncStates)
+      .values({
+        userId: user.id,
+        linkedAccountId: googleAcc.id,
+        source: "drive",
+        status: "idle",
+        cursorToken: "100",
+        lastSyncedAt: new Date("2026-12-04T08:00:00Z"),
+      })
+      .returning();
+
+    const requestedUrls: string[] = [];
+    let trashedDriveFile = false;
+
+    const mockFetch: typeof fetch = async (input) => {
+      const urlStr = String(input);
+      requestedUrls.push(urlStr);
+      const url = new URL(urlStr);
+
+      if (url.hostname === "api.github.com") {
+        if (url.pathname.endsWith("/deployments")) {
+          return new Response(
+            JSON.stringify([
+              {
+                id: 501,
+                environment: "production",
+                ref: "main",
+                created_at: "2026-12-04T08:10:00Z",
+              },
+            ]),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        if (url.pathname.endsWith("/deployments/501/statuses")) {
+          return new Response(
+            JSON.stringify([{ state: "success", environment_url: "https://app.example.com" }]),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        return new Response("[]", { status: 200 });
+      }
+
+      if (url.hostname === "www.googleapis.com") {
+        if (url.pathname === "/drive/v3/changes") {
+          return new Response(
+            JSON.stringify({
+              newStartPageToken: trashedDriveFile ? "102" : "101",
+              changes: [
+                trashedDriveFile
+                  ? { fileId: "sheet-1", removed: false, file: { id: "sheet-1", trashed: true } }
+                  : {
+                      fileId: "sheet-1",
+                      removed: false,
+                      file: {
+                        id: "sheet-1",
+                        name: "Rekap Magang",
+                        mimeType: "application/vnd.google-apps.spreadsheet",
+                        modifiedTime: "2026-12-04T08:30:00Z",
+                        parents: ["folder-magang"],
+                      },
+                    },
+                {
+                  fileId: "outside-1",
+                  removed: false,
+                  file: {
+                    id: "outside-1",
+                    name: "Catatan Pribadi",
+                    mimeType: "application/vnd.google-apps.document",
+                    modifiedTime: "2026-12-04T08:30:00Z",
+                    parents: ["folder-private"],
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        if (url.pathname === "/drive/v3/files/sheet-1/revisions") {
+          return new Response(
+            JSON.stringify({
+              revisions: [
+                {
+                  id: "r1",
+                  modifiedTime: "2026-12-04T08:10:00Z",
+                  lastModifyingUser: { me: true },
+                },
+                {
+                  id: "r2",
+                  modifiedTime: "2026-12-04T08:30:00Z",
+                  lastModifyingUser: { me: true },
+                },
+                {
+                  id: "r3",
+                  modifiedTime: "2026-12-04T08:40:00Z",
+                  lastModifyingUser: { me: false },
+                },
+              ],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+      }
+
+      if (url.hostname === "api.vercel.com") {
+        if (url.pathname === "/v6/deployments") {
+          return new Response(
+            JSON.stringify({
+              deployments: [
+                {
+                  uid: "dpl_1",
+                  projectId: "prj_web",
+                  name: "prolog-web",
+                  target: "production",
+                  state: "READY",
+                  createdAt: Date.parse("2026-12-04T09:00:00Z"),
+                  ready: Date.parse("2026-12-04T09:02:00Z"),
+                  url: "prolog-web.vercel.app",
+                },
+              ],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        if (url.pathname === "/v3/events") {
+          return new Response(JSON.stringify({ events: [] }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+      }
+
+      if (url.hostname === "api.atlassian.com") {
+        if (url.pathname.endsWith("/rest/api/3/myself")) {
+          return new Response(
+            JSON.stringify({ accountId: "acc-self", timeZone: "Asia/Jakarta" }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        if (url.pathname.endsWith("/rest/api/3/search/jql")) {
+          return new Response(
+            JSON.stringify({
+              issues: [
+                {
+                  key: "PROJ-12",
+                  fields: {
+                    summary: "Setup Jira connector",
+                    project: { key: "PROJ" },
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        if (url.pathname.endsWith("/issue/PROJ-12/changelog")) {
+          return new Response(
+            JSON.stringify({
+              values: [
+                {
+                  id: "h1",
+                  author: { accountId: "acc-self" },
+                  created: "2026-12-04T09:00:00+0700",
+                  items: [{ field: "status", fromString: "To Do", toString: "In Progress" }],
+                },
+              ],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        if (url.pathname.endsWith("/issue/PROJ-12/worklog")) {
+          return new Response(
+            JSON.stringify({
+              worklogs: [
+                {
+                  id: "wl-1",
+                  author: { accountId: "acc-self" },
+                  started: "2026-12-04T09:30:00+0700",
+                  timeSpentSeconds: 2700,
+                },
+              ],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+      }
+
+      return new Response("{}", { status: 200 });
+    };
+
+    // 1. Without Vercel account: GitHub runs deployments fallback; Drive runs revisions inside selected folder
+    const batch1 = await runCronSyncBatch({
+      db,
+      userIds: [user.id],
+      nowMs: () => Date.parse("2026-12-04T10:00:00Z"),
+      fetchImpl: mockFetch,
+      sleepImpl: async () => undefined,
+    });
+    expect(batch1.processed).toBe(2);
+    expect(
+      requestedUrls.some((u) => u.includes("/repos/octo/prolog/deployments"))
+    ).toBe(true);
+    expect(
+      requestedUrls.some((u) => u.includes("/drive/v3/files/outside-1/revisions"))
+    ).toBe(false);
+
+    const driveDrafts1 = await db
+      .select()
+      .from(draftEntries)
+      .where(
+        and(eq(draftEntries.userId, user.id), eq(draftEntries.source, "drive"))
+      );
+    expect(driveDrafts1).toHaveLength(1);
+    expect(driveDrafts1[0]).toMatchObject({
+      category: "document",
+      durationMinutes: 35,
+      isDurationEstimated: true,
+      sourceItemCount: 2,
+    });
+
+    // 2. Connect Vercel & Jira -> GitHub skips deployments fallback; Vercel & Jira materialize non-estimated drafts; Drive trashing cleans up drive:sheet-1:rev:*
+    const [vercelAcc] = await db
+      .insert(linkedAccounts)
+      .values({
+        userId: user.id,
+        provider: "vercel",
+        providerUserId: `vc-${randomUUID().slice(0, 6)}`,
+        accountLabel: "mhs-vercel",
+        accessToken: encryptToken("vcp_fullV2"),
+        sourceConfig: {
+          selected_vercel_project_ids: ["prj_web"],
+          team_id: null,
+          include_setup_events: true,
+        },
+        status: "connected",
+      })
+      .returning();
+
+    const [jiraAcc] = await db
+      .insert(linkedAccounts)
+      .values({
+        userId: user.id,
+        provider: "jira",
+        providerUserId: `jr-${randomUUID().slice(0, 6)}`,
+        accountLabel: "mhs-jira",
+        accessToken: encryptToken("jira_fullV2"),
+        sourceConfig: {
+          selected_jira_cloud_ids: ["cloud-1"],
+          selected_jira_project_keys: ["PROJ"],
+          include_worklogs: true,
+        },
+        status: "connected",
+      })
+      .returning();
+
+    await db.insert(syncStates).values([
+      {
+        userId: user.id,
+        linkedAccountId: vercelAcc.id,
+        source: "vercel",
+        status: "idle",
+      },
+      {
+        userId: user.id,
+        linkedAccountId: jiraAcc.id,
+        source: "jira",
+        status: "idle",
+      },
+    ]);
+
+    requestedUrls.length = 0;
+    trashedDriveFile = true;
+    await db
+      .update(syncStates)
+      .set({ lastSyncedAt: new Date("2026-12-04T08:05:00Z") })
+      .where(eq(syncStates.id, ghState.id));
+    await db
+      .update(syncStates)
+      .set({ lastSyncedAt: new Date("2026-12-04T08:05:00Z") })
+      .where(eq(syncStates.id, driveState.id));
+
+    const batch2 = await runCronSyncBatch({
+      db,
+      userIds: [user.id],
+      nowMs: () => Date.parse("2026-12-04T10:15:00Z"),
+      fetchImpl: mockFetch,
+      sleepImpl: async () => undefined,
+    });
+    expect(batch2.processed).toBe(4);
+    expect(
+      requestedUrls.some((u) => u.includes("/repos/octo/prolog/deployments"))
+    ).toBe(false);
+
+    // Trashed Drive file removed all drive:sheet-1:rev:* rows & orphaned draft
+    const driveActsAfterTrash = await db
+      .select()
+      .from(activities)
+      .where(and(eq(activities.userId, user.id), eq(activities.source, "drive")));
+    expect(driveActsAfterTrash).toHaveLength(0);
+
+    const driveDraftsAfterTrash = await db
+      .select()
+      .from(draftEntries)
+      .where(
+        and(eq(draftEntries.userId, user.id), eq(draftEntries.source, "drive"))
+      );
+    expect(driveDraftsAfterTrash).toHaveLength(0);
+
+    const vercelDrafts = await db
+      .select()
+      .from(draftEntries)
+      .where(
+        and(eq(draftEntries.userId, user.id), eq(draftEntries.source, "vercel"))
+      );
+    expect(vercelDrafts).toHaveLength(1);
+    expect(vercelDrafts[0]).toMatchObject({
+      category: "deployment",
+      durationMinutes: 5,
+      isDurationEstimated: false,
+    });
+
+    const jiraDrafts = await db
+      .select()
+      .from(draftEntries)
+      .where(
+        and(eq(draftEntries.userId, user.id), eq(draftEntries.source, "jira"))
+      );
+    expect(jiraDrafts).toHaveLength(1);
+    expect(jiraDrafts[0]).toMatchObject({
+      category: "planning",
+      durationMinutes: 45,
+      isDurationEstimated: false,
+    });
+
+    // 3. Explicit unsupported source throws instead of falling through to Drive
+    const unsupportedOutcome = await processLockedSyncTarget(
+      {
+        syncStateId: ghState.id,
+        userId: user.id,
+        linkedAccountId: ghAcc.id,
+        source: "unknown_source" as never,
+        cursorToken: null,
+        provider: "github",
+        providerUserId: ghAcc.providerUserId,
+        accountLabel: "@octo",
+        accountStatus: "connected",
+        allowlistedRepos: [],
+        sourceConfig: null,
+      },
+      {
+        db,
+        maxAttempts: 1,
+        sleepImpl: async () => undefined,
+      }
+    );
+    expect(unsupportedOutcome.outcome).toBe("failed");
+    expect(unsupportedOutcome.errorMessage).toContain("tidak didukung");
   });
 });

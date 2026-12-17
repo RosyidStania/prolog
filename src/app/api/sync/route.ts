@@ -15,9 +15,9 @@ import type { SyncTriggerResponse } from "@/types/contracts";
 
 const syncRequestSchema = z.object({
   sources: z
-    .array(z.enum(["github", "calendar", "drive"]))
+    .array(z.enum(["github", "calendar", "drive", "vercel", "supabase", "jira"]))
     .min(1)
-    .default(["github", "calendar"]),
+    .default(["github", "calendar", "drive", "vercel", "supabase", "jira"]),
 });
 
 function scheduleAfterResponse(task: () => Promise<void>): void {

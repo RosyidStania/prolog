@@ -5,20 +5,26 @@ import {
   linkedAccounts,
   syncStates,
   type GoogleSourceConfig,
+  type JiraSourceConfig,
   type LinkedAccountStatus,
   type OAuthProvider,
   type ProviderSourceConfig,
+  type SupabaseSourceConfig,
   type SyncSource,
   type SyncStatus,
+  type VercelSourceConfig,
 } from "@/db";
 import { fetchCalendarActivities } from "@/lib/connectors/calendar";
 import { fetchDriveActivities, saveDriveSyncCursor } from "@/lib/connectors/drive";
 import { fetchGitHubActivities } from "@/lib/connectors/github";
+import { fetchJiraActivities } from "@/lib/connectors/jira";
+import { fetchSupabaseActivities } from "@/lib/connectors/supabase";
 import {
   ConnectorRateLimitError,
   defaultSleep,
   type ConnectorResult,
 } from "@/lib/connectors/types";
+import { fetchVercelActivities } from "@/lib/connectors/vercel";
 import { isDemoLinkedAccount } from "@/lib/auth/demo";
 import { encryptSensitiveText, redactSensitiveTokens } from "@/lib/crypto";
 import {
@@ -29,6 +35,10 @@ import {
   getValidGoogleAccessToken,
   GoogleRelinkRequiredError,
 } from "@/lib/oauth/google";
+import { getValidJiraAccessToken } from "@/lib/oauth/jira";
+import { getValidSupabaseAccessToken } from "@/lib/oauth/supabase";
+import { TokenNeedsRelinkError } from "@/lib/oauth/token-manager";
+import { getValidVercelAccessToken } from "@/lib/oauth/vercel";
 import { recomputeDensitySignalsForUser } from "@/lib/wellbeing/service";
 import {
   materializeDraftsForUser,
@@ -69,6 +79,7 @@ export interface LockedSyncTarget {
   linkedAccountId: string;
   source: SyncSource;
   cursorToken: string | null;
+  lastSyncedAt?: Date | null;
   provider: OAuthProvider;
   providerUserId?: string | null;
   accountLabel: string;
@@ -81,6 +92,27 @@ function asGoogleSourceConfig(
   config: ProviderSourceConfig | null
 ): GoogleSourceConfig | null {
   if (!config || !("calendar_enabled" in config)) return null;
+  return config;
+}
+
+function asVercelSourceConfig(
+  config: ProviderSourceConfig | null
+): VercelSourceConfig | null {
+  if (!config || !("selected_vercel_project_ids" in config)) return null;
+  return config;
+}
+
+function asSupabaseSourceConfig(
+  config: ProviderSourceConfig | null
+): SupabaseSourceConfig | null {
+  if (!config || !("selected_supabase_project_refs" in config)) return null;
+  return config;
+}
+
+function asJiraSourceConfig(
+  config: ProviderSourceConfig | null
+): JiraSourceConfig | null {
+  if (!config || !("selected_jira_cloud_ids" in config)) return null;
   return config;
 }
 
@@ -149,7 +181,8 @@ export function resolveGitHubSince(cursorToken: string | null): Date | null {
 function isRelinkError(err: unknown): boolean {
   return (
     err instanceof GitHubRelinkRequiredError ||
-    err instanceof GoogleRelinkRequiredError
+    err instanceof GoogleRelinkRequiredError ||
+    err instanceof TokenNeedsRelinkError
   );
 }
 
@@ -220,12 +253,20 @@ export async function ensureSyncStatesForUser(
     status: SyncStatus;
   }> = [];
 
+  const DIRECT_PROVIDER_SOURCE: Partial<Record<OAuthProvider, SyncSource>> = {
+    github: "github",
+    vercel: "vercel",
+    supabase: "supabase",
+    jira: "jira",
+  };
+
   for (const acc of accounts) {
-    if (acc.provider === "github") {
+    const directSource = DIRECT_PROVIDER_SOURCE[acc.provider];
+    if (directSource) {
       valuesToInsert.push({
         userId,
         linkedAccountId: acc.id,
-        source: "github",
+        source: directSource,
         status: "idle",
       });
     } else if (acc.provider === "google") {
@@ -316,6 +357,10 @@ async function fetchCandidateTargets(
     conditions.push(inArray(syncStates.source, [...opts.sources]));
   }
 
+  const supabasePriorityCutoffIso = new Date(
+    opts.nowMs - 12 * 60 * 60_000
+  ).toISOString();
+
   const query = db
     .select({
       syncStateId: syncStates.id,
@@ -323,6 +368,7 @@ async function fetchCandidateTargets(
       linkedAccountId: syncStates.linkedAccountId,
       source: syncStates.source,
       cursorToken: syncStates.cursorToken,
+      lastSyncedAt: syncStates.lastSyncedAt,
       provider: linkedAccounts.provider,
       providerUserId: linkedAccounts.providerUserId,
       accountLabel: linkedAccounts.accountLabel,
@@ -336,7 +382,10 @@ async function fetchCandidateTargets(
       eq(syncStates.linkedAccountId, linkedAccounts.id)
     )
     .where(and(...conditions))
-    .orderBy(sql`${syncStates.lastSyncedAt} ASC NULLS FIRST`);
+    .orderBy(
+      sql`CASE WHEN ${syncStates.source} = 'supabase' AND (${syncStates.lastSyncedAt} IS NULL OR ${syncStates.lastSyncedAt} < ${supabasePriorityCutoffIso}::timestamptz) THEN 0 ELSE 1 END ASC`,
+      sql`${syncStates.lastSyncedAt} ASC NULLS FIRST`
+    );
 
   const rows = opts.limit ? await query.limit(opts.limit) : await query;
 
@@ -346,6 +395,7 @@ async function fetchCandidateTargets(
     linkedAccountId: row.linkedAccountId,
     source: row.source,
     cursorToken: row.cursorToken,
+    lastSyncedAt: row.lastSyncedAt ?? null,
     provider: row.provider,
     providerUserId: row.providerUserId,
     accountLabel: row.accountLabel,
@@ -377,12 +427,25 @@ async function executeSourceConnector(
   const nowIso = new Date(opts.nowMs).toISOString();
 
   if (target.source === "github") {
-    const accessToken = await getValidGitHubAccessToken(target.userId, {
-      db,
-      linkedAccountId: target.linkedAccountId,
-      fetchImpl: opts.fetchImpl,
-      nowMs: opts.nowMs,
-    });
+    const [accessToken, connectedVercelRows] = await Promise.all([
+      getValidGitHubAccessToken(target.userId, {
+        db,
+        linkedAccountId: target.linkedAccountId,
+        fetchImpl: opts.fetchImpl,
+        nowMs: opts.nowMs,
+      }),
+      db
+        .select({ id: linkedAccounts.id })
+        .from(linkedAccounts)
+        .where(
+          and(
+            eq(linkedAccounts.userId, target.userId),
+            eq(linkedAccounts.provider, "vercel"),
+            eq(linkedAccounts.status, "connected")
+          )
+        )
+        .limit(1),
+    ]);
 
     const accountLogin = target.accountLabel.replace(/^@/, "").trim();
     const since = resolveGitHubSince(target.cursorToken);
@@ -394,6 +457,7 @@ async function executeSourceConnector(
       accountLabel: target.accountLabel,
       since,
       until: nowIso,
+      includeDeploymentsFallback: connectedVercelRows.length === 0,
       fetchImpl: opts.fetchImpl,
       sleepImpl: opts.sleepImpl,
       nowMs: () => opts.nowMs,
@@ -441,57 +505,150 @@ async function executeSourceConnector(
     };
   }
 
-  // Google Drive (enabled via sourceConfig.drive_enabled)
-  const googleDriveConfig = asGoogleSourceConfig(target.sourceConfig);
-  if (!googleDriveConfig?.drive_enabled) {
+  if (target.source === "drive") {
+    const googleDriveConfig = asGoogleSourceConfig(target.sourceConfig);
+    if (!googleDriveConfig?.drive_enabled) {
+      return {
+        activities: [],
+        removedExternalIds: [],
+        nextCursor: target.cursorToken,
+        nextCursorToStore: target.cursorToken,
+      };
+    }
+
+    const accessToken = await getValidGoogleAccessToken(target.userId, {
+      db,
+      linkedAccountId: target.linkedAccountId,
+      fetchImpl: opts.fetchImpl,
+      nowMs: opts.nowMs,
+    });
+
+    const folderFilter = googleDriveConfig.selected_drive_folder_ids ?? [];
+    const sinceIso = new Date(
+      target.lastSyncedAt
+        ? Math.max(0, target.lastSyncedAt.getTime() - CURSOR_OVERLAP_MS)
+        : Math.max(0, opts.nowMs - DEFAULT_LOOKBACK_MS)
+    ).toISOString();
+
+    const res = await fetchDriveActivities({
+      accessToken,
+      cursorToken: target.cursorToken,
+      selectedDriveFolderIds: folderFilter,
+      sinceIso,
+      accountLabel: target.accountLabel,
+      fetchImpl: opts.fetchImpl,
+    });
+
+    const filteredActivities =
+      folderFilter.length > 0
+        ? res.activities.filter((act) => {
+            const parents = act.metadata?.parents;
+            if (!Array.isArray(parents)) return false;
+            return parents.some(
+              (p) => typeof p === "string" && folderFilter.includes(p)
+            );
+          })
+        : res.activities;
+
+    if (res.nextCursor) {
+      await saveDriveSyncCursor(
+        target.userId,
+        res.nextCursor,
+        db,
+        target.linkedAccountId
+      );
+    }
+
     return {
-      activities: [],
-      removedExternalIds: [],
-      nextCursor: target.cursorToken,
-      nextCursorToStore: target.cursorToken,
+      activities: filteredActivities,
+      removedExternalIds: res.removedExternalIds,
+      nextCursor: res.nextCursor,
+      nextCursorToStore: res.nextCursor ?? target.cursorToken,
     };
   }
 
-  const accessToken = await getValidGoogleAccessToken(target.userId, {
-    db,
-    linkedAccountId: target.linkedAccountId,
-    fetchImpl: opts.fetchImpl,
-    nowMs: opts.nowMs,
-  });
-
-  const res = await fetchDriveActivities({
-    accessToken,
-    cursorToken: target.cursorToken,
-    fetchImpl: opts.fetchImpl,
-  });
-
-  const folderFilter = googleDriveConfig.selected_drive_folder_ids ?? [];
-  const filteredActivities =
-    folderFilter.length > 0
-      ? res.activities.filter((act) => {
-          const parents = act.metadata?.parents;
-          if (!Array.isArray(parents)) return false;
-          return parents.some(
-            (p) => typeof p === "string" && folderFilter.includes(p)
-          );
-        })
-      : res.activities;
-
-  if (res.nextCursor) {
-    await saveDriveSyncCursor(
-      target.userId,
-      res.nextCursor,
+  if (target.source === "vercel") {
+    const accessToken = await getValidVercelAccessToken(target.userId, {
       db,
-      target.linkedAccountId
-    );
+      linkedAccountId: target.linkedAccountId,
+      fetchImpl: opts.fetchImpl,
+      nowMs: opts.nowMs,
+    });
+    const sinceMs = resolveOverlapSince(
+      target.cursorToken,
+      opts.nowMs
+    ).getTime();
+
+    const res = await fetchVercelActivities({
+      accessToken,
+      sourceConfig: asVercelSourceConfig(target.sourceConfig),
+      accountLabel: target.accountLabel,
+      sinceMs,
+      nowMs: opts.nowMs,
+      fetchImpl: opts.fetchImpl,
+    });
+
+    return {
+      ...res,
+      nextCursorToStore: res.nextCursor ?? nowIso,
+    };
   }
 
-  return {
-    activities: filteredActivities,
-    removedExternalIds: res.removedExternalIds,
-    nextCursor: res.nextCursor,
-    nextCursorToStore: res.nextCursor ?? target.cursorToken,
-  };
+  if (target.source === "supabase") {
+    const accessToken = await getValidSupabaseAccessToken(target.userId, {
+      db,
+      linkedAccountId: target.linkedAccountId,
+      fetchImpl: opts.fetchImpl,
+      nowMs: opts.nowMs,
+    });
+    const sinceIso = resolveOverlapSince(
+      target.cursorToken,
+      opts.nowMs
+    ).toISOString();
+
+    const res = await fetchSupabaseActivities({
+      accessToken,
+      sourceConfig: asSupabaseSourceConfig(target.sourceConfig),
+      accountLabel: target.accountLabel,
+      sinceIso,
+      nowMs: opts.nowMs,
+      fetchImpl: opts.fetchImpl,
+    });
+
+    return {
+      ...res,
+      nextCursorToStore: res.nextCursor ?? nowIso,
+    };
+  }
+
+  if (target.source === "jira") {
+    const accessToken = await getValidJiraAccessToken(target.userId, {
+      db,
+      linkedAccountId: target.linkedAccountId,
+      fetchImpl: opts.fetchImpl,
+      nowMs: opts.nowMs,
+    });
+    const sinceIso = resolveOverlapSince(
+      target.cursorToken,
+      opts.nowMs
+    ).toISOString();
+
+    const res = await fetchJiraActivities({
+      accessToken,
+      sourceConfig: asJiraSourceConfig(target.sourceConfig),
+      accountLabel: target.accountLabel,
+      sinceIso,
+      nowMs: opts.nowMs,
+      fetchImpl: opts.fetchImpl,
+    });
+
+    return {
+      ...res,
+      nextCursorToStore: res.nextCursor ?? nowIso,
+    };
+  }
+
+  throw new Error(`Sumber sinkronisasi tidak didukung: ${String(target.source)}`);
 }
 
 /**
@@ -565,7 +722,12 @@ export async function processLockedSyncTarget(
         startedAt: act.occurredAt,
         endedAt: act.endedAt,
         durationMinutes: act.durationMinutes,
-        isDurationEstimated: act.source === "github" || act.source === "drive",
+        isDurationEstimated:
+          typeof act.metadata?.is_duration_estimated === "boolean"
+            ? act.metadata.is_duration_estimated
+            : act.source === "github" ||
+              act.source === "drive" ||
+              act.source === "supabase",
         rawMetadata: sanitizeRawMetadata({
           ...act.metadata,
           ...(act.externalUrl &&
@@ -588,6 +750,8 @@ export async function processLockedSyncTarget(
             title: sql`excluded.title`,
             startedAt: sql`excluded.started_at`,
             endedAt: sql`excluded.ended_at`,
+            durationMinutes: sql`CASE WHEN ${activities.draftEntryId} IS NULL THEN excluded.duration_minutes ELSE ${activities.durationMinutes} END`,
+            isDurationEstimated: sql`CASE WHEN ${activities.draftEntryId} IS NULL THEN excluded.is_duration_estimated ELSE ${activities.isDurationEstimated} END`,
             rawMetadata: sql`excluded.raw_metadata`,
             updatedAt: now,
           },
@@ -607,6 +771,16 @@ export async function processLockedSyncTarget(
       });
     }
 
+    const skippedPaused = connectorResult.skippedPausedProjects ?? [];
+    const pausedNotice =
+      skippedPaused.length > 0
+        ? redactSensitiveTokens(
+            `Proyek terjeda (>7 hari idle) — dilewati: ${skippedPaused
+              .map((p) => p.name || p.projectRef)
+              .join(", ")}`
+          ).slice(0, 500)
+        : null;
+
     await db
       .update(syncStates)
       .set({
@@ -614,7 +788,7 @@ export async function processLockedSyncTarget(
         lockedUntil: null,
         lastSyncedAt: now,
         cursorToken: connectorResult.nextCursorToStore,
-        errorMessage: null,
+        errorMessage: pausedNotice,
         updatedAt: now,
       })
       .where(eq(syncStates.id, target.syncStateId));
@@ -628,7 +802,7 @@ export async function processLockedSyncTarget(
       draftsCreated: materialization.createdDraftIds.length,
       draftsUpdated: materialization.updatedDraftIds.length,
       attempts,
-      errorMessage: null,
+      errorMessage: pausedNotice,
     };
   } catch (err) {
     const now = new Date(getNowMs());
