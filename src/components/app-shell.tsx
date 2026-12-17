@@ -36,9 +36,26 @@ interface ShellUserInfo {
   email: string;
 }
 
+type ShellProvider =
+  | "github"
+  | "google"
+  | "vercel"
+  | "supabase"
+  | "jira"
+  | "zoom";
+
+const PROVIDER_DISPLAY_NAMES: Record<ShellProvider, string> = {
+  github: "GitHub",
+  google: "Google",
+  vercel: "Vercel",
+  supabase: "Supabase",
+  jira: "Jira",
+  zoom: "Zoom",
+};
+
 interface ShellLinkedAccount {
   id: string;
-  provider: "github" | "google";
+  provider: ShellProvider;
   accountLabel: string;
   status: "connected" | "needs_relink" | "disconnected";
 }
@@ -315,7 +332,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       const res = await fetch("/api/sync", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ sources: ["github", "calendar", "drive"] }),
+        body: JSON.stringify({
+          sources: ["github", "calendar", "drive", "vercel", "supabase", "jira"],
+        }),
       });
 
       if (res.status === 429) {
@@ -598,7 +617,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </p>
               ) : accounts.length === 0 ? (
                 <p className="py-3 text-xs text-muted-foreground">
-                  Belum ada akun GitHub atau Google yang terhubung.
+                  Belum ada akun integrasi (GitHub, Google, Vercel, Supabase,
+                  atau Jira) yang terhubung.
                 </p>
               ) : (
                 <ul className="space-y-1.5">
@@ -612,7 +632,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           {acc.accountLabel}
                         </p>
                         <p className="font-mono text-[10px] uppercase tracking-wider text-text-secondary">
-                          {acc.provider === "github" ? "GitHub" : "Google"}
+                          {PROVIDER_DISPLAY_NAMES[acc.provider] ?? acc.provider}
                         </p>
                       </div>
                       <span

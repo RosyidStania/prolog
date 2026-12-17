@@ -48,10 +48,16 @@ export interface WeeklyTimelineDay {
   githubMinutes: number;
   calendarMinutes: number;
   driveMinutes: number;
+  vercelMinutes: number;
+  supabaseMinutes: number;
+  jiraMinutes: number;
   manualMinutes: number;
   githubHours: number;
   calendarHours: number;
   driveHours: number;
+  vercelHours: number;
+  supabaseHours: number;
+  jiraHours: number;
   manualHours: number;
   totalMinutes: number;
   totalHours: number;
@@ -170,10 +176,16 @@ function createEmptyBucket(params: {
     githubMinutes: 0,
     calendarMinutes: 0,
     driveMinutes: 0,
+    vercelMinutes: 0,
+    supabaseMinutes: 0,
+    jiraMinutes: 0,
     manualMinutes: 0,
     githubHours: 0,
     calendarHours: 0,
     driveHours: 0,
+    vercelHours: 0,
+    supabaseHours: 0,
+    jiraHours: 0,
     manualHours: 0,
     totalMinutes: 0,
     totalHours: 0,
@@ -190,6 +202,9 @@ const DAILY_SOURCE_BUCKETS = [
   { key: "github", shortLabel: "GitHub", fullLabel: "Coding (GitHub)" },
   { key: "calendar", shortLabel: "Calendar", fullLabel: "Rapat (Calendar)" },
   { key: "drive", shortLabel: "Drive", fullLabel: "Dokumen (Drive)" },
+  { key: "vercel", shortLabel: "Vercel", fullLabel: "Deployment (Vercel)" },
+  { key: "supabase", shortLabel: "Supabase", fullLabel: "Backend (Supabase)" },
+  { key: "jira", shortLabel: "Jira", fullLabel: "Perencanaan (Jira)" },
   { key: "manual", shortLabel: "Manual", fullLabel: "Aktivitas Manual" },
 ] as const;
 
@@ -258,7 +273,14 @@ function resolveBucketKey(
   source?: string
 ): string {
   if (period === "daily") {
-    if (source === "github" || source === "calendar" || source === "drive") {
+    if (
+      source === "github" ||
+      source === "calendar" ||
+      source === "drive" ||
+      source === "vercel" ||
+      source === "supabase" ||
+      source === "jira"
+    ) {
       return source;
     }
     return "manual";
@@ -407,6 +429,9 @@ export async function getPeriodSummaryForUser(opts: {
       if (row.source === "github") bucket.githubMinutes += mins;
       else if (row.source === "calendar") bucket.calendarMinutes += mins;
       else if (row.source === "drive") bucket.driveMinutes += mins;
+      else if (row.source === "vercel") bucket.vercelMinutes += mins;
+      else if (row.source === "supabase") bucket.supabaseMinutes += mins;
+      else if (row.source === "jira") bucket.jiraMinutes += mins;
       else bucket.manualMinutes += mins;
 
       bucket.totalMinutes += mins;
@@ -513,6 +538,9 @@ export async function getPeriodSummaryForUser(opts: {
     githubHours: minutesToHours(bucket.githubMinutes),
     calendarHours: minutesToHours(bucket.calendarMinutes),
     driveHours: minutesToHours(bucket.driveMinutes),
+    vercelHours: minutesToHours(bucket.vercelMinutes),
+    supabaseHours: minutesToHours(bucket.supabaseMinutes),
+    jiraHours: minutesToHours(bucket.jiraMinutes),
     manualHours: minutesToHours(bucket.manualMinutes),
     totalHours: minutesToHours(bucket.totalMinutes),
   }));

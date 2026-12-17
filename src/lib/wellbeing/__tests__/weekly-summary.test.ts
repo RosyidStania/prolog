@@ -24,6 +24,7 @@ import {
   dismissNudgeForUser,
   dismissNudgeSchema,
   getMondayOfIsoWeek,
+  getPeriodSummaryForUser,
   getWeeklySummaryForUser,
 } from "../weekly-summary";
 
@@ -218,6 +219,7 @@ describe("Sprint 3B: Weekly Summary Service & Nudge Dismissal (AC-5.2 / TC-S3-05
       earliestWorkDate: "2026-12-01",
       latestWorkDate: "2026-12-03",
       latestActiveWeekStart: "2026-11-30",
+      latestActivePeriodStart: "2026-11-30",
     });
 
     const dec01 = summaryBefore.days.find((d) => d.date === "2026-12-01");
@@ -243,5 +245,110 @@ describe("Sprint 3B: Weekly Summary Service & Nudge Dismissal (AC-5.2 / TC-S3-05
     expect(summaryAfter.peakScore).toBe(2); // unchanged
     expect(summaryAfter.triggeredSummary).toHaveLength(2); // unchanged
     expect(summaryAfter.totalMinutes).toBe(225); // unchanged
+  });
+
+  it("accumulates vercelMinutes, supabaseMinutes, and jiraMinutes separately across daily and weekly periods", async () => {
+    const [user] = await db
+      .insert(users)
+      .values({
+        name: "Mahasiswa v2 Summary",
+        email: `s3b-v2-${randomUUID().slice(0, 8)}@campus.ac.id`,
+        timezone: "Asia/Jakarta",
+      })
+      .returning();
+    createdUserIds.push(user.id);
+
+    await db.insert(draftEntries).values([
+      {
+        userId: user.id,
+        workDate: "2026-12-02",
+        source: "vercel",
+        category: "deployment",
+        title: encryptSensitiveText("Deploy Vercel"),
+        summary: encryptSensitiveText("READY"),
+        durationMinutes: 15,
+        status: "accepted",
+      },
+      {
+        userId: user.id,
+        workDate: "2026-12-02",
+        source: "supabase",
+        category: "deployment",
+        title: encryptSensitiveText("Migrasi Supabase"),
+        summary: encryptSensitiveText("SQL"),
+        durationMinutes: 30,
+        status: "accepted",
+      },
+      {
+        userId: user.id,
+        workDate: "2026-12-02",
+        source: "jira",
+        category: "planning",
+        title: encryptSensitiveText("PRO-10 Worklog"),
+        summary: encryptSensitiveText("60m"),
+        durationMinutes: 60,
+        status: "pending",
+      },
+      {
+        userId: user.id,
+        workDate: "2026-12-02",
+        source: "manual",
+        category: "manual",
+        title: encryptSensitiveText("Review manual"),
+        summary: encryptSensitiveText("Manual"),
+        durationMinutes: 20,
+        status: "accepted",
+      },
+      {
+        userId: user.id,
+        workDate: "2026-12-02",
+        source: "jira",
+        category: "planning",
+        title: encryptSensitiveText("Dismissed Jira"),
+        summary: encryptSensitiveText("Ignored"),
+        durationMinutes: 90,
+        status: "dismissed",
+      },
+    ]);
+
+    const weekly = await getPeriodSummaryForUser({
+      userId: user.id,
+      period: "weekly",
+      startDate: "2026-11-30",
+      db,
+    });
+    expect(weekly.totalMinutes).toBe(125);
+    const wed = weekly.buckets.find((b) => b.date === "2026-12-02");
+    expect(wed).toMatchObject({
+      vercelMinutes: 15,
+      supabaseMinutes: 30,
+      jiraMinutes: 60,
+      manualMinutes: 20,
+      totalMinutes: 125,
+      vercelHours: 0.25,
+      supabaseHours: 0.5,
+      jiraHours: 1,
+    });
+
+    const daily = await getPeriodSummaryForUser({
+      userId: user.id,
+      period: "daily",
+      startDate: "2026-12-02",
+      db,
+    });
+    expect(daily.totalMinutes).toBe(125);
+    expect(daily.buckets.map((b) => b.bucketKey)).toEqual([
+      "github",
+      "calendar",
+      "drive",
+      "vercel",
+      "supabase",
+      "jira",
+      "manual",
+    ]);
+    expect(daily.buckets.find((b) => b.bucketKey === "vercel")?.vercelMinutes).toBe(15);
+    expect(daily.buckets.find((b) => b.bucketKey === "supabase")?.supabaseMinutes).toBe(30);
+    expect(daily.buckets.find((b) => b.bucketKey === "jira")?.jiraMinutes).toBe(60);
+    expect(daily.buckets.find((b) => b.bucketKey === "manual")?.manualMinutes).toBe(20);
   });
 });

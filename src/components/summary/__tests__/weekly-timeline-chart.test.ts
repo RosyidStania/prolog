@@ -3,6 +3,7 @@ import {
   computeMinuteTicks,
   formatAxisMinutes,
   formatDurationLong,
+  SOURCE_SERIES,
 } from "../weekly-timeline-chart";
 
 describe("WeeklyTimelineChart duration & axis helpers", () => {
@@ -27,5 +28,17 @@ describe("WeeklyTimelineChart duration & axis helpers", () => {
     expect(computeMinuteTicks(300)).toEqual([0, 120, 240, 360]);
     expect(computeMinuteTicks(9600)).toEqual([0, 2400, 4800, 7200, 9600]);
     expect(computeMinuteTicks(10000)).toEqual([0, 3000, 6000, 9000, 12000]);
+  });
+
+  it("exposes all 6 core sources plus manual in SOURCE_SERIES", () => {
+    expect(SOURCE_SERIES.map((s) => s.key)).toEqual([
+      "githubMinutes",
+      "calendarMinutes",
+      "driveMinutes",
+      "vercelMinutes",
+      "supabaseMinutes",
+      "jiraMinutes",
+      "manualMinutes",
+    ]);
   });
 });

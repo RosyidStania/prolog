@@ -21,6 +21,7 @@ import {
   encryptSensitiveText,
 } from "@/lib/crypto";
 import { normalizeAllowedRepos } from "@/lib/github/repos";
+import { resolvePlatformDisplayLabel } from "@/lib/reports/template";
 import { rematerializePendingDraftsForUser } from "@/lib/sync/draft-materializer";
 import { formatLocalWorkDate } from "@/lib/sync/duration-estimator";
 import {
@@ -122,7 +123,9 @@ export const createManualActivitySchema = z.object({
     .int("Durasi harus bilangan bulat.")
     .min(1, "Durasi minimal 1 menit.")
     .max(720, "Durasi maksimal 720 menit."),
-  category: z.enum(["manual", "meeting", "document", "coding"]).optional(),
+  category: z
+    .enum(["manual", "meeting", "document", "coding", "deployment", "planning"])
+    .optional(),
   status: z.enum(["pending", "accepted"]).optional(),
   startTime: z
     .string()
@@ -170,6 +173,8 @@ export interface DraftLinkedItemDTO {
 }
 
 export interface RichDraftEntryDTO extends DraftEntryDTO {
+  platformLabel: string;
+  platformKind?: string | null;
   startedAtIso: string | null;
   endedAtIso: string | null;
   timeRangeLabel: string | null;
@@ -185,10 +190,18 @@ export interface RelinkAlertAccount {
   status: LinkedAccountStatus;
 }
 
+export interface PausedSupabaseNotice {
+  accountLabel: string;
+  message: string;
+}
+
 export interface DraftSetupReadiness {
   hasInternshipProfile: boolean;
   githubConnectedCount: number;
   googleConnectedCount: number;
+  vercelConnectedCount: number;
+  supabaseConnectedCount: number;
+  jiraConnectedCount: number;
   allowlistedRepoCount: number;
   hasAnyConnectedIntegration: boolean;
   isSyncReady: boolean;
@@ -222,6 +235,7 @@ export interface DraftsDayData {
   groupingMode: DraftGroupingMode;
   drafts: RichDraftEntryDTO[];
   relinkAccounts: RelinkAlertAccount[];
+  pausedSupabaseNotices: PausedSupabaseNotice[];
   syncStatus: SyncStatusPayload;
   setupReadiness: DraftSetupReadiness;
   dailyWellbeing: DraftDailyWellbeing;
@@ -524,8 +538,27 @@ export async function getDraftsDayDataForUser(opts: {
       timeRangeLabel = startHm === endHm ? startHm : `${startHm}–${endHm}`;
     }
 
+    const hasGithubDeployItem =
+      row.source === "github" &&
+      (row.category === "deployment" ||
+        items.some((i) => i.rawMetadata?.kind === "deployment"));
+    const firstMeta = first?.rawMetadata ?? null;
+    const platformLabel = hasGithubDeployItem
+      ? "GitHub Deploy"
+      : resolvePlatformDisplayLabel(row.source, firstMeta);
+    const platformKind =
+      typeof firstMeta?.doc_kind === "string"
+        ? firstMeta.doc_kind
+        : typeof firstMeta?.meeting_platform === "string"
+          ? firstMeta.meeting_platform
+          : typeof firstMeta?.kind === "string"
+            ? firstMeta.kind
+            : null;
+
     return {
       ...base,
+      platformLabel,
+      platformKind,
       startedAtIso: start ? start.toISOString() : null,
       endedAtIso: end ? end.toISOString() : null,
       timeRangeLabel,
@@ -566,15 +599,41 @@ export async function getDraftsDayDataForUser(opts: {
   const googleConnectedCount = accountRows.filter(
     (acc) => acc.provider === "google" && acc.status === "connected"
   ).length;
+  const vercelConnectedCount = accountRows.filter(
+    (acc) => acc.provider === "vercel" && acc.status === "connected"
+  ).length;
+  const supabaseConnectedCount = accountRows.filter(
+    (acc) => acc.provider === "supabase" && acc.status === "connected"
+  ).length;
+  const jiraConnectedCount = accountRows.filter(
+    (acc) => acc.provider === "jira" && acc.status === "connected"
+  ).length;
   const googleActiveCount = accountRows.filter(
     (acc) =>
       acc.provider === "google" &&
       acc.status === "connected" &&
       (acc.sourceConfig === null ||
-        ("calendar_enabled" in acc.sourceConfig &&
-          (acc.sourceConfig.calendar_enabled !== false ||
-            acc.sourceConfig.drive_enabled === true)))
+        !("calendar_enabled" in acc.sourceConfig) ||
+        acc.sourceConfig.calendar_enabled !== false ||
+        ("drive_enabled" in acc.sourceConfig &&
+          acc.sourceConfig.drive_enabled === true))
   ).length;
+
+  const accountLabelById = new Map(
+    accountRows.map((acc) => [acc.id, acc.accountLabel])
+  );
+  const pausedSupabaseNotices: PausedSupabaseNotice[] = syncStateRows
+    .filter(
+      (s) =>
+        s.source === "supabase" &&
+        s.status === "idle" &&
+        typeof s.errorMessage === "string" &&
+        s.errorMessage.trim().length > 0
+    )
+    .map((s) => ({
+      accountLabel: accountLabelById.get(s.linkedAccountId) ?? "Supabase",
+      message: s.errorMessage!.trim(),
+    }));
 
   const collectedRepos: string[] = [];
   if (githubConnectedCount > 0) {
@@ -590,9 +649,16 @@ export async function getDraftsDayDataForUser(opts: {
     githubConnectedCount > 0 ? normalizeAllowedRepos(collectedRepos) : [];
   const allowlistedRepoCount = allowedRepos.length;
   const hasAnyConnectedIntegration =
-    githubConnectedCount > 0 || googleConnectedCount > 0;
+    githubConnectedCount > 0 ||
+    googleConnectedCount > 0 ||
+    vercelConnectedCount > 0 ||
+    supabaseConnectedCount > 0 ||
+    jiraConnectedCount > 0;
   const isSyncReady =
     googleActiveCount > 0 ||
+    vercelConnectedCount > 0 ||
+    supabaseConnectedCount > 0 ||
+    jiraConnectedCount > 0 ||
     (githubConnectedCount > 0 && allowlistedRepoCount > 0);
 
   const syncStatus = buildSyncStatusPayload({
@@ -630,11 +696,15 @@ export async function getDraftsDayDataForUser(opts: {
     groupingMode,
     drafts,
     relinkAccounts,
+    pausedSupabaseNotices,
     syncStatus,
     setupReadiness: {
       hasInternshipProfile: Boolean(internshipRow),
       githubConnectedCount,
       googleConnectedCount,
+      vercelConnectedCount,
+      supabaseConnectedCount,
+      jiraConnectedCount,
       allowlistedRepoCount,
       hasAnyConnectedIntegration,
       isSyncReady,
@@ -888,7 +958,11 @@ export async function createManualActivityForUser(
         ? "Dokumen manual"
         : category === "coding"
           ? "Coding manual"
-          : "Aktivitas manual";
+          : category === "deployment"
+            ? "Deployment manual"
+            : category === "planning"
+              ? "Perencanaan manual"
+              : "Aktivitas manual";
   const summaryPlain = `${summaryPrefix} (${durationMinutes} menit)`;
 
   const encryptedTitle = encryptSensitiveText(input.title);
@@ -958,6 +1032,8 @@ export async function createManualActivityForUser(
 
   return {
     ...mapDraftRowToDTO(refreshedDraft ?? created.insertedDraft),
+    platformLabel: "Manual",
+    platformKind: "manual",
     startedAtIso: startedAt.toISOString(),
     endedAtIso: endedAt.toISOString(),
     timeRangeLabel: startHm === endHm ? startHm : `${startHm}–${endHm}`,

@@ -17,6 +17,7 @@ import {
   draftEntries,
   internships,
   linkedAccounts,
+  syncStates,
   users,
 } from "@/db";
 import { resolveDbUrl } from "@/db/connection";
@@ -365,6 +366,9 @@ describe("Sprint 2C: Drafts Service, Manual Activity, Undo & Mode Toggle (TC-S2-
       hasInternshipProfile: false,
       githubConnectedCount: 0,
       googleConnectedCount: 0,
+      vercelConnectedCount: 0,
+      supabaseConnectedCount: 0,
+      jiraConnectedCount: 0,
       allowlistedRepoCount: 0,
       hasAnyConnectedIntegration: false,
       isSyncReady: false,
@@ -401,6 +405,9 @@ describe("Sprint 2C: Drafts Service, Manual Activity, Undo & Mode Toggle (TC-S2-
       hasInternshipProfile: true,
       githubConnectedCount: 1,
       googleConnectedCount: 0,
+      vercelConnectedCount: 0,
+      supabaseConnectedCount: 0,
+      jiraConnectedCount: 0,
       allowlistedRepoCount: 0,
       hasAnyConnectedIntegration: true,
       isSyncReady: false,
@@ -432,6 +439,9 @@ describe("Sprint 2C: Drafts Service, Manual Activity, Undo & Mode Toggle (TC-S2-
       hasInternshipProfile: true,
       githubConnectedCount: 1,
       googleConnectedCount: 0,
+      vercelConnectedCount: 0,
+      supabaseConnectedCount: 0,
+      jiraConnectedCount: 0,
       allowlistedRepoCount: 1,
       hasAnyConnectedIntegration: true,
       isSyncReady: true,
@@ -584,5 +594,233 @@ describe("Sprint 2C: Drafts Service, Manual Activity, Undo & Mode Toggle (TC-S2-
       db,
     });
     expect(userBView.pendingBacklog.totalPendingDrafts).toBe(1);
+  });
+
+  it("supports v2 deployment/planning manual categories, platformLabel derivation, multi-provider readiness, and paused Supabase notices", async () => {
+    const user = await createStudent();
+
+    const deployManual = await createManualActivityForUser(
+      user.id,
+      {
+        title: "Deploy manual hotfix produksi",
+        durationMinutes: 20,
+        category: "deployment",
+        workDate: "2026-12-08",
+      },
+      db
+    );
+    expect(deployManual.category).toBe("deployment");
+    expect(deployManual.platformLabel).toBe("Manual");
+
+    const planManual = await createManualActivityForUser(
+      user.id,
+      {
+        title: "Sprint planning kuartal baru",
+        durationMinutes: 45,
+        category: "planning",
+        workDate: "2026-12-08",
+      },
+      db
+    );
+    expect(planManual.category).toBe("planning");
+
+    const [supaAcc] = await db
+      .insert(linkedAccounts)
+      .values({
+        userId: user.id,
+        provider: "supabase",
+        providerUserId: "supa-readiness",
+        accountLabel: "supa-org",
+        accessToken: encryptToken("sbp_readiness"),
+        status: "connected",
+      })
+      .returning();
+
+    await db.insert(syncStates).values({
+      userId: user.id,
+      linkedAccountId: supaAcc.id,
+      source: "supabase",
+      status: "idle",
+      errorMessage: "Proyek terjeda (>7 hari idle) — dilewati: Legacy Sandbox",
+    });
+
+    const seedDrafts = await db
+      .insert(draftEntries)
+      .values([
+        {
+          userId: user.id,
+          workDate: "2026-12-08",
+          source: "drive",
+          category: "document",
+          title: encryptSensitiveText("PRD v2"),
+          summary: encryptSensitiveText("1 revisi"),
+          durationMinutes: 30,
+          status: "pending",
+        },
+        {
+          userId: user.id,
+          workDate: "2026-12-08",
+          source: "drive",
+          category: "document",
+          title: encryptSensitiveText("KPI Sheet"),
+          summary: encryptSensitiveText("1 revisi"),
+          durationMinutes: 25,
+          status: "pending",
+        },
+        {
+          userId: user.id,
+          workDate: "2026-12-08",
+          source: "calendar",
+          category: "meeting",
+          title: encryptSensitiveText("Daily Standup"),
+          summary: encryptSensitiveText("Rapat"),
+          durationMinutes: 30,
+          status: "pending",
+        },
+        {
+          userId: user.id,
+          workDate: "2026-12-08",
+          source: "calendar",
+          category: "meeting",
+          title: encryptSensitiveText("Sync Klien"),
+          summary: encryptSensitiveText("Rapat"),
+          durationMinutes: 45,
+          status: "pending",
+        },
+        {
+          userId: user.id,
+          workDate: "2026-12-08",
+          source: "vercel",
+          category: "deployment",
+          title: encryptSensitiveText("Deploy prolog"),
+          summary: encryptSensitiveText("READY"),
+          durationMinutes: 15,
+          status: "pending",
+          isDurationEstimated: false,
+        },
+        {
+          userId: user.id,
+          workDate: "2026-12-08",
+          source: "supabase",
+          category: "deployment",
+          title: encryptSensitiveText("Migrasi DB"),
+          summary: encryptSensitiveText("2 migrasi"),
+          durationMinutes: 20,
+          status: "pending",
+        },
+        {
+          userId: user.id,
+          workDate: "2026-12-08",
+          source: "jira",
+          category: "planning",
+          title: encryptSensitiveText("PRO-12 Done"),
+          summary: encryptSensitiveText("Worklog"),
+          durationMinutes: 60,
+          status: "pending",
+          isDurationEstimated: false,
+        },
+        {
+          userId: user.id,
+          workDate: "2026-12-08",
+          source: "github",
+          category: "deployment",
+          title: encryptSensitiveText("Deploy GH Actions"),
+          summary: encryptSensitiveText("1 deploy"),
+          durationMinutes: 15,
+          status: "pending",
+        },
+      ])
+      .returning();
+
+    const [docsD, sheetsD, meetD, zoomD, vercelD, supaD, jiraD, ghDeployD] =
+      seedDrafts;
+
+    await db.insert(activities).values([
+      {
+        userId: user.id,
+        draftEntryId: docsD.id,
+        source: "drive",
+        externalId: "t9:docs:1",
+        category: "document",
+        title: encryptSensitiveText("PRD v2"),
+        startedAt: new Date("2026-12-08T09:00:00+07:00"),
+        durationMinutes: 30,
+        rawMetadata: { doc_kind: "google_docs" },
+      },
+      {
+        userId: user.id,
+        draftEntryId: sheetsD.id,
+        source: "drive",
+        externalId: "t9:sheets:1",
+        category: "document",
+        title: encryptSensitiveText("KPI Sheet"),
+        startedAt: new Date("2026-12-08T09:30:00+07:00"),
+        durationMinutes: 25,
+        rawMetadata: { doc_kind: "google_sheets" },
+      },
+      {
+        userId: user.id,
+        draftEntryId: meetD.id,
+        source: "calendar",
+        externalId: "t9:meet:1",
+        category: "meeting",
+        title: encryptSensitiveText("Daily Standup"),
+        startedAt: new Date("2026-12-08T10:00:00+07:00"),
+        durationMinutes: 30,
+        rawMetadata: { meeting_platform: "google_meet" },
+      },
+      {
+        userId: user.id,
+        draftEntryId: zoomD.id,
+        source: "calendar",
+        externalId: "t9:zoom:1",
+        category: "meeting",
+        title: encryptSensitiveText("Sync Klien"),
+        startedAt: new Date("2026-12-08T11:00:00+07:00"),
+        durationMinutes: 45,
+        rawMetadata: { meeting_platform: "zoom" },
+      },
+      {
+        userId: user.id,
+        draftEntryId: ghDeployD.id,
+        source: "github",
+        externalId: "t9:ghdep:1",
+        category: "deployment",
+        title: encryptSensitiveText("Deploy GH Actions"),
+        startedAt: new Date("2026-12-08T12:00:00+07:00"),
+        durationMinutes: 15,
+        rawMetadata: { kind: "deployment" },
+      },
+    ]);
+
+    const dayData = await getDraftsDayDataForUser({
+      userId: user.id,
+      workDate: "2026-12-08",
+      db,
+    });
+
+    expect(dayData.setupReadiness).toMatchObject({
+      supabaseConnectedCount: 1,
+      vercelConnectedCount: 0,
+      jiraConnectedCount: 0,
+      hasAnyConnectedIntegration: true,
+      isSyncReady: true,
+    });
+    expect(dayData.pausedSupabaseNotices).toEqual([
+      {
+        accountLabel: "supa-org",
+        message: "Proyek terjeda (>7 hari idle) — dilewati: Legacy Sandbox",
+      },
+    ]);
+
+    const byId = new Map(dayData.drafts.map((d) => [d.id, d]));
+    expect(byId.get(docsD.id)?.platformLabel).toBe("Google Docs");
+    expect(byId.get(sheetsD.id)?.platformLabel).toBe("Google Sheets");
+    expect(byId.get(meetD.id)?.platformLabel).toBe("Google Meet");
+    expect(byId.get(zoomD.id)?.platformLabel).toBe("Zoom");
+    expect(byId.get(vercelD.id)?.platformLabel).toBe("Vercel");
+    expect(byId.get(supaD.id)?.platformLabel).toBe("Supabase");
+    expect(byId.get(jiraD.id)?.platformLabel).toBe("Jira");
+    expect(byId.get(ghDeployD.id)?.platformLabel).toBe("GitHub Deploy");
   });
 });

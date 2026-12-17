@@ -8,12 +8,12 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  ClipboardList,
   Database,
   ExternalLink,
   FileText,
   GitBranch,
   Globe,
+  Kanban,
   PenLine,
   Rocket,
   RotateCcw,
@@ -56,7 +56,7 @@ const SOURCE_META: Record<
   drive: { label: "Drive", Icon: FileText },
   vercel: { label: "Vercel", Icon: Rocket },
   supabase: { label: "Supabase", Icon: Database },
-  jira: { label: "Jira", Icon: ClipboardList },
+  jira: { label: "Jira", Icon: Kanban },
   zoom: { label: "Zoom", Icon: Video },
   extension: { label: "Extension", Icon: Globe },
   manual: { label: "Manual", Icon: PenLine },
@@ -306,7 +306,14 @@ export function DraftCard({
     }
   }, [focused]);
 
-  const { label: sourceLabel, Icon: SourceIcon } = SOURCE_META[draft.source];
+  const { label: fallbackLabel, Icon: FallbackIcon } = SOURCE_META[draft.source];
+  const sourceLabel = draft.platformLabel || fallbackLabel;
+  const SourceIcon: LucideIcon =
+    draft.platformLabel === "Google Meet" || draft.platformLabel === "Zoom"
+      ? Video
+      : draft.platformLabel === "GitHub Deploy"
+        ? Rocket
+        : FallbackIcon;
   const isManual = draft.source === "manual";
   const isFlagged = draft.hasDensityFlag;
   const isAccepted = draft.status === "accepted";

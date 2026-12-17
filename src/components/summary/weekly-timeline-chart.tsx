@@ -31,7 +31,7 @@ function useIsClient(): boolean {
   );
 }
 
-const SOURCE_SERIES = [
+export const SOURCE_SERIES = [
   {
     key: "githubMinutes",
     name: "Coding (GitHub)",
@@ -46,6 +46,21 @@ const SOURCE_SERIES = [
     key: "driveMinutes",
     name: "Dokumen (Drive)",
     color: "var(--chart-drive)",
+  },
+  {
+    key: "vercelMinutes",
+    name: "Deployment (Vercel)",
+    color: "var(--chart-vercel)",
+  },
+  {
+    key: "supabaseMinutes",
+    name: "Backend (Supabase)",
+    color: "var(--chart-supabase)",
+  },
+  {
+    key: "jiraMinutes",
+    name: "Perencanaan (Jira)",
+    color: "var(--chart-jira)",
   },
   { key: "manualMinutes", name: "Manual", color: "var(--chart-manual)" },
 ] as const;
@@ -243,6 +258,9 @@ export function WeeklyTimelineChart({
               <th scope="col">GitHub</th>
               <th scope="col">Calendar</th>
               <th scope="col">Drive</th>
+              <th scope="col">Vercel</th>
+              <th scope="col">Supabase</th>
+              <th scope="col">Jira</th>
               <th scope="col">Manual</th>
               <th scope="col">Total</th>
               <th scope="col">Skor Kepadatan</th>
@@ -255,6 +273,9 @@ export function WeeklyTimelineChart({
                 <td>{formatDurationLong(bucket.githubMinutes)}</td>
                 <td>{formatDurationLong(bucket.calendarMinutes)}</td>
                 <td>{formatDurationLong(bucket.driveMinutes)}</td>
+                <td>{formatDurationLong(bucket.vercelMinutes)}</td>
+                <td>{formatDurationLong(bucket.supabaseMinutes)}</td>
+                <td>{formatDurationLong(bucket.jiraMinutes)}</td>
                 <td>{formatDurationLong(bucket.manualMinutes)}</td>
                 <td>{formatDurationLong(bucket.totalMinutes)}</td>
                 <td>{bucket.densityScore}/3</td>

@@ -217,7 +217,9 @@ export function WeeklySummaryClient({ data }: WeeklySummaryClientProps) {
       const res = await fetch("/api/sync", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ sources: ["github", "calendar", "drive"] }),
+        body: JSON.stringify({
+          sources: ["github", "calendar", "drive", "vercel", "supabase", "jira"],
+        }),
       });
 
       if (res.status === 429) {

@@ -287,6 +287,8 @@ export function ManualActivityDialog({
                   { value: "meeting", label: "Rapat & Diskusi" },
                   { value: "document", label: "Dokumen & Laporan" },
                   { value: "coding", label: "Coding & Teknis" },
+                  { value: "deployment", label: "Deployment & Rilis" },
+                  { value: "planning", label: "Perencanaan & Tiket" },
                 ]}
                 onChange={(val) => setCategory(val as ActivityCategory)}
               />

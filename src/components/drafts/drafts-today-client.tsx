@@ -75,6 +75,8 @@ const CATEGORY_ORDER: ReadonlyArray<{
   { key: "coding", label: "Coding" },
   { key: "meeting", label: "Rapat" },
   { key: "document", label: "Dokumen" },
+  { key: "deployment", label: "Deployment" },
+  { key: "planning", label: "Perencanaan" },
   { key: "manual", label: "Manual" },
 ];
 
@@ -108,7 +110,7 @@ export function DraftsTodayClient({
     initialData.groupingMode
   );
   const [relinkAccounts] = useState(initialData.relinkAccounts);
-  const { setupReadiness, dailyWellbeing } = initialData;
+  const { setupReadiness, dailyWellbeing, pausedSupabaseNotices } = initialData;
 
   const [optimisticDrafts, dispatchOptimistic] = useOptimistic(
     drafts,
@@ -658,7 +660,7 @@ export function DraftsTodayClient({
     if (!setupReadiness.isSyncReady) {
       if (!setupReadiness.hasAnyConnectedIntegration) {
         toast.message(
-          "Belum ada sumber aktivitas yang terhubung. Akun login terpisah dari tautan GitHub, Calendar, atau Drive.",
+          "Belum ada sumber aktivitas yang terhubung. Akun login terpisah dari tautan GitHub, Google, Vercel, Supabase, atau Jira.",
           {
             action: {
               label: "Hubungkan",
@@ -673,7 +675,10 @@ export function DraftsTodayClient({
       if (
         setupReadiness.githubConnectedCount > 0 &&
         setupReadiness.allowlistedRepoCount === 0 &&
-        setupReadiness.googleConnectedCount === 0
+        setupReadiness.googleConnectedCount === 0 &&
+        setupReadiness.vercelConnectedCount === 0 &&
+        setupReadiness.supabaseConnectedCount === 0 &&
+        setupReadiness.jiraConnectedCount === 0
       ) {
         toast.message(
           "GitHub sudah terhubung, tetapi belum ada repository yang dipilih.",
@@ -694,7 +699,9 @@ export function DraftsTodayClient({
       const res = await fetch("/api/sync", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ sources: ["github", "calendar", "drive"] }),
+        body: JSON.stringify({
+          sources: ["github", "calendar", "drive", "vercel", "supabase", "jira"],
+        }),
       });
 
       if (res.status === 429) {
@@ -1023,6 +1030,29 @@ export function DraftsTodayClient({
         </div>
       ) : null}
 
+      {/* Non-blocking Supabase paused project notice */}
+      {pausedSupabaseNotices.length > 0 ? (
+        <div
+          role="status"
+          className="flex flex-col gap-2 rounded-xl border border-[var(--badge-amber-border)] bg-[var(--badge-amber-bg)] px-4 py-3 text-sm text-[var(--badge-amber-fg)] sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="space-y-0.5">
+            {pausedSupabaseNotices.map((notice) => (
+              <p key={`${notice.accountLabel}-${notice.message}`} className="text-xs leading-relaxed">
+                <span className="font-semibold">{notice.accountLabel}:</span>{" "}
+                {notice.message}
+              </p>
+            ))}
+          </div>
+          <Link
+            href="/settings/internship?tab=integrations"
+            className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-lg border border-[var(--badge-amber-border)] bg-background px-3.5 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Kelola Supabase
+          </Link>
+        </div>
+      ) : null}
+
       {/* Web-First 2-Column Workspace (Main Draft Review Left · Sticky Wellbeing & Backlog Context Right) */}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
         <div className="min-w-0 order-2 lg:order-1">
@@ -1044,8 +1074,8 @@ export function DraftsTodayClient({
                     </h2>
                     <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
                       Akun login Anda terpisah dari sumber aktivitas. Lengkapi
-                      langkah di bawah agar aktivitas GitHub atau Calendar dapat
-                      ditarik otomatis.
+                      langkah di bawah agar aktivitas GitHub, Google, Vercel,
+                      Supabase, atau Jira dapat ditarik otomatis.
                     </p>
                   </div>
 
@@ -1101,7 +1131,8 @@ export function DraftsTodayClient({
                           )}
                         </span>
                         <span className="text-xs font-medium text-foreground sm:text-sm">
-                          Hubungkan Sumber Aktivitas (GitHub / Google)
+                          Hubungkan Sumber Aktivitas (GitHub, Google, Vercel,
+                          Supabase, Jira)
                         </span>
                       </div>
                       {setupReadiness.hasAnyConnectedIntegration ? (
