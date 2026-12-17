@@ -25,6 +25,7 @@ import {
   DEFAULT_EXPORT_TEMPLATE,
   exportTemplateSchema,
   normalizeExportTemplate,
+  resolvePlatformDisplayLabel,
   sanitizeHttpUrl,
   type LogbookActivityItem,
   type LogbookEntryRow,
@@ -376,6 +377,7 @@ export async function getReportsScreenDataForUser(
     const evidenceUrls: LogbookEvidenceLink[] = [];
     const seenUrls = new Set<string>();
     const labelSet = new Set<string>();
+    const platformLabelSet = new Set<string>();
     const accountIdSet = new Set<string>();
     const itemTitles: string[] = [];
     const activityItems: LogbookActivityItem[] = [];
@@ -400,6 +402,11 @@ export async function getReportsScreenDataForUser(
           ? item.rawMetadata.account_label.trim()
           : "");
       if (label) labelSet.add(label);
+      const platformLabel = resolvePlatformDisplayLabel(
+        item.source,
+        item.rawMetadata
+      );
+      if (platformLabel) platformLabelSet.add(platformLabel);
       if (item.titlePlain) itemTitles.push(item.titlePlain);
 
       const itemIsAllDay = item.rawMetadata?.is_all_day === true;
@@ -411,6 +418,7 @@ export async function getReportsScreenDataForUser(
           : formatTimeHm(item.startedAt, timezone),
         startedAtIso: item.startedAt.toISOString(),
         source: item.source,
+        platformLabel,
         externalUrl: itemUrl,
       });
     }
@@ -423,6 +431,9 @@ export async function getReportsScreenDataForUser(
       durationMinutes: row.durationMinutes,
       category: row.category,
       source: row.source,
+      ...(platformLabelSet.size > 0
+        ? { platformLabels: Array.from(platformLabelSet) }
+        : {}),
       title: entryTitle,
       summary: decryptSafe(row.summary),
       impactNote: decryptNullableSafe(row.impactNote),

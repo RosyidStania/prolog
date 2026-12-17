@@ -16,12 +16,19 @@ const VALID_CATEGORIES = new Set<ActivityCategory>([
   "coding",
   "meeting",
   "document",
+  "deployment",
+  "planning",
   "manual",
 ]);
 const VALID_SOURCES = new Set<ActivitySource>([
   "github",
   "calendar",
   "drive",
+  "vercel",
+  "supabase",
+  "jira",
+  "zoom",
+  "extension",
   "manual",
 ]);
 const VALID_SORT_FIELDS = new Set<LogbookSortField>([

@@ -84,6 +84,15 @@ import {
 } from "@/lib/reports/template";
 import { cn } from "@/lib/utils";
 
+const PROVIDER_DISPLAY_LABEL: Record<string, string> = {
+  github: "GitHub",
+  google: "Google",
+  vercel: "Vercel",
+  supabase: "Supabase",
+  jira: "Jira",
+  zoom: "Zoom",
+};
+
 interface ReportsClientProps {
   data: ReportsScreenData;
 }
@@ -1459,6 +1468,8 @@ export function ReportsClient({ data }: ReportsClientProps) {
                       { value: "coding", label: "Coding" },
                       { value: "meeting", label: "Rapat" },
                       { value: "document", label: "Dokumen" },
+                      { value: "deployment", label: "Deployment" },
+                      { value: "planning", label: "Perencanaan" },
                       { value: "manual", label: "Manual" },
                     ]}
                     onChange={(val) => {
@@ -1486,6 +1497,11 @@ export function ReportsClient({ data }: ReportsClientProps) {
                       { value: "github", label: "GitHub" },
                       { value: "calendar", label: "Calendar" },
                       { value: "drive", label: "Drive" },
+                      { value: "vercel", label: "Vercel" },
+                      { value: "supabase", label: "Supabase" },
+                      { value: "jira", label: "Jira" },
+                      { value: "zoom", label: "Zoom" },
+                      { value: "extension", label: "Extension" },
                       { value: "manual", label: "Manual" },
                     ]}
                     onChange={(val) => {
@@ -1512,7 +1528,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
                       { value: "all", label: "Semua akun" },
                       ...data.accounts.map((acc) => ({
                         value: acc.id,
-                        label: `${acc.provider === "github" ? "GitHub" : "Google"} · ${acc.accountLabel}`,
+                        label: `${PROVIDER_DISPLAY_LABEL[acc.provider] ?? acc.provider} · ${acc.accountLabel}`,
                       })),
                     ]}
                     onChange={(next) => {

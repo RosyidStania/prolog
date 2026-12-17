@@ -1,6 +1,7 @@
 import type { ActivityCategory, ActivitySource } from "@/db/schema";
 import {
   CATEGORY_DISPLAY,
+  SOURCE_DISPLAY,
   sanitizeHttpUrl,
   type LogbookEntryRow,
   type LogbookEvidenceLink,
@@ -175,8 +176,13 @@ export function filterLogbookEntriesByKeyword(
       entry.summary.toLowerCase().includes(needle) ||
       (entry.impactNote ?? "").toLowerCase().includes(needle) ||
       (entry.itemTitles ?? []).some((t) => t.toLowerCase().includes(needle)) ||
-      (entry.activityItems ?? []).some((item) =>
-        item.title.toLowerCase().includes(needle)
+      (entry.activityItems ?? []).some(
+        (item) =>
+          item.title.toLowerCase().includes(needle) ||
+          (item.platformLabel ?? "").toLowerCase().includes(needle)
+      ) ||
+      (entry.platformLabels ?? []).some((lbl) =>
+        lbl.toLowerCase().includes(needle)
       ) ||
       entry.accountLabels.some((lbl) => lbl.toLowerCase().includes(needle))
   );
@@ -218,6 +224,20 @@ export function wrapLogbookEntriesByDate(
     const sources: ActivitySource[] = deduplicateInOrder(
       sortedItems.map((item) => item.source)
     );
+    const hasCustomPlatformLabels = sortedItems.some(
+      (item) => (item.platformLabels?.length ?? 0) > 0
+    );
+    const platformLabels = hasCustomPlatformLabels
+      ? deduplicateInOrder(
+          sortedItems.flatMap((item) =>
+            item.platformLabels && item.platformLabels.length > 0
+              ? item.platformLabels
+              : item.sources && item.sources.length > 0
+                ? item.sources.map((s) => SOURCE_DISPLAY[s] ?? s)
+                : [SOURCE_DISPLAY[item.source] ?? item.source]
+          )
+        )
+      : undefined;
 
     const evidenceUrls: LogbookEvidenceLink[] = [];
     const seenUrls = new Set<string>();
@@ -266,6 +286,9 @@ export function wrapLogbookEntriesByDate(
       isWrapped: true,
       categories,
       sources,
+      ...(platformLabels && platformLabels.length > 0
+        ? { platformLabels }
+        : {}),
       evidenceUrls,
       wrappedEntries: sortedItems,
     });

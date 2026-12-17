@@ -33,6 +33,7 @@ import {
   DEFAULT_EXPORT_TEMPLATE,
   describeTemplateVariable,
   exportTemplateSchema,
+  resolvePlatformDisplayLabel,
   resolveTemplateCellValue,
   slugifyCustomFieldKey,
   SYSTEM_TEMPLATE_VARIABLES,
@@ -150,6 +151,39 @@ describe("Sprint 3C: Template Whitelist & Custom Fields Validation", () => {
       "L0123045"
     );
     expect(resolveTemplateCellValue("{{unknown}}", entry, customMap)).toBe("");
+
+    expect(
+      resolvePlatformDisplayLabel("drive", { doc_kind: "google_docs" })
+    ).toBe("Google Docs");
+    expect(
+      resolvePlatformDisplayLabel("drive", {
+        mime_type: "application/vnd.google-apps.spreadsheet",
+      })
+    ).toBe("Google Sheets");
+    expect(
+      resolvePlatformDisplayLabel("calendar", {
+        meeting_platform: "google_meet",
+      })
+    ).toBe("Google Meet");
+    expect(
+      resolvePlatformDisplayLabel("calendar", { meeting_platform: "zoom" })
+    ).toBe("Zoom");
+    expect(resolvePlatformDisplayLabel("vercel", null)).toBe("Vercel");
+    expect(resolvePlatformDisplayLabel("supabase", null)).toBe("Supabase");
+    expect(resolvePlatformDisplayLabel("jira", null)).toBe("Jira");
+
+    expect(
+      resolveTemplateCellValue(
+        "{{sumber}}",
+        {
+          ...entry,
+          category: "document",
+          source: "drive",
+          platformLabels: ["Google Docs", "Google Sheets"],
+        },
+        customMap
+      )
+    ).toBe("Google Docs, Google Sheets");
   });
 });
 
@@ -405,7 +439,7 @@ describe("Sprint 3C: Reports DataTable Post-Decryption Search & Format Persisten
       describeTemplateVariable("{{custom.nim}}", [
         { key: "nim", label: "NIM Mahasiswa", value: "L0123045" },
       ])
-    ).toBe("Info Prodi: NIM Mahasiswa");
+    ).toBe("Info Header: NIM Mahasiswa");
 
     const unifiedSaved = await saveProdiFormatForUser(
       userA.id,
@@ -478,5 +512,168 @@ describe("Sprint 3C: Reports DataTable Post-Decryption Search & Format Persisten
     });
     expect(autoRangeScreen.periodStart).toBe("2026-09-10");
     expect(autoRangeScreen.entries).toHaveLength(3);
+  });
+
+  it("filters v2 categories and sources and propagates granular platformLabels", async () => {
+    const [user] = await db
+      .insert(users)
+      .values({
+        name: "Mahasiswa v2 Filters",
+        email: `v2-filters-${randomUUID().slice(0, 8)}@campus.ac.id`,
+        timezone: "Asia/Jakarta",
+      })
+      .returning();
+    createdUserIds.push(user.id);
+
+    const [vercelDraft, supaDraft, jiraDraft, docsDraft, meetDraft] = await db
+      .insert(draftEntries)
+      .values([
+        {
+          userId: user.id,
+          workDate: "2026-12-01",
+          source: "vercel",
+          category: "deployment",
+          title: encryptSensitiveText("Deploy prolog-web"),
+          summary: encryptSensitiveText("1 deployment READY"),
+          durationMinutes: 15,
+          status: "accepted",
+          acceptedAt: new Date(),
+        },
+        {
+          userId: user.id,
+          workDate: "2026-12-02",
+          source: "supabase",
+          category: "deployment",
+          title: encryptSensitiveText("Migrasi tabel logbook"),
+          summary: encryptSensitiveText("1 migrasi SQL"),
+          durationMinutes: 25,
+          status: "accepted",
+          acceptedAt: new Date(),
+        },
+        {
+          userId: user.id,
+          workDate: "2026-12-03",
+          source: "jira",
+          category: "planning",
+          title: encryptSensitiveText("PRO-18 Integrasi Jira"),
+          summary: encryptSensitiveText("Status In Progress ke Done"),
+          durationMinutes: 40,
+          status: "accepted",
+          acceptedAt: new Date(),
+        },
+        {
+          userId: user.id,
+          workDate: "2026-12-04",
+          source: "drive",
+          category: "document",
+          title: encryptSensitiveText("Dokumen Arsitektur & Metrik"),
+          summary: encryptSensitiveText("2 pembaruan dokumen"),
+          durationMinutes: 60,
+          status: "accepted",
+          acceptedAt: new Date(),
+        },
+        {
+          userId: user.id,
+          workDate: "2026-12-05",
+          source: "calendar",
+          category: "meeting",
+          title: encryptSensitiveText("Review Sprint & Handoff"),
+          summary: encryptSensitiveText("Rapat 50 menit"),
+          durationMinutes: 50,
+          status: "accepted",
+          acceptedAt: new Date(),
+        },
+      ])
+      .returning();
+
+    await db.insert(activities).values([
+      {
+        userId: user.id,
+        draftEntryId: docsDraft.id,
+        source: "drive",
+        externalId: "drv:docs:1",
+        category: "document",
+        title: encryptSensitiveText("PRD v2"),
+        startedAt: new Date("2026-12-04T09:00:00+07:00"),
+        durationMinutes: 30,
+        rawMetadata: { doc_kind: "google_docs" },
+      },
+      {
+        userId: user.id,
+        draftEntryId: docsDraft.id,
+        source: "drive",
+        externalId: "drv:sheets:1",
+        category: "document",
+        title: encryptSensitiveText("Tracker KPI"),
+        startedAt: new Date("2026-12-04T10:00:00+07:00"),
+        durationMinutes: 30,
+        rawMetadata: {
+          doc_kind: "google_sheets",
+          mime_type: "application/vnd.google-apps.spreadsheet",
+        },
+      },
+      {
+        userId: user.id,
+        draftEntryId: meetDraft.id,
+        source: "calendar",
+        externalId: "cal:meet:1",
+        category: "meeting",
+        title: encryptSensitiveText("Standup Pagi"),
+        startedAt: new Date("2026-12-05T09:00:00+07:00"),
+        durationMinutes: 25,
+        rawMetadata: { meeting_platform: "google_meet" },
+      },
+      {
+        userId: user.id,
+        draftEntryId: meetDraft.id,
+        source: "calendar",
+        externalId: "cal:zoom:1",
+        category: "meeting",
+        title: encryptSensitiveText("Handoff Klien"),
+        startedAt: new Date("2026-12-05T14:00:00+07:00"),
+        durationMinutes: 25,
+        rawMetadata: { meeting_platform: "zoom" },
+      },
+    ]);
+
+    const deployData = await getReportsScreenDataForUser({
+      userId: user.id,
+      periodStart: "2026-12-01",
+      periodEnd: "2026-12-07",
+      category: "deployment",
+      db,
+    });
+    expect(deployData.entries.map((e) => e.id)).toEqual(
+      expect.arrayContaining([vercelDraft.id, supaDraft.id])
+    );
+
+    const planningData = await getReportsScreenDataForUser({
+      userId: user.id,
+      periodStart: "2026-12-01",
+      periodEnd: "2026-12-07",
+      category: "planning",
+      db,
+    });
+    expect(planningData.entries.map((e) => e.id)).toEqual([jiraDraft.id]);
+
+    const jiraSourceData = await getReportsScreenDataForUser({
+      userId: user.id,
+      periodStart: "2026-12-01",
+      periodEnd: "2026-12-07",
+      source: "jira",
+      db,
+    });
+    expect(jiraSourceData.entries.map((e) => e.id)).toEqual([jiraDraft.id]);
+
+    const allData = await getReportsScreenDataForUser({
+      userId: user.id,
+      periodStart: "2026-12-01",
+      periodEnd: "2026-12-07",
+      db,
+    });
+    const docsRow = allData.entries.find((e) => e.id === docsDraft.id);
+    const meetRow = allData.entries.find((e) => e.id === meetDraft.id);
+    expect(docsRow?.platformLabels).toEqual(["Google Docs", "Google Sheets"]);
+    expect(meetRow?.platformLabels).toEqual(["Google Meet", "Zoom"]);
   });
 });

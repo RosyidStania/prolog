@@ -56,6 +56,11 @@
   --chart-calendar: #0f766e;
   --chart-drive: #b45309;
   --chart-manual: #71717a;
+  --chart-vercel: #6d28d9;
+  --chart-supabase: #047857;
+  --chart-jira: #1d4ed8;
+  --chart-zoom: #0e7490;
+  --chart-extension: #c2410c;
 
   /* Legacy aliases for smooth incremental migration */
   --md-surface: var(--background);
@@ -116,6 +121,12 @@
   --badge-sky-bg: #f0f9ff;
   --badge-sky-border: #bae6fd;
   --badge-sky-fg: #075985;
+  --badge-violet-bg: #f5f3ff;
+  --badge-violet-border: #ddd6fe;
+  --badge-violet-fg: #5b21b6;
+  --badge-amber-bg: #fef3c7;
+  --badge-amber-border: #fcd34d;
+  --badge-amber-fg: #78350f;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -159,6 +170,18 @@
     --chart-calendar: #5eead4;
     --chart-drive: #fbbf24;
     --chart-manual: #a1a1aa;
+    --chart-vercel: #c4b5fd;
+    --chart-supabase: #34d399;
+    --chart-jira: #60a5fa;
+    --chart-zoom: #2dd4bf;
+    --chart-extension: #fdba74;
+
+    --badge-violet-bg: #2e1065;
+    --badge-violet-border: #6d28d9;
+    --badge-violet-fg: #ddd6fe;
+    --badge-amber-bg: #3b2808;
+    --badge-amber-border: #b45309;
+    --badge-amber-fg: #fde68a;
 
     --md-surface-container-high: #252a28;
     --md-outline: #71717a;
@@ -205,6 +228,18 @@
   --chart-calendar: #5eead4;
   --chart-drive: #fbbf24;
   --chart-manual: #a1a1aa;
+  --chart-vercel: #c4b5fd;
+  --chart-supabase: #34d399;
+  --chart-jira: #60a5fa;
+  --chart-zoom: #2dd4bf;
+  --chart-extension: #fdba74;
+
+  --badge-violet-bg: #2e1065;
+  --badge-violet-border: #6d28d9;
+  --badge-violet-fg: #ddd6fe;
+  --badge-amber-bg: #3b2808;
+  --badge-amber-border: #b45309;
+  --badge-amber-fg: #fde68a;
 
   --md-surface-container-high: #252a28;
   --md-outline: #71717a;
@@ -278,6 +313,11 @@
   --chart-calendar: #d4d4d8;
   --chart-drive: #a1a1aa;
   --chart-manual: #71717a;
+  --chart-vercel: #c4b5fd;
+  --chart-supabase: #34d399;
+  --chart-jira: #60a5fa;
+  --chart-zoom: #2dd4bf;
+  --chart-extension: #fbbf24;
 
   --badge-emerald-bg: rgba(16, 185, 129, 0.12);
   --badge-emerald-border: rgba(16, 185, 129, 0.25);
@@ -285,6 +325,12 @@
   --badge-sky-bg: rgba(14, 165, 233, 0.12);
   --badge-sky-border: rgba(14, 165, 233, 0.25);
   --badge-sky-fg: #38bdf8;
+  --badge-violet-bg: #2e1065;
+  --badge-violet-border: #6d28d9;
+  --badge-violet-fg: #ddd6fe;
+  --badge-amber-bg: #3b2808;
+  --badge-amber-border: #b45309;
+  --badge-amber-fg: #fde68a;
 
   --md-surface: #161616;
   --md-on-surface: #e7e7e7;
@@ -367,6 +413,11 @@
   --chart-calendar: #3f3f46;
   --chart-drive: #52525b;
   --chart-manual: #71717a;
+  --chart-vercel: #6d28d9;
+  --chart-supabase: #047857;
+  --chart-jira: #1d4ed8;
+  --chart-zoom: #0e7490;
+  --chart-extension: #c2410c;
 
   --badge-emerald-bg: #ecfdf5;
   --badge-emerald-border: #a7f3d0;
@@ -374,6 +425,12 @@
   --badge-sky-bg: #f0f9ff;
   --badge-sky-border: #bae6fd;
   --badge-sky-fg: #075985;
+  --badge-violet-bg: #f5f3ff;
+  --badge-violet-border: #ddd6fe;
+  --badge-violet-fg: #5b21b6;
+  --badge-amber-bg: #fef3c7;
+  --badge-amber-border: #fcd34d;
+  --badge-amber-fg: #78350f;
 
   --md-surface: #ffffff;
   --md-on-surface: #09090b;
@@ -439,6 +496,12 @@
   --color-badge-sky-bg: var(--badge-sky-bg);
   --color-badge-sky-border: var(--badge-sky-border);
   --color-badge-sky-fg: var(--badge-sky-fg);
+  --color-badge-violet-bg: var(--badge-violet-bg);
+  --color-badge-violet-border: var(--badge-violet-border);
+  --color-badge-violet-fg: var(--badge-violet-fg);
+  --color-badge-amber-bg: var(--badge-amber-bg);
+  --color-badge-amber-border: var(--badge-amber-border);
+  --color-badge-amber-fg: var(--badge-amber-fg);
 
   --color-signal-bg: var(--signal-bg);
   --color-signal-border: var(--signal-border);

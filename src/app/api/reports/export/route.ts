@@ -21,8 +21,27 @@ const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const groupingModeSchema = z.enum(["split", "grouped"]);
 const sortBySchema = z.enum(["date", "time", "duration", "category", "title"]);
 const sortDirSchema = z.enum(["asc", "desc"]);
-const categoryFilterSchema = z.enum(["all", "coding", "meeting", "document", "manual"]);
-const sourceFilterSchema = z.enum(["all", "github", "calendar", "drive", "manual"]);
+const categoryFilterSchema = z.enum([
+  "all",
+  "coding",
+  "meeting",
+  "document",
+  "deployment",
+  "planning",
+  "manual",
+]);
+const sourceFilterSchema = z.enum([
+  "all",
+  "github",
+  "calendar",
+  "drive",
+  "vercel",
+  "supabase",
+  "jira",
+  "zoom",
+  "extension",
+  "manual",
+]);
 const accountIdFilterSchema = z.union([z.literal("all"), z.string().uuid()]);
 
 const exportByRangeSchema = z

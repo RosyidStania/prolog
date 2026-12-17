@@ -140,6 +140,124 @@ describe("Sprint 4A: ExcelJS Builder (AC-6.2 & Whitelist Safety)", () => {
     expect(foundNumericDuration90).toBe(true);
   });
 
+  it("renders v2 categories and granular platform labels in {{kategori}} and {{sumber}} columns", async () => {
+    const buffer = await buildInternshipLogbookWorkbook({
+      reportTitle: "Logbook v2 Multi-Platform",
+      periodStart: "2026-12-01",
+      periodEnd: "2026-12-07",
+      internship: null,
+      customFields: [],
+      exportTemplate: {
+        header_fields: [],
+        sheet_columns: [
+          { variable: "{{tanggal}}", label: "Tanggal", visible: true, order: 0 },
+          { variable: "{{kategori}}", label: "Kategori", visible: true, order: 1 },
+          { variable: "{{sumber}}", label: "Sumber", visible: true, order: 2 },
+          { variable: "{{judul}}", label: "Kegiatan", visible: true, order: 3 },
+        ],
+      },
+      entries: [
+        {
+          id: "v2-1",
+          workDate: "2026-12-01",
+          startTime: "09:00",
+          endTime: "09:15",
+          durationMinutes: 15,
+          category: "deployment",
+          source: "vercel",
+          platformLabels: ["Vercel"],
+          title: "Deploy web-app ke production",
+          summary: "Deployment READY",
+          impactNote: null,
+          evidenceUrl: null,
+          accountLabels: ["team-acme"],
+          linkedAccountIds: ["acc-vercel"],
+        },
+        {
+          id: "v2-2",
+          workDate: "2026-12-02",
+          startTime: "10:00",
+          endTime: "10:30",
+          durationMinutes: 30,
+          category: "deployment",
+          source: "supabase",
+          platformLabels: ["Supabase"],
+          title: "Migrasi schema database",
+          summary: "2 migrasi selesai",
+          impactNote: null,
+          evidenceUrl: null,
+          accountLabels: ["supa-org"],
+          linkedAccountIds: ["acc-supa"],
+        },
+        {
+          id: "v2-3",
+          workDate: "2026-12-03",
+          startTime: "11:00",
+          endTime: "11:45",
+          durationMinutes: 45,
+          category: "planning",
+          source: "jira",
+          platformLabels: ["Jira"],
+          title: "Sprint refinement API",
+          summary: "PRO-12 Done",
+          impactNote: null,
+          evidenceUrl: null,
+          accountLabels: ["jira-site"],
+          linkedAccountIds: ["acc-jira"],
+        },
+        {
+          id: "v2-4",
+          workDate: "2026-12-04",
+          startTime: "13:00",
+          endTime: "14:00",
+          durationMinutes: 60,
+          category: "document",
+          source: "drive",
+          platformLabels: ["Google Docs", "Google Sheets"],
+          title: "Dokumen & Rekap Metrik",
+          summary: "Pembaruan dokumen",
+          impactNote: null,
+          evidenceUrl: null,
+          accountLabels: ["sari@campus.ac.id"],
+          linkedAccountIds: ["acc-google"],
+        },
+        {
+          id: "v2-5",
+          workDate: "2026-12-05",
+          startTime: "15:00",
+          endTime: "15:45",
+          durationMinutes: 45,
+          category: "meeting",
+          source: "calendar",
+          platformLabels: ["Google Meet", "Zoom"],
+          title: "Sinkronisasi Tim",
+          summary: "Rapat 45 menit",
+          impactNote: null,
+          evidenceUrl: null,
+          accountLabels: ["sari@campus.ac.id"],
+          linkedAccountIds: ["acc-google"],
+        },
+      ],
+    });
+
+    const loaded = new ExcelJS.Workbook();
+    await loaded.xlsx.load(buffer as unknown as ArrayBuffer);
+    const sheet = loaded.getWorksheet("Logbook Magang");
+    const serialized = JSON.stringify(sheet?.getSheetValues() ?? []);
+
+    for (const expectedText of [
+      "Deployment",
+      "Perencanaan",
+      "Vercel",
+      "Supabase",
+      "Jira",
+      "Google Docs, Google Sheets",
+      "Google Meet, Zoom",
+    ]) {
+      expect(serialized).toContain(expectedText);
+    }
+  });
+
   it("renders multi-link wrapped evidence hyperlinks with cell note and multiple evidenceUrls", async () => {
     const buffer = await buildInternshipLogbookWorkbook({
       reportTitle: "Logbook Gabung",

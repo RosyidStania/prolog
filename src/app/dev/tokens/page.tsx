@@ -314,6 +314,12 @@ export default function DevTokensPage() {
                 <span className="inline-flex items-center rounded border border-[var(--badge-sky-border)] bg-[var(--badge-sky-bg)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--badge-sky-fg)]">
                   Auto
                 </span>
+                <span className="inline-flex items-center rounded border border-[var(--badge-violet-border)] bg-[var(--badge-violet-bg)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--badge-violet-fg)]">
+                  Deployment
+                </span>
+                <span className="inline-flex items-center rounded border border-[var(--badge-amber-border)] bg-[var(--badge-amber-bg)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--badge-amber-fg)]">
+                  Perencanaan
+                </span>
                 <span className="inline-flex items-center rounded border border-signal-border/50 bg-signal-bg px-2 py-0.5 font-mono text-[11px] font-medium text-signal-fg">
                   Lewat 22:00
                 </span>

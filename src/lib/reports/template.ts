@@ -207,6 +207,7 @@ export interface LogbookActivityItem {
   timeLabel: string;
   startedAtIso: string;
   source: ActivitySource;
+  platformLabel?: string;
   externalUrl: string | null;
 }
 
@@ -223,6 +224,7 @@ export interface LogbookEntryRow {
   durationMinutes: number;
   category: ActivityCategory;
   source: ActivitySource;
+  platformLabels?: string[];
   title: string;
   summary: string;
   impactNote: string | null;
@@ -261,6 +263,46 @@ export const SOURCE_DISPLAY: Record<ActivitySource, string> = {
   manual: "Manual",
 };
 
+const GOOGLE_DOCS_MIME = "application/vnd.google-apps.document";
+const GOOGLE_SHEETS_MIME = "application/vnd.google-apps.spreadsheet";
+
+/**
+ * Resolves a human-readable platform label from an activity's source and optional metadata
+ * (e.g. `Google Meet` / `Zoom` for Calendar, `Google Docs` / `Google Sheets` for Drive).
+ */
+export function resolvePlatformDisplayLabel(
+  source: ActivitySource,
+  rawMetadata?: Record<string, unknown> | null
+): string {
+  if (source === "calendar" && rawMetadata) {
+    if (rawMetadata.meeting_platform === "google_meet") {
+      return "Google Meet";
+    }
+    if (rawMetadata.meeting_platform === "zoom") {
+      return "Zoom";
+    }
+  }
+
+  if (source === "drive" && rawMetadata) {
+    const docKind =
+      typeof rawMetadata.doc_kind === "string" ? rawMetadata.doc_kind : "";
+    const mimeType =
+      typeof rawMetadata.mime_type === "string"
+        ? rawMetadata.mime_type
+        : typeof rawMetadata.mimeType === "string"
+          ? rawMetadata.mimeType
+          : "";
+    if (docKind === "google_docs" || mimeType === GOOGLE_DOCS_MIME) {
+      return "Google Docs";
+    }
+    if (docKind === "google_sheets" || mimeType === GOOGLE_SHEETS_MIME) {
+      return "Google Sheets";
+    }
+  }
+
+  return SOURCE_DISPLAY[source] ?? source;
+}
+
 const SYSTEM_RESOLVER_MAP = new Map<
   SystemTemplateVariable,
   (entry: LogbookEntryRow) => string
@@ -279,9 +321,11 @@ const SYSTEM_RESOLVER_MAP = new Map<
   [
     "{{sumber}}",
     (e) =>
-      e.sources && e.sources.length > 1
-        ? e.sources.map((s) => SOURCE_DISPLAY[s] ?? s).join(", ")
-        : (SOURCE_DISPLAY[e.source] ?? e.source),
+      e.platformLabels && e.platformLabels.length > 0
+        ? e.platformLabels.join(", ")
+        : e.sources && e.sources.length > 1
+          ? e.sources.map((s) => SOURCE_DISPLAY[s] ?? s).join(", ")
+          : (SOURCE_DISPLAY[e.source] ?? e.source),
   ],
   ["{{judul}}", (e) => e.title],
   [

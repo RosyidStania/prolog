@@ -21,9 +21,9 @@ export const CATEGORY_PILL_CLASSES: Record<ActivityCategory, string> = {
   document:
     "border-[var(--badge-sky-border)] bg-[var(--badge-sky-bg)] text-[var(--badge-sky-fg)]",
   deployment:
-    "border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] text-[var(--badge-emerald-fg)]",
+    "border-[var(--badge-violet-border)] bg-[var(--badge-violet-bg)] text-[var(--badge-violet-fg)]",
   planning:
-    "border-[var(--badge-sky-border)] bg-[var(--badge-sky-bg)] text-[var(--badge-sky-fg)]",
+    "border-[var(--badge-amber-border)] bg-[var(--badge-amber-bg)] text-[var(--badge-amber-fg)]",
   manual: "border-border bg-card text-text-secondary",
 };
 
@@ -33,17 +33,33 @@ export const SOURCE_PILL_CLASSES: Record<ActivitySource, string> = {
   calendar:
     "border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] text-[var(--badge-emerald-fg)]",
   drive:
-    "border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] text-[var(--badge-emerald-fg)]",
+    "border-[var(--badge-amber-border)] bg-[var(--badge-amber-bg)] text-[var(--badge-amber-fg)]",
   vercel:
-    "border-[var(--badge-sky-border)] bg-[var(--badge-sky-bg)] text-[var(--badge-sky-fg)]",
+    "border-[var(--badge-violet-border)] bg-[var(--badge-violet-bg)] text-[var(--badge-violet-fg)]",
   supabase:
     "border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] text-[var(--badge-emerald-fg)]",
   jira:
     "border-[var(--badge-sky-border)] bg-[var(--badge-sky-bg)] text-[var(--badge-sky-fg)]",
   zoom:
     "border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] text-[var(--badge-emerald-fg)]",
-  extension: "border-border bg-card text-text-secondary",
+  extension:
+    "border-[var(--badge-amber-border)] bg-[var(--badge-amber-bg)] text-[var(--badge-amber-fg)]",
   manual: "border-border bg-card text-text-secondary",
+};
+
+const PLATFORM_LABEL_CLASS_MAP: Record<string, string> = {
+  GitHub: SOURCE_PILL_CLASSES.github,
+  Calendar: SOURCE_PILL_CLASSES.calendar,
+  Drive: SOURCE_PILL_CLASSES.drive,
+  "Google Docs": SOURCE_PILL_CLASSES.drive,
+  "Google Sheets": SOURCE_PILL_CLASSES.drive,
+  "Google Meet": SOURCE_PILL_CLASSES.calendar,
+  Vercel: SOURCE_PILL_CLASSES.vercel,
+  Supabase: SOURCE_PILL_CLASSES.supabase,
+  Jira: SOURCE_PILL_CLASSES.jira,
+  Zoom: SOURCE_PILL_CLASSES.zoom,
+  Extension: SOURCE_PILL_CLASSES.extension,
+  Manual: SOURCE_PILL_CLASSES.manual,
 };
 
 export function formatSummaryPrefix(
@@ -102,6 +118,25 @@ export function EntryCategoryPills({ entry }: { entry: LogbookEntryRow }) {
 }
 
 export function EntrySourcePills({ entry }: { entry: LogbookEntryRow }) {
+  if (entry.platformLabels && entry.platformLabels.length > 0) {
+    return (
+      <div className="flex flex-wrap items-center gap-1">
+        {entry.platformLabels.map((label) => (
+          <span
+            key={label}
+            className={cn(
+              "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium",
+              PLATFORM_LABEL_CLASS_MAP[label] ??
+                SOURCE_PILL_CLASSES[entry.source]
+            )}
+          >
+            {label}
+          </span>
+        ))}
+      </div>
+    );
+  }
+
   const sources =
     entry.sources && entry.sources.length > 0 ? entry.sources : [entry.source];
 
@@ -315,7 +350,9 @@ export function EntrySummaryDetails({
                       </span>
                     ) : null}
                     <span className="rounded-full border border-border bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-text-secondary">
-                      {SOURCE_DISPLAY[sub.source] ?? sub.source}
+                      {sub.platformLabels && sub.platformLabels.length > 0
+                        ? sub.platformLabels.join(", ")
+                        : (SOURCE_DISPLAY[sub.source] ?? sub.source)}
                     </span>
                     <span className="font-mono text-[11px] tabular-nums text-text-secondary">
                       {formatMinutesReadable(sub.durationMinutes)}

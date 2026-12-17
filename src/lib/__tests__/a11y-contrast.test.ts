@@ -73,6 +73,8 @@ describe("Sprint 4B: WCAG 2.2 AA Light/Dark Contrast & UI Hygiene Audit", () => 
       ["error-bg", "error-fg"],
       ["destructive", "destructive-foreground"],
       ["card", "destructive"],
+      ["badge-violet-bg", "badge-violet-fg"],
+      ["badge-amber-bg", "badge-amber-fg"],
     ];
 
     for (const [themeName, tokens] of [
@@ -124,6 +126,8 @@ describe("Sprint 4B: WCAG 2.2 AA Light/Dark Contrast & UI Hygiene Audit", () => 
       ["error-bg", "error-fg"],
       ["destructive", "destructive-foreground"],
       ["card", "destructive"],
+      ["badge-violet-bg", "badge-violet-fg"],
+      ["badge-amber-bg", "badge-amber-fg"],
     ];
 
     for (const [themeName, tokens] of [

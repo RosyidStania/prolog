@@ -85,3 +85,78 @@ export function GoogleDriveIcon({ className = "h-4 w-4" }: IconProps) {
     </svg>
   );
 }
+
+export function VercelIcon({ className = "h-4 w-4" }: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M12 3 22 20H2L12 3Z" />
+    </svg>
+  );
+}
+
+export function SupabaseIcon({ className = "h-4 w-4" }: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M13.3 21.5c-.5.6-1.5.2-1.5-.6v-7.4H5.2c-1 0-1.5-1.2-.8-1.9L10.7 2.5c.5-.6 1.5-.2 1.5.6v7.4h6.6c1 0 1.5 1.2.8 1.9l-6.3 9.1Z" />
+    </svg>
+  );
+}
+
+export function JiraIcon({ className = "h-4 w-4" }: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M11.5 3.2 4.3 10.4a1.2 1.2 0 0 0 0 1.7l3.2 3.2a.8.8 0 0 0 1.1 0l4.6-4.6 1.4 1.4a2.2 2.2 0 0 1 0 3.1l-4.2 4.2a.8.8 0 0 0 0 1.1l1.7 1.7a1.2 1.2 0 0 0 1.7 0l7.2-7.2a1.2 1.2 0 0 0 0-1.7l-7.8-7.8a1.2 1.2 0 0 0-1.7 0Z" />
+    </svg>
+  );
+}
+
+export function GoogleMeetIcon({ className = "h-4 w-4" }: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <rect x="3" y="6" width="13" height="12" rx="2" />
+      <path d="m16 10 5-3v10l-5-3Z" />
+    </svg>
+  );
+}
+
+export function ZoomIcon({ className = "h-4 w-4" }: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <rect x="3" y="7" width="13" height="10" rx="2.5" />
+      <path d="m16 10.5 5-2.5v8l-5-2.5Z" />
+    </svg>
+  );
+}
