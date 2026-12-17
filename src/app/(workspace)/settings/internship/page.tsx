@@ -21,6 +21,7 @@ import { StudioPageHeader } from "@/components/studio/studio-page-header";
 import { StudioSelect } from "@/components/studio/studio-select";
 import type { GoogleSourceConfig, ProviderSourceConfig } from "@/db/schema";
 import { useUnlinkAccount, type OAuthProvider } from "@/hooks/use-unlink-account";
+import { resolveOAuthCallbackState } from "@/lib/oauth/callback-notices";
 import { cn } from "@/lib/utils";
 
 type LinkedAccountSummary = {
@@ -101,26 +102,17 @@ function renderAccountStatusBadge(isRelink: boolean) {
 
 function SettingsContent() {
   const searchParams = useSearchParams();
-  const githubNotice = searchParams.get("github");
-  const googleNotice = searchParams.get("google");
-  const requestedTab = searchParams.get("tab");
-  const tabSignal = `${requestedTab ?? ""}|${githubNotice ?? ""}|${googleNotice ?? ""}`;
+  const callbackState = resolveOAuthCallbackState(searchParams);
+  const tabSignal = callbackState.signalKey;
 
   const [prevTabSignal, setPrevTabSignal] = useState(tabSignal);
-  const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
-    if (requestedTab === "integrations" || githubNotice || googleNotice) {
-      return "integrations";
-    }
-    return "profile";
-  });
+  const [activeTab, setActiveTab] = useState<SettingsTab>(
+    () => callbackState.initialSettingsTab
+  );
 
   if (prevTabSignal !== tabSignal) {
     setPrevTabSignal(tabSignal);
-    if (requestedTab === "integrations" || githubNotice || googleNotice) {
-      setActiveTab("integrations");
-    } else if (requestedTab === "profile" || !requestedTab) {
-      setActiveTab("profile");
-    }
+    setActiveTab(callbackState.initialSettingsTab);
   }
 
   const [accounts, setAccounts] = useState<LinkedAccountSummary[]>([]);
@@ -688,25 +680,20 @@ function SettingsContent() {
           aria-labelledby="tab-integrations"
           className="grid gap-6"
         >
-          {githubNotice === "connected" && (
+          {callbackState.notices.map((notice) => (
             <div
-              role="status"
-              className="rounded-xl border border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] px-5 py-3.5 text-sm text-[var(--badge-emerald-fg)]"
+              key={`${notice.provider}-${notice.status}`}
+              role={notice.role}
+              className={cn(
+                "rounded-xl border px-5 py-3.5 text-sm",
+                notice.status === "connected"
+                  ? "border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] text-[var(--badge-emerald-fg)]"
+                  : "border-destructive/30 bg-error-container text-on-error-container"
+              )}
             >
-              Akun GitHub berhasil diperbarui. Pilih repository yang ingin
-              dicatat di bawah.
+              {notice.message}
             </div>
-          )}
-
-          {googleNotice === "connected" && (
-            <div
-              role="status"
-              className="rounded-xl border border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] px-5 py-3.5 text-sm text-[var(--badge-emerald-fg)]"
-            >
-              Akun Google berhasil ditautkan. Anda dapat mengatur Google
-              Calendar dan Google Drive per akun di bawah.
-            </div>
-          )}
+          ))}
 
           {/* Multi-Account GitHub & Repository Allowlist Card */}
           <div className="rounded-xl border border-border bg-surface-subtle p-5 sm:p-6 space-y-5">

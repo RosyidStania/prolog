@@ -570,4 +570,49 @@ describe("GitHub Metadata Connector (TC-S1-11, TC-S2-01..TC-S2-03)", () => {
       })
     ).rejects.toBeInstanceOf(ConnectorRateLimitError);
   });
+
+  it("ignores optional 403/404 on /deployments fallback without aborting commits or PRs", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/repos/octo/prolog/commits") {
+        return new Response(
+          JSON.stringify([
+            {
+              sha: "abc123456789",
+              html_url: "https://github.com/octo/prolog/commit/abc123456789",
+              commit: {
+                message: "fix: keep commits intact when deployments endpoint 403",
+                author: { date: "2026-12-01T10:00:00Z" },
+              },
+            },
+          ]),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (url.pathname === "/repos/octo/prolog/deployments") {
+        return new Response(
+          JSON.stringify({ message: "Resource not accessible by integration" }),
+          { status: 403, headers: { "content-type": "application/json" } }
+        );
+      }
+      return new Response("[]", {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+
+    const result = await fetchGitHubActivities({
+      accessToken: "github_pat_fine_grained",
+      allowedRepos: ["octo/prolog"],
+      accountLogin: "octo",
+      includeDeploymentsFallback: true,
+      fetchImpl: fetchMock,
+      sleepImpl: async () => {},
+    });
+
+    expect(result.activities).toHaveLength(1);
+    expect(result.activities[0]?.externalId).toBe(
+      "commit:octo/prolog:abc123456789"
+    );
+  });
 });

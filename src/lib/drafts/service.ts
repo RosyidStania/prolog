@@ -538,14 +538,15 @@ export async function getDraftsDayDataForUser(opts: {
       timeRangeLabel = startHm === endHm ? startHm : `${startHm}–${endHm}`;
     }
 
-    const hasGithubDeployItem =
+    const firstMeta = first?.rawMetadata ?? null;
+    const isGithubDeploy =
       row.source === "github" &&
       (row.category === "deployment" ||
         items.some((i) => i.rawMetadata?.kind === "deployment"));
-    const firstMeta = first?.rawMetadata ?? null;
-    const platformLabel = hasGithubDeployItem
-      ? "GitHub Deploy"
-      : resolvePlatformDisplayLabel(row.source, firstMeta);
+    const platformLabel = resolvePlatformDisplayLabel(
+      row.source,
+      isGithubDeploy ? { ...(firstMeta ?? {}), kind: "deployment" } : firstMeta
+    );
     const platformKind =
       typeof firstMeta?.doc_kind === "string"
         ? firstMeta.doc_kind

@@ -14,6 +14,8 @@ const DEFAULT_LOOKBACK_MS = 7 * 24 * 60 * 60_000;
 const MAX_TITLE_LENGTH = 140;
 const VERCEL_403_RATE_LIMIT_RE = /ratelimit|rate\s*limit|too_many_requests/i;
 
+// Deployment records come from /v6/deployments with exact READY durations;
+// excluding "deployment" from /v3/events avoids double-counting as +15m estimates.
 export const ALLOWED_VERCEL_SETUP_EVENT_TYPES = new Set([
   "project-created",
   "domain-add",
@@ -21,7 +23,6 @@ export const ALLOWED_VERCEL_SETUP_EVENT_TYPES = new Set([
   "env-variable-add",
   "env-variable-update",
   "env-variable-delete",
-  "deployment",
 ]);
 
 type RawVercelDeployment = {

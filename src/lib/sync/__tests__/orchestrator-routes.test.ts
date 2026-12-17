@@ -1475,4 +1475,202 @@ describe("Sprint 2B: Sync Orchestrator, Cron Security & Manual Throttle (TC-S2-0
     expect(unsupportedOutcome.outcome).toBe("failed");
     expect(unsupportedOutcome.errorMessage).toContain("tidak didukung");
   });
+
+  it("updates activity and pending draft duration when a Vercel deployment finishes BUILDING -> READY, while keeping accepted drafts immutable", async () => {
+    const [user] = await db
+      .insert(users)
+      .values({
+        name: "Mahasiswa Deploy Ready",
+        email: `orch-deploy-ready-${randomUUID().slice(0, 8)}@campus.ac.id`,
+        timezone: "Asia/Jakarta",
+      })
+      .returning();
+    createdUserIds.push(user.id);
+
+    const [vercelAcc] = await db
+      .insert(linkedAccounts)
+      .values({
+        userId: user.id,
+        provider: "vercel",
+        providerUserId: `vc-upd-${randomUUID().slice(0, 8)}`,
+        accountLabel: "team-upd",
+        accessToken: encryptToken("vcp_upd"),
+        status: "connected",
+        sourceConfig: {
+          selected_vercel_project_ids: ["prj_upd"],
+          team_id: null,
+          include_setup_events: false,
+        },
+      })
+      .returning();
+
+    const [vcState] = await db
+      .insert(syncStates)
+      .values({
+        userId: user.id,
+        linkedAccountId: vercelAcc.id,
+        source: "vercel",
+        status: "idle",
+      })
+      .returning();
+
+    let isReady = false;
+    const mockFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input));
+      if (url.hostname === "api.vercel.com" && url.pathname === "/v6/deployments") {
+        const createdAt = Date.parse("2026-12-04T09:00:00Z");
+        return new Response(
+          JSON.stringify({
+            deployments: [
+              {
+                uid: "dpl_pending_to_ready",
+                projectId: "prj_upd",
+                name: "prolog-web",
+                target: "production",
+                state: isReady ? "READY" : "BUILDING",
+                createdAt,
+                ready: isReady ? createdAt + 8 * 60_000 : null,
+              },
+              {
+                uid: "dpl_accepted_frozen",
+                projectId: "prj_frozen",
+                name: "prolog-docs",
+                target: "production",
+                state: isReady ? "READY" : "BUILDING",
+                createdAt: createdAt + 3_600_000,
+                ready: isReady ? createdAt + 3_600_000 + 7 * 60_000 : null,
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      return new Response("[]", { status: 200 });
+    });
+
+    // Wait: remove project filter so both deployments sync on same cycle
+    await db
+      .update(linkedAccounts)
+      .set({
+        sourceConfig: {
+          selected_vercel_project_ids: [],
+          team_id: null,
+          include_setup_events: false,
+        },
+      })
+      .where(eq(linkedAccounts.id, vercelAcc.id));
+
+    await processLockedSyncTarget(
+      {
+        syncStateId: vcState.id,
+        userId: user.id,
+        linkedAccountId: vercelAcc.id,
+        source: "vercel",
+        cursorToken: null,
+        provider: "vercel",
+        providerUserId: vercelAcc.providerUserId,
+        accountLabel: "team-upd",
+        accountStatus: "connected",
+        allowlistedRepos: [],
+        sourceConfig: {
+          selected_vercel_project_ids: [],
+          team_id: null,
+          include_setup_events: false,
+        },
+      },
+      {
+        db,
+        nowMs: () => Date.parse("2026-12-04T09:05:00Z"),
+        fetchImpl: mockFetch,
+        sleepImpl: async () => undefined,
+      }
+    );
+
+    // Accept only dpl_accepted_frozen's draft; leave dpl_pending_to_ready pending
+    const frozenActRows = await db
+      .select({ draftEntryId: activities.draftEntryId })
+      .from(activities)
+      .where(
+        and(
+          eq(activities.userId, user.id),
+          eq(activities.externalId, "vercel:deploy:dpl_accepted_frozen")
+        )
+      );
+    await db
+      .update(draftEntries)
+      .set({ status: "accepted", acceptedAt: new Date() })
+      .where(eq(draftEntries.id, frozenActRows[0].draftEntryId!));
+
+    // Re-sync after both finish READY
+    isReady = true;
+    await processLockedSyncTarget(
+      {
+        syncStateId: vcState.id,
+        userId: user.id,
+        linkedAccountId: vercelAcc.id,
+        source: "vercel",
+        cursorToken: null,
+        provider: "vercel",
+        providerUserId: vercelAcc.providerUserId,
+        accountLabel: "team-upd",
+        accountStatus: "connected",
+        allowlistedRepos: [],
+        sourceConfig: {
+          selected_vercel_project_ids: [],
+          team_id: null,
+          include_setup_events: false,
+        },
+      },
+      {
+        db,
+        nowMs: () => Date.parse("2026-12-04T10:15:00Z"),
+        fetchImpl: mockFetch,
+        sleepImpl: async () => undefined,
+      }
+    );
+
+    const pendingAct = await db
+      .select()
+      .from(activities)
+      .where(
+        and(
+          eq(activities.userId, user.id),
+          eq(activities.externalId, "vercel:deploy:dpl_pending_to_ready")
+        )
+      );
+    expect(pendingAct[0]).toMatchObject({
+      durationMinutes: 8,
+      isDurationEstimated: false,
+    });
+    const pendingDraft = await db
+      .select()
+      .from(draftEntries)
+      .where(eq(draftEntries.id, pendingAct[0].draftEntryId!));
+    expect(pendingDraft[0]).toMatchObject({
+      durationMinutes: 8,
+      isDurationEstimated: false,
+    });
+
+    const acceptedAct = await db
+      .select()
+      .from(activities)
+      .where(
+        and(
+          eq(activities.userId, user.id),
+          eq(activities.externalId, "vercel:deploy:dpl_accepted_frozen")
+        )
+      );
+    expect(acceptedAct[0]).toMatchObject({
+      durationMinutes: 15,
+      isDurationEstimated: true,
+    });
+    const acceptedDraft = await db
+      .select()
+      .from(draftEntries)
+      .where(eq(draftEntries.id, acceptedAct[0].draftEntryId!));
+    expect(acceptedDraft[0]).toMatchObject({
+      durationMinutes: 15,
+      isDurationEstimated: true,
+    });
+  });
 });

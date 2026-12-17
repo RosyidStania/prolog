@@ -807,6 +807,167 @@ export async function materializeDraftsForUser(opts: {
 }
 
 /**
+ * Recalculates duration, estimated flag, and metadata copy on existing `'pending'`
+ * drafts whose linked activities were updated on a subsequent sync (e.g., Vercel
+ * `BUILDING` -> `READY`). Accepted and dismissed drafts are never modified.
+ */
+export async function refreshPendingDraftsByIds(opts: {
+  db?: DbInstance;
+  userId: string;
+  draftIds: readonly string[];
+  timezoneOverride?: string;
+}): Promise<{
+  updatedDraftIds: string[];
+  affectedWorkDates: string[];
+}> {
+  const uniqueDraftIds = Array.from(new Set(opts.draftIds.filter(Boolean)));
+  if (uniqueDraftIds.length === 0) {
+    return { updatedDraftIds: [], affectedWorkDates: [] };
+  }
+
+  const db = opts.db ?? getDb();
+  const [userRow] = await db
+    .select({
+      timezone: users.timezone,
+      draftGroupingMode: users.draftGroupingMode,
+    })
+    .from(users)
+    .where(eq(users.id, opts.userId))
+    .limit(1);
+
+  if (!userRow) {
+    return { updatedDraftIds: [], affectedWorkDates: [] };
+  }
+
+  const timezone = opts.timezoneOverride ?? userRow.timezone;
+  const pendingDraftRows = await db
+    .select({ id: draftEntries.id, workDate: draftEntries.workDate })
+    .from(draftEntries)
+    .where(
+      and(
+        eq(draftEntries.userId, opts.userId),
+        eq(draftEntries.status, "pending"),
+        inArray(draftEntries.id, uniqueDraftIds)
+      )
+    );
+
+  if (pendingDraftRows.length === 0) {
+    return { updatedDraftIds: [], affectedWorkDates: [] };
+  }
+
+  const pendingIds = pendingDraftRows.map((d) => d.id);
+  const linkedRows = await db
+    .select({
+      id: activities.id,
+      source: activities.source,
+      category: activities.category,
+      externalId: activities.externalId,
+      startedAt: activities.startedAt,
+      endedAt: activities.endedAt,
+      durationMinutes: activities.durationMinutes,
+      isDurationEstimated: activities.isDurationEstimated,
+      rawMetadata: activities.rawMetadata,
+      draftEntryId: activities.draftEntryId,
+      title: activities.title,
+    })
+    .from(activities)
+    .where(
+      and(
+        eq(activities.userId, opts.userId),
+        inArray(activities.draftEntryId, pendingIds)
+      )
+    );
+
+  const itemsByDraft = new Map<string, ActivityRow[]>();
+  for (const row of linkedRows) {
+    if (!row.draftEntryId) continue;
+    const mapped: ActivityRow = {
+      id: row.id,
+      source: row.source,
+      category: row.category,
+      externalId: row.externalId,
+      startedAt: row.startedAt,
+      endedAt: row.endedAt,
+      durationMinutes: row.durationMinutes,
+      isDurationEstimated: row.isDurationEstimated,
+      rawMetadata: row.rawMetadata ?? null,
+      draftEntryId: row.draftEntryId,
+      titleCipherOrPlain: row.title,
+    };
+    const list = itemsByDraft.get(row.draftEntryId);
+    if (list) list.push(mapped);
+    else itemsByDraft.set(row.draftEntryId, [mapped]);
+  }
+
+  const updatedDraftIds: string[] = [];
+  const affectedDateSet = new Set<string>();
+
+  for (const draftRow of pendingDraftRows) {
+    const items = (itemsByDraft.get(draftRow.id) ?? []).sort(
+      (a, b) => a.startedAt.getTime() - b.startedAt.getTime()
+    );
+    if (items.length === 0) continue;
+
+    const { sessions, allocations } = estimateActivitySessions(items, timezone);
+    const totalDurationMinutes = sessions.reduce(
+      (sum, session) => sum + session.durationMinutes,
+      0
+    );
+    const isDurationEstimated =
+      sessions.length > 0
+        ? sessions.some((session) => session.isDurationEstimated)
+        : items.some((item) => item.isDurationEstimated);
+    const copy =
+      userRow.draftGroupingMode === "individual" && items.length === 1
+        ? buildSingleItemDraftCopy(items[0], totalDurationMinutes)
+        : buildAggregatedDraftCopy(items, totalDurationMinutes);
+
+    await db
+      .update(draftEntries)
+      .set({
+        title: encryptSensitiveText(copy.title),
+        summary: encryptSensitiveText(copy.summary),
+        durationMinutes: totalDurationMinutes,
+        isDurationEstimated,
+        sourceItemCount: items.length,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(eq(draftEntries.id, draftRow.id), eq(draftEntries.userId, opts.userId))
+      );
+
+    const allocationById = new Map(allocations.map((a) => [a.id, a]));
+    for (const item of items) {
+      const alloc = allocationById.get(item.id);
+      if (!alloc) continue;
+      if (
+        alloc.durationMinutes !== item.durationMinutes ||
+        alloc.isDurationEstimated !== item.isDurationEstimated
+      ) {
+        await db
+          .update(activities)
+          .set({
+            durationMinutes: alloc.durationMinutes,
+            isDurationEstimated: alloc.isDurationEstimated,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(eq(activities.id, item.id), eq(activities.userId, opts.userId))
+          );
+      }
+    }
+
+    updatedDraftIds.push(draftRow.id);
+    affectedDateSet.add(draftRow.workDate);
+  }
+
+  return {
+    updatedDraftIds,
+    affectedWorkDates: Array.from(affectedDateSet),
+  };
+}
+
+/**
  * Re-materializes all 'pending' drafts for a user (used when switching between
  * `aggregated` and `individual` grouping modes). Accepted and dismissed drafts remain untouched.
  */

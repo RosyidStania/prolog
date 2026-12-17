@@ -274,6 +274,10 @@ export function resolvePlatformDisplayLabel(
   source: ActivitySource,
   rawMetadata?: Record<string, unknown> | null
 ): string {
+  if (source === "github" && rawMetadata?.kind === "deployment") {
+    return "GitHub Deploy";
+  }
+
   if (source === "calendar" && rawMetadata) {
     if (rawMetadata.meeting_platform === "google_meet") {
       return "Google Meet";

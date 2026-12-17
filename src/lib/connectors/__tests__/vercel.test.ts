@@ -385,4 +385,64 @@ describe("Vercel Metadata Connector (FR-17, AC-8.3)", () => {
     expect((err429 as ConnectorRateLimitError).status).toBe(429);
     expect((err429 as ConnectorRateLimitError).retryAfterMs).toBe(14_000);
   });
+
+  it("ignores /v3/events 'deployment' entries so /v6/deployments is never double-counted", async () => {
+    const createdAtMs = Date.parse("2026-12-16T10:00:00.000Z");
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            deployments: [
+              {
+                uid: "dpl_exact_1",
+                name: "prolog-web",
+                projectId: "prj_1",
+                target: "production",
+                state: "READY",
+                createdAt: createdAtMs,
+                ready: createdAtMs + 8 * 60_000,
+              },
+            ],
+          }),
+          { status: 200 }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            events: [
+              {
+                id: "evt_deploy_dup",
+                type: "deployment",
+                createdAt: createdAtMs + 5_000,
+                projectId: "prj_1",
+                payload: { projectId: "prj_1", target: "production" },
+              },
+              {
+                id: "evt_domain_kept",
+                type: "domain-add",
+                createdAt: createdAtMs + 60_000,
+                projectId: "prj_1",
+                payload: { projectId: "prj_1", domain: "prolog.app" },
+              },
+            ],
+          }),
+          { status: 200 }
+        )
+      );
+
+    const res = await fetchVercelActivities({
+      accessToken: "vcp_token",
+      sourceConfig: null,
+      accountLabel: "budi-vercel",
+      sinceMs: createdAtMs - 60_000,
+      fetchImpl: fetchMock,
+    });
+
+    expect(res.activities.map((a) => a.externalId)).toEqual([
+      "vercel:deploy:dpl_exact_1",
+      "vercel:event:evt_domain_kept",
+    ]);
+  });
 });

@@ -1,10 +1,13 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { and, eq, or } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { activities, getDb, linkedAccounts, users } from "@/db";
 import { encryptSensitiveText, redactSensitiveTokens } from "@/lib/crypto";
-import { materializeDraftsForUser } from "@/lib/sync/draft-materializer";
+import {
+  materializeDraftsForUser,
+  refreshPendingDraftsByIds,
+} from "@/lib/sync/draft-materializer";
 import { formatLocalWorkDate } from "@/lib/sync/duration-estimator";
 import { recomputeDensitySignalsForUser } from "@/lib/wellbeing/service";
 
@@ -187,7 +190,7 @@ export async function POST(request: NextRequest) {
   };
 
   const now = new Date();
-  let externalId = `zoom:meeting:${meetingId}`;
+  const externalId = `zoom:meeting:${meetingId}`;
   let startedAt = parseDateOr(obj.start_time, now);
   let endedAt = parseDateOr(obj.end_time, now);
   let durationMinutes = 15;
@@ -203,16 +206,26 @@ export async function POST(request: NextRequest) {
       endedAt = new Date(startedAt.getTime() + durationMinutes * 60_000);
     }
   } else {
-    const participantKey = (
-      obj.participant?.id ??
-      obj.participant?.user_id ??
-      obj.participant?.email ??
-      hostId ??
-      "host"
-    )
-      .trim()
-      .slice(0, 64);
-    externalId = `zoom:meeting:${meetingId}:participant:${participantKey}`;
+    const participantIds = [
+      obj.participant?.id?.trim(),
+      obj.participant?.user_id?.trim(),
+      obj.participant?.email?.trim().toLowerCase(),
+    ].filter((val): val is string => Boolean(val));
+    const matchesHost =
+      participantIds.length === 0 ||
+      participantIds.some(
+        (val) =>
+          (hostId && val === hostId) ||
+          (hostEmail && val.toLowerCase() === hostEmail) ||
+          val.toLowerCase() === account.accountLabel.toLowerCase()
+      );
+    if (!matchesHost) {
+      return NextResponse.json(
+        { ok: true, ignored: true, reason: "non_host_participant_event" },
+        { status: 202 }
+      );
+    }
+
     startedAt = parseDateOr(obj.participant?.join_time ?? obj.start_time, now);
     endedAt = parseDateOr(obj.participant?.leave_time ?? obj.end_time, startedAt);
     durationMinutes = clampMinutes(
@@ -226,6 +239,18 @@ export async function POST(request: NextRequest) {
     event,
     account_label: account.accountLabel,
   };
+
+  const [existingActivity] = await db
+    .select({ draftEntryId: activities.draftEntryId })
+    .from(activities)
+    .where(
+      and(
+        eq(activities.userId, account.userId),
+        eq(activities.source, "zoom"),
+        eq(activities.externalId, externalId)
+      )
+    )
+    .limit(1);
 
   await db
     .insert(activities)
@@ -248,9 +273,10 @@ export async function POST(request: NextRequest) {
         title: encryptSensitiveText(titlePlain),
         ...(event !== "meeting.participant_left" ? { startedAt } : {}),
         endedAt,
-        durationMinutes,
-        isDurationEstimated: event === "meeting.participant_joined",
+        durationMinutes: sql`CASE WHEN ${activities.draftEntryId} IS NULL OR EXISTS (SELECT 1 FROM draft_entries d WHERE d.id = ${activities.draftEntryId} AND d.status = 'pending') THEN excluded.duration_minutes ELSE ${activities.durationMinutes} END`,
+        isDurationEstimated: sql`CASE WHEN ${activities.draftEntryId} IS NULL OR EXISTS (SELECT 1 FROM draft_entries d WHERE d.id = ${activities.draftEntryId} AND d.status = 'pending') THEN excluded.is_duration_estimated ELSE ${activities.isDurationEstimated} END`,
         rawMetadata,
+        updatedAt: now,
       },
     });
 
@@ -259,6 +285,15 @@ export async function POST(request: NextRequest) {
     userId: account.userId,
     timezoneOverride: account.timezone,
   });
+
+  if (existingActivity?.draftEntryId) {
+    await refreshPendingDraftsByIds({
+      db,
+      userId: account.userId,
+      draftIds: [existingActivity.draftEntryId],
+      timezoneOverride: account.timezone,
+    });
+  }
 
   const workDate = formatLocalWorkDate(startedAt, account.timezone);
   await recomputeDensitySignalsForUser({

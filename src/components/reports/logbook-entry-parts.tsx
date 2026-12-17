@@ -49,6 +49,7 @@ export const SOURCE_PILL_CLASSES: Record<ActivitySource, string> = {
 
 const PLATFORM_LABEL_CLASS_MAP: Record<string, string> = {
   GitHub: SOURCE_PILL_CLASSES.github,
+  "GitHub Deploy": SOURCE_PILL_CLASSES.vercel,
   Calendar: SOURCE_PILL_CLASSES.calendar,
   Drive: SOURCE_PILL_CLASSES.drive,
   "Google Docs": SOURCE_PILL_CLASSES.drive,

@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import {
   activities,
+  draftEntries,
   getDb,
   linkedAccounts,
   syncStates,
@@ -42,6 +43,7 @@ import { getValidVercelAccessToken } from "@/lib/oauth/vercel";
 import { recomputeDensitySignalsForUser } from "@/lib/wellbeing/service";
 import {
   materializeDraftsForUser,
+  refreshPendingDraftsByIds,
   removeCancelledActivities,
 } from "./draft-materializer";
 
@@ -700,9 +702,38 @@ export async function processLockedSyncTarget(
     }
     const dedupedActivities = Array.from(dedupedByKey.values());
     const UPSERT_CHUNK_SIZE = 100;
+    const updatedPendingDraftIds = new Set<string>();
 
     for (let i = 0; i < dedupedActivities.length; i += UPSERT_CHUNK_SIZE) {
       const chunk = dedupedActivities.slice(i, i + UPSERT_CHUNK_SIZE);
+      const chunkExternalIds = chunk.map((a) => a.externalId);
+      const existingPendingRows =
+        chunkExternalIds.length > 0
+          ? await db
+              .select({
+                externalId: activities.externalId,
+                draftEntryId: activities.draftEntryId,
+              })
+              .from(activities)
+              .innerJoin(
+                draftEntries,
+                eq(activities.draftEntryId, draftEntries.id)
+              )
+              .where(
+                and(
+                  eq(activities.userId, target.userId),
+                  eq(activities.source, target.source),
+                  inArray(activities.externalId, chunkExternalIds),
+                  eq(draftEntries.status, "pending")
+                )
+              )
+          : [];
+      for (const existing of existingPendingRows) {
+        if (existing.draftEntryId) {
+          updatedPendingDraftIds.add(existing.draftEntryId);
+        }
+      }
+
       const rows = chunk.map((act) => ({
         userId: target.userId,
         linkedAccountId: target.linkedAccountId,
@@ -741,24 +772,38 @@ export async function processLockedSyncTarget(
             title: sql`excluded.title`,
             startedAt: sql`excluded.started_at`,
             endedAt: sql`excluded.ended_at`,
-            durationMinutes: sql`CASE WHEN ${activities.draftEntryId} IS NULL THEN excluded.duration_minutes ELSE ${activities.durationMinutes} END`,
-            isDurationEstimated: sql`CASE WHEN ${activities.draftEntryId} IS NULL THEN excluded.is_duration_estimated ELSE ${activities.isDurationEstimated} END`,
+            durationMinutes: sql`CASE WHEN ${activities.draftEntryId} IS NULL OR EXISTS (SELECT 1 FROM draft_entries d WHERE d.id = ${activities.draftEntryId} AND d.status = 'pending') THEN excluded.duration_minutes ELSE ${activities.durationMinutes} END`,
+            isDurationEstimated: sql`CASE WHEN ${activities.draftEntryId} IS NULL OR EXISTS (SELECT 1 FROM draft_entries d WHERE d.id = ${activities.draftEntryId} AND d.status = 'pending') THEN excluded.is_duration_estimated ELSE ${activities.isDurationEstimated} END`,
             rawMetadata: sql`excluded.raw_metadata`,
             updatedAt: now,
           },
         });
     }
 
-    const materialization = await materializeDraftsForUser({
-      db,
-      userId: target.userId,
-    });
+    const [materialization, refreshedPending] = await Promise.all([
+      materializeDraftsForUser({
+        db,
+        userId: target.userId,
+      }),
+      refreshPendingDraftsByIds({
+        db,
+        userId: target.userId,
+        draftIds: Array.from(updatedPendingDraftIds),
+      }),
+    ]);
 
-    if (materialization.affectedWorkDates.length > 0) {
+    const affectedWorkDates = Array.from(
+      new Set([
+        ...materialization.affectedWorkDates,
+        ...refreshedPending.affectedWorkDates,
+      ])
+    );
+
+    if (affectedWorkDates.length > 0) {
       await recomputeDensitySignalsForUser({
         db,
         userId: target.userId,
-        workDates: materialization.affectedWorkDates,
+        workDates: affectedWorkDates,
       });
     }
 

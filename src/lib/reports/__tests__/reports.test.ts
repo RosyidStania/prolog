@@ -171,6 +171,12 @@ describe("Sprint 3C: Template Whitelist & Custom Fields Validation", () => {
     expect(resolvePlatformDisplayLabel("vercel", null)).toBe("Vercel");
     expect(resolvePlatformDisplayLabel("supabase", null)).toBe("Supabase");
     expect(resolvePlatformDisplayLabel("jira", null)).toBe("Jira");
+    expect(
+      resolvePlatformDisplayLabel("github", { kind: "deployment" })
+    ).toBe("GitHub Deploy");
+    expect(
+      resolvePlatformDisplayLabel("github", { kind: "commit" })
+    ).toBe("GitHub");
 
     expect(
       resolveTemplateCellValue(

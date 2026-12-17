@@ -23,6 +23,7 @@ import { StudioPublicHeader } from "@/components/studio/studio-public-header";
 import { StudioSelect } from "@/components/studio/studio-select";
 import type { GoogleSourceConfig, ProviderSourceConfig } from "@/db/schema";
 import { useUnlinkAccount, type OAuthProvider } from "@/hooks/use-unlink-account";
+import { resolveOAuthCallbackState } from "@/lib/oauth/callback-notices";
 import { cn } from "@/lib/utils";
 
 type LinkedAccountSummary = {
@@ -122,14 +123,11 @@ function OnboardingSkeleton() {
 function OnboardingContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const githubNotice = searchParams.get("github");
-  const googleNotice = searchParams.get("google");
+  const callbackState = resolveOAuthCallbackState(searchParams);
 
-  const [step, setStep] = useState<WizardStep>(() => {
-    if (googleNotice) return 3;
-    if (githubNotice) return 2;
-    return 1;
-  });
+  const [step, setStep] = useState<WizardStep>(
+    () => callbackState.initialOnboardingStep
+  );
 
   const [accounts, setAccounts] = useState<LinkedAccountSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -596,54 +594,20 @@ function OnboardingContent() {
         </div>
       </nav>
 
-      {githubNotice === "connected" && (
+      {callbackState.notices.map((notice) => (
         <div
-          role="status"
-          className="rounded-xl border border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] px-5 py-3.5 text-sm text-[var(--badge-emerald-fg)]"
+          key={`${notice.provider}-${notice.status}`}
+          role={notice.role}
+          className={cn(
+            "rounded-xl border px-5 py-3.5 text-sm",
+            notice.status === "connected"
+              ? "border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] text-[var(--badge-emerald-fg)]"
+              : "border-destructive/30 bg-error-container text-on-error-container"
+          )}
         >
-          Akun GitHub berhasil ditautkan (hanya membaca judul commit &amp; PR,
-          tanpa isi kode).
+          {notice.message}
         </div>
-      )}
-
-      {githubNotice === "denied" && (
-        <div
-          role="alert"
-          className="rounded-xl border border-destructive/30 bg-error-container px-5 py-3.5 text-sm text-on-error-container"
-        >
-          Otorisasi GitHub dibatalkan. Anda dapat mencoba menautkan kembali
-          kapan saja.
-        </div>
-      )}
-
-      {googleNotice === "connected" && (
-        <div
-          role="status"
-          className="rounded-xl border border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] px-5 py-3.5 text-sm text-[var(--badge-emerald-fg)]"
-        >
-          Akun Google berhasil ditautkan untuk Calendar &amp; Drive (tanpa
-          mengunduh isi dokumen dan nol akses Gmail).
-        </div>
-      )}
-
-      {googleNotice === "denied" && (
-        <div
-          role="alert"
-          className="rounded-xl border border-destructive/30 bg-error-container px-5 py-3.5 text-sm text-on-error-container"
-        >
-          Otorisasi Google dibatalkan. Anda dapat mencoba menautkan kembali
-          kapan saja.
-        </div>
-      )}
-
-      {googleNotice === "error" && (
-        <div
-          role="alert"
-          className="rounded-xl border border-destructive/30 bg-error-container px-5 py-3.5 text-sm text-on-error-container"
-        >
-          Penautan Google gagal diproses. Silakan coba menautkan kembali.
-        </div>
-      )}
+      ))}
 
       {loadError && (
         <div
@@ -1051,141 +1015,6 @@ function OnboardingContent() {
             </div>
           )}
 
-          <div className="space-y-4 border-t border-border pt-5">
-            <div>
-              <h3 className="text-sm font-semibold tracking-tight text-foreground">
-                Integrasi DevOps &amp; Manajemen Tugas (Opsional)
-              </h3>
-              <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">
-                Tautkan Vercel, Supabase, atau Jira Cloud untuk mencatat
-                deployment dan progres tugas secara otomatis. Anda dapat
-                melewatinya dan mengatur nanti di Pengaturan.
-              </p>
-            </div>
-
-            <div className="grid gap-3">
-              {(
-                [
-                  {
-                    provider: "vercel" as const,
-                    label: "Vercel",
-                    description: "Deployment READY dan event setup build.",
-                    Icon: VercelIcon,
-                    supportsPat: true,
-                  },
-                  {
-                    provider: "supabase" as const,
-                    label: "Supabase",
-                    description: "Migrasi DB, Edge Functions, dan log DDL 24 jam.",
-                    Icon: SupabaseIcon,
-                    supportsPat: true,
-                  },
-                  {
-                    provider: "jira" as const,
-                    label: "Jira Cloud",
-                    description:
-                      "Transisi isu dan worklog pribadi (*.atlassian.net).",
-                    Icon: JiraIcon,
-                    supportsPat: false,
-                  },
-                ] as const
-              ).map((item) => {
-                const list = extraProviderAccounts[item.provider];
-                const Icon = item.Icon;
-                return (
-                  <div
-                    key={item.provider}
-                    className="rounded-lg border border-border bg-card p-4 space-y-3"
-                  >
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="flex items-start gap-2.5">
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-background text-foreground">
-                          <Icon className="h-4 w-4" />
-                        </div>
-                        <div>
-                          <p className="text-sm font-medium text-foreground">
-                            {item.label}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {item.description}
-                          </p>
-                        </div>
-                      </div>
-                      <a
-                        href={`/api/oauth/${item.provider}/connect?mode=add&next=/onboarding`}
-                        className="inline-flex shrink-0 items-center justify-center rounded-md border border-border bg-background px-3.5 min-h-[44px] text-xs font-medium text-foreground hover:bg-surface-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        {list.length > 0
-                          ? `+ Tambah ${item.label}`
-                          : `Tautkan ${item.label}`}
-                      </a>
-                    </div>
-
-                    {item.supportsPat ? (
-                      <PatConnectCard
-                        provider={item.provider}
-                        onConnected={() => void reloadAccounts()}
-                      />
-                    ) : null}
-
-                    {list.map((acc) => (
-                      <div
-                        key={acc.id}
-                        className="rounded-md border border-border bg-background p-3 space-y-2"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-medium text-foreground">
-                              {acc.accountLabel}
-                            </span>
-                            {renderAccountStatusBadge(
-                              acc.status === "needs_relink"
-                            )}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              scheduleUnlink(item.provider, {
-                                accountId: acc.id,
-                                accountLabel: acc.accountLabel,
-                                onCommitted: () => {
-                                  setAccounts((prev) =>
-                                    prev.filter((row) => row.id !== acc.id)
-                                  );
-                                },
-                              })
-                            }
-                            className="inline-flex items-center justify-center rounded-md border border-border bg-card px-3 min-h-[44px] text-xs font-medium text-muted-foreground hover:bg-surface-hover hover:text-destructive transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-                          >
-                            Putuskan
-                          </button>
-                        </div>
-
-                        {acc.status === "connected" ? (
-                          <ProviderSourceRoutingPanel
-                            accountId={acc.id}
-                            provider={item.provider}
-                            accountLabel={acc.accountLabel}
-                            sourceConfig={acc.sourceConfig}
-                            onSaved={(nextConfig) => {
-                              setAccounts((prev) =>
-                                prev.map((row) =>
-                                  row.id === acc.id
-                                    ? { ...row, sourceConfig: nextConfig }
-                                    : row
-                                )
-                              );
-                            }}
-                          />
-                        ) : null}
-                      </div>
-                    ))}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
             <button
               type="button"
@@ -1513,7 +1342,12 @@ function OnboardingContent() {
             </button>
 
             <div className="flex flex-wrap items-center gap-3">
-              {!googleConnected && (
+              {!(
+                googleConnected ||
+                extraProviderAccounts.vercel.length > 0 ||
+                extraProviderAccounts.supabase.length > 0 ||
+                extraProviderAccounts.jira.length > 0
+              ) ? (
                 <button
                   type="button"
                   disabled={completing}
@@ -1522,8 +1356,7 @@ function OnboardingContent() {
                 >
                   {completing ? "Menyelesaikan..." : "Lewati dulu"}
                 </button>
-              )}
-              {googleConnected && (
+              ) : (
                 <button
                   type="button"
                   disabled={completing}

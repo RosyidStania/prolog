@@ -210,4 +210,101 @@ describe("FR-20 (Task 11): POST /api/webhooks/zoom", () => {
     expect(drafts[0].source).toBe("zoom");
     expect(drafts[0].category).toBe("meeting");
   });
+
+  it("consolidates host participant_joined and meeting.ended into one activity and one draft without duplicates", async () => {
+    const [user] = await db
+      .insert(users)
+      .values({
+        name: "Zoom Consolidated Host",
+        email: `zoom-cons-${randomUUID().slice(0, 8)}@campus.ac.id`,
+        timezone: "Asia/Jakarta",
+      })
+      .returning();
+    createdUserIds.push(user.id);
+
+    const hostId = `zm-cons-${randomUUID().slice(0, 8)}`;
+    await db.insert(linkedAccounts).values({
+      userId: user.id,
+      provider: "zoom",
+      providerUserId: hostId,
+      accountLabel: user.email,
+      accessToken: encryptToken("zm_cons_token"),
+      status: "connected",
+    });
+
+    const ts = String(Math.floor(Date.now() / 1000));
+    const joinedBody = JSON.stringify({
+      event: "meeting.participant_joined",
+      payload: {
+        object: {
+          id: "11223344",
+          host_id: hostId,
+          topic: "Sync Progres Mingguan",
+          start_time: "2026-12-17T03:00:00Z",
+          participant: {
+            user_id: hostId,
+            join_time: "2026-12-17T03:00:00Z",
+          },
+        },
+      },
+    });
+    const joinRes = await zoomWebhookPost(
+      new NextRequest("http://localhost:3000/api/webhooks/zoom", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-zm-request-timestamp": ts,
+          "x-zm-signature": signZoomBody(joinedBody, ts),
+        },
+        body: joinedBody,
+      })
+    );
+    expect(joinRes.status).toBe(200);
+
+    const endedBody = JSON.stringify({
+      event: "meeting.ended",
+      payload: {
+        object: {
+          id: "11223344",
+          host_id: hostId,
+          topic: "Sync Progres Mingguan",
+          start_time: "2026-12-17T03:00:00Z",
+          end_time: "2026-12-17T03:45:00Z",
+          duration: 45,
+        },
+      },
+    });
+    const endRes = await zoomWebhookPost(
+      new NextRequest("http://localhost:3000/api/webhooks/zoom", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-zm-request-timestamp": ts,
+          "x-zm-signature": signZoomBody(endedBody, ts),
+        },
+        body: endedBody,
+      })
+    );
+    expect(endRes.status).toBe(200);
+
+    const actRows = await db
+      .select()
+      .from(activities)
+      .where(eq(activities.userId, user.id));
+    expect(actRows).toHaveLength(1);
+    expect(actRows[0]).toMatchObject({
+      durationMinutes: 45,
+      isDurationEstimated: false,
+    });
+
+    const drafts = await db
+      .select()
+      .from(draftEntries)
+      .where(eq(draftEntries.userId, user.id));
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]).toMatchObject({
+      durationMinutes: 45,
+      isDurationEstimated: false,
+    });
+  });
 });
