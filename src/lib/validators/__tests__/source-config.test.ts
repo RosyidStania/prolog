@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest";
+import {
+  googleSourceConfigSchema,
+  jiraSourceConfigSchema,
+  normalizeProviderSourceConfig,
+  patchLinkedAccountConfigSchema,
+  supabaseSourceConfigSchema,
+  vercelSourceConfigSchema,
+} from "@/lib/validators/source-config";
+
+describe("source-config validators (v2)", () => {
+  const validAccountId = "11111111-1111-4111-8111-111111111111";
+
+  it("validates google, vercel, supabase, and jira sourceConfig schemas with defaults", () => {
+    expect(googleSourceConfigSchema.parse({})).toEqual({
+      calendar_enabled: true,
+      selected_calendar_ids: ["primary"],
+      drive_enabled: false,
+      selected_drive_folder_ids: [],
+    });
+
+    expect(vercelSourceConfigSchema.parse({})).toEqual({
+      selected_vercel_project_ids: [],
+      include_setup_events: true,
+    });
+
+    expect(supabaseSourceConfigSchema.parse({})).toEqual({
+      selected_supabase_project_refs: [],
+      include_ddl_logs: true,
+    });
+
+    expect(
+      jiraSourceConfigSchema.parse({
+        selected_jira_cloud_ids: ["cloud-1"],
+        selected_jira_project_keys: ["PRO"],
+        include_worklogs: false,
+        accessible_resources: [
+          {
+            cloud_id: "cloud-1",
+            name: "Prolog Workspace",
+            url: "https://prolog.atlassian.net",
+          },
+        ],
+      })
+    ).toEqual({
+      selected_jira_cloud_ids: ["cloud-1"],
+      selected_jira_project_keys: ["PRO"],
+      include_worklogs: false,
+      accessible_resources: [
+        {
+          cloud_id: "cloud-1",
+          name: "Prolog Workspace",
+          url: "https://prolog.atlassian.net",
+        },
+      ],
+    });
+  });
+
+  it("validates patchLinkedAccountConfigSchema discriminated union across providers", () => {
+    const vercelPatch = patchLinkedAccountConfigSchema.safeParse({
+      provider: "vercel",
+      accountId: validAccountId,
+      sourceConfig: {
+        selected_vercel_project_ids: ["prj_123"],
+        team_id: "team_abc",
+        include_setup_events: true,
+      },
+    });
+    expect(vercelPatch.success).toBe(true);
+
+    const supabasePatch = patchLinkedAccountConfigSchema.safeParse({
+      provider: "supabase",
+      accountId: validAccountId,
+      sourceConfig: {
+        selected_supabase_project_refs: ["abcdefghij"],
+        include_ddl_logs: false,
+      },
+    });
+    expect(supabasePatch.success).toBe(true);
+
+    const invalidPatch = patchLinkedAccountConfigSchema.safeParse({
+      provider: "github",
+      accountId: validAccountId,
+      sourceConfig: {},
+    });
+    expect(invalidPatch.success).toBe(false);
+  });
+
+  it("normalizes provider source configs safely and returns null for github/zoom", () => {
+    expect(normalizeProviderSourceConfig("github", { foo: "bar" })).toBeNull();
+    expect(normalizeProviderSourceConfig("zoom", {})).toBeNull();
+
+    expect(
+      normalizeProviderSourceConfig("google", {
+        calendar_enabled: true,
+        selected_calendar_ids: [],
+      })
+    ).toEqual({
+      calendar_enabled: true,
+      selected_calendar_ids: ["primary"],
+      drive_enabled: false,
+      selected_drive_folder_ids: [],
+    });
+
+    expect(normalizeProviderSourceConfig("vercel", null)).toEqual({
+      selected_vercel_project_ids: [],
+      team_id: null,
+      include_setup_events: true,
+    });
+
+    expect(normalizeProviderSourceConfig("supabase", undefined)).toEqual({
+      selected_supabase_project_refs: [],
+      include_ddl_logs: true,
+    });
+
+    expect(normalizeProviderSourceConfig("jira", "invalid")).toEqual({
+      selected_jira_cloud_ids: [],
+      selected_jira_project_keys: [],
+      include_worklogs: true,
+    });
+  });
+});

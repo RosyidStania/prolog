@@ -20,6 +20,10 @@ export const CATEGORY_PILL_CLASSES: Record<ActivityCategory, string> = {
     "border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] text-[var(--badge-emerald-fg)]",
   document:
     "border-[var(--badge-sky-border)] bg-[var(--badge-sky-bg)] text-[var(--badge-sky-fg)]",
+  deployment:
+    "border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] text-[var(--badge-emerald-fg)]",
+  planning:
+    "border-[var(--badge-sky-border)] bg-[var(--badge-sky-bg)] text-[var(--badge-sky-fg)]",
   manual: "border-border bg-card text-text-secondary",
 };
 
@@ -30,6 +34,15 @@ export const SOURCE_PILL_CLASSES: Record<ActivitySource, string> = {
     "border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] text-[var(--badge-emerald-fg)]",
   drive:
     "border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] text-[var(--badge-emerald-fg)]",
+  vercel:
+    "border-[var(--badge-sky-border)] bg-[var(--badge-sky-bg)] text-[var(--badge-sky-fg)]",
+  supabase:
+    "border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] text-[var(--badge-emerald-fg)]",
+  jira:
+    "border-[var(--badge-sky-border)] bg-[var(--badge-sky-bg)] text-[var(--badge-sky-fg)]",
+  zoom:
+    "border-[var(--badge-emerald-border)] bg-[var(--badge-emerald-bg)] text-[var(--badge-emerald-fg)]",
+  extension: "border-border bg-card text-text-secondary",
   manual: "border-border bg-card text-text-secondary",
 };
 

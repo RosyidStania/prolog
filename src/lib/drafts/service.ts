@@ -571,8 +571,9 @@ export async function getDraftsDayDataForUser(opts: {
       acc.provider === "google" &&
       acc.status === "connected" &&
       (acc.sourceConfig === null ||
-        acc.sourceConfig.calendar_enabled !== false ||
-        acc.sourceConfig.drive_enabled === true)
+        ("calendar_enabled" in acc.sourceConfig &&
+          (acc.sourceConfig.calendar_enabled !== false ||
+            acc.sourceConfig.drive_enabled === true)))
   ).length;
 
   const collectedRepos: string[] = [];

@@ -8,11 +8,15 @@ import type {
   DraftStatus,
   ExportTemplateConfig,
   GoogleSourceConfig,
+  JiraSourceConfig,
   LinkedAccountStatus,
   OAuthProvider,
+  ProviderSourceConfig,
   ReportStatus,
+  SupabaseSourceConfig,
   SyncSource,
   SyncStatus,
+  VercelSourceConfig,
 } from "@/db/schema";
 
 export type {
@@ -20,11 +24,16 @@ export type {
   ActivitySource,
   DraftGroupingMode,
   DraftStatus,
+  GoogleSourceConfig,
+  JiraSourceConfig,
   LinkedAccountStatus,
   OAuthProvider,
+  ProviderSourceConfig,
   ReportStatus,
+  SupabaseSourceConfig,
   SyncSource,
   SyncStatus,
+  VercelSourceConfig,
 };
 
 export type ActionResult<T> =
@@ -60,7 +69,7 @@ export interface LinkedAccountDTO {
   status: LinkedAccountStatus;
   scopes: string[];
   allowlistedRepos: AllowlistedReposConfig | null;
-  sourceConfig: GoogleSourceConfig | null;
+  sourceConfig: ProviderSourceConfig | null;
 }
 
 export interface SyncStateDTO {

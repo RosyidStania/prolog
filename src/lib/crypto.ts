@@ -135,13 +135,22 @@ export function decryptNullableText(
 }
 
 /**
- * Redacts GitHub/Google OAuth tokens and Bearer headers before logging errors or diagnostics.
+ * Redacts GitHub, Google, Supabase, Vercel, JWT, Bearer, and Postgres credentials before logging.
  */
 export function redactSensitiveTokens(input: string): string {
   return input
-    .replace(/\b(gh[opusr]_[A-Za-z0-9_]+)\b/g, "[REDACTED_GITHUB_TOKEN]")
+    .replace(
+      /\b((?:gh[opusr]|github_pat)_[A-Za-z0-9_]+)\b/g,
+      "[REDACTED_GITHUB_TOKEN]"
+    )
     .replace(/\b(ya29\.[A-Za-z0-9._-]+)\b/g, "[REDACTED_GOOGLE_TOKEN]")
     .replace(/\b(1\/\/[A-Za-z0-9._-]+)\b/g, "[REDACTED_GOOGLE_REFRESH]")
+    .replace(/\b(sbp_[A-Za-z0-9_]+)\b/g, "[REDACTED_SUPABASE_TOKEN]")
+    .replace(/\b(vcp_[A-Za-z0-9_]+)\b/g, "[REDACTED_VERCEL_TOKEN]")
+    .replace(
+      /\b(eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9._-]+)/g,
+      "[REDACTED_JWT]"
+    )
     .replace(/\bBearer\s+\S+/gi, "Bearer [REDACTED]")
     .replace(/(postgres(?:ql)?:\/\/)([^:\s]+):([^@\s]+)@/gi, "$1[REDACTED]@");
 }

@@ -99,6 +99,23 @@ describe("token & Opsi 7a text encryption + redaction", () => {
     expect(redactSecrets(log)).toBe(redacted);
   });
 
+  it("redacts Supabase PAT (sbp_), Vercel token, Atlassian/Zoom JWT (eyJ...), and Bearer tokens", () => {
+    const sampleJwt =
+      "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhY2NvdW50LTEyMyJ9.signature_part-456";
+    const log = `Failed sync: supabase=sbp_secret123 vercel=vcp_secret456 jwt=${sampleJwt} header="Bearer top-secret-bearer"`;
+    const redacted = redactSecrets(log);
+
+    expect(redacted).not.toContain("sbp_secret123");
+    expect(redacted).not.toContain("vcp_secret456");
+    expect(redacted).not.toContain("eyJhbGci");
+    expect(redacted).not.toContain("signature_part-456");
+    expect(redacted).not.toContain("top-secret-bearer");
+    expect(redacted).toContain("[REDACTED_SUPABASE_TOKEN]");
+    expect(redacted).toContain("[REDACTED_VERCEL_TOKEN]");
+    expect(redacted).toContain("[REDACTED_JWT]");
+    expect(redacted).toContain("Bearer [REDACTED]");
+  });
+
   it("trims whitespace and newlines around TOKEN_ENCRYPTION_KEY", () => {
     const prevKey = process.env.TOKEN_ENCRYPTION_KEY;
     try {

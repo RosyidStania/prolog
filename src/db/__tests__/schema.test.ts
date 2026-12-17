@@ -151,7 +151,7 @@ describe("S0 database schema integration (TC-S0-01..TC-S0-03)", () => {
     ).resolves.toBeDefined();
   });
 
-  it("TC-S0-03: accepts only github, calendar, drive, manual in activities.source and rejects invalid sources like gmail", async () => {
+  it("TC-S0-03: accepts all v2 activities.source and activities.category values and rejects invalid values like gmail", async () => {
     const [user] = await db
       .insert(users)
       .values({
@@ -161,15 +161,47 @@ describe("S0 database schema integration (TC-S0-01..TC-S0-03)", () => {
       .returning();
     createdUserIds.push(user.id);
 
-    const validSources = ["github", "calendar", "drive", "manual"] as const;
-    for (const source of validSources) {
+    const validSources = [
+      "github",
+      "calendar",
+      "drive",
+      "vercel",
+      "supabase",
+      "jira",
+      "zoom",
+      "extension",
+      "manual",
+    ] as const;
+    const validCategories = [
+      "coding",
+      "meeting",
+      "document",
+      "deployment",
+      "planning",
+      "manual",
+    ] as const;
+
+    for (let i = 0; i < validSources.length; i++) {
+      const source = validSources[i];
+      const category = validCategories[i % validCategories.length];
       await db.insert(activities).values({
         userId: user.id,
         source,
-        category: source === "manual" ? "manual" : "coding",
+        category,
         externalId: `ext-${source}`,
         title: `Activity ${source}`,
         startedAt: new Date("2026-12-01T10:00:00Z"),
+      });
+    }
+
+    for (const category of validCategories) {
+      await db.insert(activities).values({
+        userId: user.id,
+        source: "manual",
+        category,
+        externalId: `ext-cat-${category}`,
+        title: `Category ${category}`,
+        startedAt: new Date("2026-12-01T11:00:00Z"),
       });
     }
 
@@ -177,6 +209,13 @@ describe("S0 database schema integration (TC-S0-01..TC-S0-03)", () => {
       db.execute(sql`
         INSERT INTO activities (user_id, source, category, external_id, title, started_at)
         VALUES (${user.id}, 'gmail', 'document', 'msg-1', 'Disallowed Gmail', NOW())
+      `)
+    ).rejects.toThrow();
+
+    await expect(
+      db.execute(sql`
+        INSERT INTO activities (user_id, source, category, external_id, title, started_at)
+        VALUES (${user.id}, 'manual', 'gaming', 'msg-2', 'Disallowed Category', NOW())
       `)
     ).rejects.toThrow();
   });

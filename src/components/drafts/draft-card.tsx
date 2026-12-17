@@ -8,13 +8,20 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  ClipboardList,
+  Database,
   ExternalLink,
   FileText,
   GitBranch,
+  Globe,
   PenLine,
+  Rocket,
   RotateCcw,
   Trash2,
+  Video,
+  type LucideIcon,
 } from "lucide-react";
+import type { ActivitySource } from "@/db/schema";
 import type { RichDraftEntryDTO } from "@/lib/drafts/service";
 import { cn } from "@/lib/utils";
 
@@ -40,12 +47,20 @@ export interface DraftCardProps {
   onDismiss: (draftId: string) => void;
 }
 
-const SOURCE_META = {
+const SOURCE_META: Record<
+  ActivitySource,
+  { label: string; Icon: LucideIcon }
+> = {
   github: { label: "GitHub", Icon: GitBranch },
   calendar: { label: "Calendar", Icon: Calendar },
   drive: { label: "Drive", Icon: FileText },
+  vercel: { label: "Vercel", Icon: Rocket },
+  supabase: { label: "Supabase", Icon: Database },
+  jira: { label: "Jira", Icon: ClipboardList },
+  zoom: { label: "Zoom", Icon: Video },
+  extension: { label: "Extension", Icon: Globe },
   manual: { label: "Manual", Icon: PenLine },
-} as const;
+};
 
 export function formatDurationLabel(minutes: number, isAllDay: boolean): string {
   if (isAllDay && minutes === 0) {

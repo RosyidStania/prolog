@@ -244,6 +244,8 @@ export const CATEGORY_DISPLAY: Record<ActivityCategory, string> = {
   coding: "Coding",
   meeting: "Rapat",
   document: "Dokumen",
+  deployment: "Deployment",
+  planning: "Perencanaan",
   manual: "Manual",
 };
 
@@ -251,6 +253,11 @@ export const SOURCE_DISPLAY: Record<ActivitySource, string> = {
   github: "GitHub",
   calendar: "Calendar",
   drive: "Drive",
+  vercel: "Vercel",
+  supabase: "Supabase",
+  jira: "Jira",
+  zoom: "Zoom",
+  extension: "Extension",
   manual: "Manual",
 };
 

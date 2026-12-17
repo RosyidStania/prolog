@@ -14,12 +14,39 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
-export type OAuthProvider = "github" | "google";
+export type OAuthProvider =
+  | "github"
+  | "google"
+  | "vercel"
+  | "supabase"
+  | "jira"
+  | "zoom";
 export type LinkedAccountStatus = "connected" | "needs_relink" | "disconnected";
-export type SyncSource = "github" | "calendar" | "drive";
+export type SyncSource =
+  | "github"
+  | "calendar"
+  | "drive"
+  | "vercel"
+  | "supabase"
+  | "jira";
 export type SyncStatus = "idle" | "running" | "failed";
-export type ActivitySource = "github" | "calendar" | "drive" | "manual";
-export type ActivityCategory = "coding" | "meeting" | "document" | "manual";
+export type ActivitySource =
+  | "github"
+  | "calendar"
+  | "drive"
+  | "vercel"
+  | "supabase"
+  | "jira"
+  | "zoom"
+  | "extension"
+  | "manual";
+export type ActivityCategory =
+  | "coding"
+  | "meeting"
+  | "document"
+  | "deployment"
+  | "planning"
+  | "manual";
 export type DraftStatus = "pending" | "accepted" | "dismissed";
 export type DraftGroupingMode = "aggregated" | "individual";
 export type ReportStatus = "completed" | "failed";
@@ -60,6 +87,30 @@ export type GoogleSourceConfig = {
   drive_enabled: boolean;
   selected_drive_folder_ids: string[];
 };
+
+export type VercelSourceConfig = {
+  selected_vercel_project_ids: string[];
+  team_id?: string | null;
+  include_setup_events: boolean;
+};
+
+export type SupabaseSourceConfig = {
+  selected_supabase_project_refs: string[];
+  include_ddl_logs: boolean;
+};
+
+export type JiraSourceConfig = {
+  selected_jira_cloud_ids: string[];
+  selected_jira_project_keys: string[];
+  include_worklogs: boolean;
+  accessible_resources?: Array<{ cloud_id: string; name: string; url: string }>;
+};
+
+export type ProviderSourceConfig =
+  | GoogleSourceConfig
+  | VercelSourceConfig
+  | SupabaseSourceConfig
+  | JiraSourceConfig;
 
 export type DensityRuleCode =
   | "daily_duration_exceeded"
@@ -162,7 +213,7 @@ export const linkedAccounts = pgTable(
     allowlistedRepos: jsonb(
       "allowlisted_repos"
     ).$type<AllowlistedReposConfig | null>(),
-    sourceConfig: jsonb("source_config").$type<GoogleSourceConfig | null>(),
+    sourceConfig: jsonb("source_config").$type<ProviderSourceConfig | null>(),
     status: text("status")
       .$type<LinkedAccountStatus>()
       .notNull()
@@ -184,7 +235,7 @@ export const linkedAccounts = pgTable(
     index("linked_accounts_user_provider_idx").on(table.userId, table.provider),
     check(
       "linked_accounts_provider_check",
-      sql`${table.provider} IN ('github', 'google')`
+      sql`${table.provider} IN ('github', 'google', 'vercel', 'supabase', 'jira', 'zoom')`
     ),
     check(
       "linked_accounts_status_check",
@@ -228,7 +279,7 @@ export const syncStates = pgTable(
     index("sync_states_user_idx").on(table.userId),
     check(
       "sync_states_source_check",
-      sql`${table.source} IN ('github', 'calendar', 'drive')`
+      sql`${table.source} IN ('github', 'calendar', 'drive', 'vercel', 'supabase', 'jira')`
     ),
     check(
       "sync_states_status_check",
@@ -286,11 +337,11 @@ export const activities = pgTable(
     index("activities_draft_entry_id_idx").on(table.draftEntryId),
     check(
       "activities_source_check",
-      sql`${table.source} IN ('github', 'calendar', 'drive', 'manual')`
+      sql`${table.source} IN ('github', 'calendar', 'drive', 'vercel', 'supabase', 'jira', 'zoom', 'extension', 'manual')`
     ),
     check(
       "activities_category_check",
-      sql`${table.category} IN ('coding', 'meeting', 'document', 'manual')`
+      sql`${table.category} IN ('coding', 'meeting', 'document', 'deployment', 'planning', 'manual')`
     ),
   ]
 ).enableRLS();
@@ -342,11 +393,11 @@ export const draftEntries = pgTable(
     ),
     check(
       "draft_entries_source_check",
-      sql`${table.source} IN ('github', 'calendar', 'drive', 'manual')`
+      sql`${table.source} IN ('github', 'calendar', 'drive', 'vercel', 'supabase', 'jira', 'zoom', 'extension', 'manual')`
     ),
     check(
       "draft_entries_category_check",
-      sql`${table.category} IN ('coding', 'meeting', 'document', 'manual')`
+      sql`${table.category} IN ('coding', 'meeting', 'document', 'deployment', 'planning', 'manual')`
     ),
   ]
 ).enableRLS();

@@ -7,6 +7,7 @@ import {
   type GoogleSourceConfig,
   type LinkedAccountStatus,
   type OAuthProvider,
+  type ProviderSourceConfig,
   type SyncSource,
   type SyncStatus,
 } from "@/db";
@@ -73,7 +74,14 @@ export interface LockedSyncTarget {
   accountLabel: string;
   accountStatus: LinkedAccountStatus;
   allowlistedRepos: string[];
-  sourceConfig: GoogleSourceConfig | null;
+  sourceConfig: ProviderSourceConfig | null;
+}
+
+function asGoogleSourceConfig(
+  config: ProviderSourceConfig | null
+): GoogleSourceConfig | null {
+  if (!config || !("calendar_enabled" in config)) return null;
+  return config;
 }
 
 export interface SyncItemOutcome {
@@ -227,7 +235,7 @@ export async function ensureSyncStatesForUser(
         source: "calendar",
         status: "idle",
       });
-      if (acc.sourceConfig?.drive_enabled) {
+      if (asGoogleSourceConfig(acc.sourceConfig)?.drive_enabled) {
         valuesToInsert.push({
           userId,
           linkedAccountId: acc.id,
@@ -408,13 +416,14 @@ async function executeSourceConnector(
       nowMs: opts.nowMs,
     });
 
+    const googleConfig = asGoogleSourceConfig(target.sourceConfig);
     const since = resolveOverlapSince(target.cursorToken, opts.nowMs);
     const res = await fetchCalendarActivities({
       accessToken,
-      sourceConfig: target.sourceConfig
+      sourceConfig: googleConfig
         ? {
-            calendar_enabled: target.sourceConfig.calendar_enabled,
-            selected_calendar_ids: target.sourceConfig.selected_calendar_ids,
+            calendar_enabled: googleConfig.calendar_enabled,
+            selected_calendar_ids: googleConfig.selected_calendar_ids,
           }
         : null,
       accountLabel: target.accountLabel,
@@ -426,14 +435,15 @@ async function executeSourceConnector(
     return {
       ...res,
       nextCursorToStore:
-        target.sourceConfig?.calendar_enabled === false
+        googleConfig?.calendar_enabled === false
           ? target.cursorToken
           : nowIso,
     };
   }
 
   // Google Drive (enabled via sourceConfig.drive_enabled)
-  if (!target.sourceConfig?.drive_enabled) {
+  const googleDriveConfig = asGoogleSourceConfig(target.sourceConfig);
+  if (!googleDriveConfig?.drive_enabled) {
     return {
       activities: [],
       removedExternalIds: [],
@@ -455,7 +465,7 @@ async function executeSourceConnector(
     fetchImpl: opts.fetchImpl,
   });
 
-  const folderFilter = target.sourceConfig.selected_drive_folder_ids ?? [];
+  const folderFilter = googleDriveConfig.selected_drive_folder_ids ?? [];
   const filteredActivities =
     folderFilter.length > 0
       ? res.activities.filter((act) => {

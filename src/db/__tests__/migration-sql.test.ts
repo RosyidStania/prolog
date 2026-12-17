@@ -43,4 +43,32 @@ describe("generated Drizzle SQL migration artifacts", () => {
     expect(combinedSql).toContain("density_flag_reasons");
     expect(combinedSql).toContain('"filename"');
   });
+
+  it("expands v2 CHECK constraints in migration 0003 without adding or dropping tables", () => {
+    const sqlFiles = readdirSync(drizzleDir)
+      .filter((f) => f.endsWith(".sql"))
+      .sort();
+    const migration0003 = sqlFiles.find((f) => f.startsWith("0003_"));
+    expect(migration0003).toBeDefined();
+
+    const sql0003 = readFileSync(path.join(drizzleDir, migration0003!), "utf8");
+    expect(sql0003).not.toMatch(/CREATE TABLE|DROP TABLE/i);
+
+    const expectedConstraints = [
+      "linked_accounts_provider_check",
+      "sync_states_source_check",
+      "activities_source_check",
+      "activities_category_check",
+      "draft_entries_source_check",
+      "draft_entries_category_check",
+    ];
+    for (const name of expectedConstraints) {
+      expect(sql0003).toContain(`DROP CONSTRAINT "${name}"`);
+      expect(sql0003).toContain(`ADD CONSTRAINT "${name}" CHECK`);
+    }
+
+    expect(sql0003).toContain("'vercel', 'supabase', 'jira', 'zoom'");
+    expect(sql0003).toContain("'vercel', 'supabase', 'jira', 'zoom', 'extension', 'manual'");
+    expect(sql0003).toContain("'deployment', 'planning', 'manual'");
+  });
 });
