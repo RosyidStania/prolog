@@ -51,16 +51,26 @@ export async function fetchBearerConnectorJson(opts: {
   fetchImpl: typeof fetch;
   nowMs: number;
   errorPrefix: string;
+  method?: "GET" | "POST";
+  body?: string;
   rateLimitBodyRe?: RegExp;
   allowOptionalStatuses?: readonly number[];
+  treat403AsRelink?: boolean;
 }): Promise<{ skippedOptional: boolean; payload: unknown }> {
+  const headers: Record<string, string> = {
+    authorization: `Bearer ${opts.accessToken}`,
+    accept: "application/json",
+  };
+  if (opts.body !== undefined) {
+    headers["content-type"] = "application/json";
+  }
+
   const response = await opts.fetchImpl(opts.url, {
+    ...(opts.method ? { method: opts.method } : {}),
+    ...(opts.body !== undefined ? { body: opts.body } : {}),
     cache: "no-store",
     redirect: "error",
-    headers: {
-      authorization: `Bearer ${opts.accessToken}`,
-      accept: "application/json",
-    },
+    headers,
   });
 
   if (response.status === 401) {
@@ -78,13 +88,6 @@ export async function fetchBearerConnectorJson(opts: {
     );
   }
 
-  if (
-    opts.allowOptionalStatuses &&
-    opts.allowOptionalStatuses.includes(response.status)
-  ) {
-    return { skippedOptional: true, payload: null };
-  }
-
   if (!response.ok) {
     const bodyText = await response.text().catch(() => "");
     if (
@@ -99,7 +102,14 @@ export async function fetchBearerConnectorJson(opts: {
       );
     }
 
-    if (response.status === 403) {
+    if (
+      opts.allowOptionalStatuses &&
+      opts.allowOptionalStatuses.includes(response.status)
+    ) {
+      return { skippedOptional: true, payload: null };
+    }
+
+    if (response.status === 403 && opts.treat403AsRelink !== false) {
       throw new TokenNeedsRelinkError(
         opts.provider,
         `Token ${opts.providerLabel} tidak memiliki izin akses atau telah dicabut. Perlu taut ulang.`
