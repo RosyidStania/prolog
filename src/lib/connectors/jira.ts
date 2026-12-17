@@ -73,14 +73,36 @@ function parseJiraTimestampMs(raw: unknown): number | null {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
-function formatJiraJqlUtcTimestamp(ms: number): string {
-  const date = new Date(ms);
-  const year = date.getUTCFullYear();
-  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(date.getUTCDate()).padStart(2, "0");
-  const hours = String(date.getUTCHours()).padStart(2, "0");
-  const minutes = String(date.getUTCMinutes()).padStart(2, "0");
-  return `${year}-${month}-${day} ${hours}:${minutes}`;
+function formatJqlParts(ms: number, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(ms));
+
+  const year = parts.find((p) => p.type === "year")?.value ?? "1970";
+  const month = parts.find((p) => p.type === "month")?.value ?? "01";
+  const day = parts.find((p) => p.type === "day")?.value ?? "01";
+  const rawHour = parts.find((p) => p.type === "hour")?.value ?? "00";
+  const hour = rawHour === "24" ? "00" : rawHour;
+  const minute = parts.find((p) => p.type === "minute")?.value ?? "00";
+  return `${year}-${month}-${day} ${hour}:${minute}`;
+}
+
+function formatJiraJqlTimestamp(
+  ms: number,
+  timeZone?: string | null
+): string {
+  const tz = nonEmptyString(timeZone) ?? "UTC";
+  try {
+    return formatJqlParts(ms, tz);
+  } catch {
+    return formatJqlParts(ms, "UTC");
+  }
 }
 
 function normalizeSafeHttpUrl(raw: unknown): string | null {
@@ -166,8 +188,12 @@ function resolveSelectedProjectKeys(
   return { hasFilter, keys, upperSet };
 }
 
-function buildSearchJql(sinceMs: number, projectKeys: readonly string[]): string {
-  const clauses = [`updated >= "${formatJiraJqlUtcTimestamp(sinceMs)}"`];
+function buildSearchJql(
+  sinceMs: number,
+  projectKeys: readonly string[],
+  timeZone?: string | null
+): string {
+  const clauses = [`updated >= "${formatJiraJqlTimestamp(sinceMs, timeZone)}"`];
   if (projectKeys.length > 0) {
     const quotedKeys = projectKeys.map((key) => `"${key}"`).join(", ");
     clauses.push(`project IN (${quotedKeys})`);
@@ -216,7 +242,8 @@ async function fetchSiteIssues(opts: {
   accessToken: string;
   fetchImpl: typeof fetch;
   nowMs: number;
-  jql: string;
+  jqlSinceMs: number;
+  projectKeys: readonly string[];
 }): Promise<{ currentUserAccountId: string; issues: RawJiraIssue[] }> {
   const myselfRes = await fetchBearerConnectorJson({
     url: buildJiraSiteUrl(opts.cloudId, "/rest/api/3/myself"),
@@ -236,12 +263,15 @@ async function fetchSiteIssues(opts: {
     throw new Error(`Profil Jira (${opts.cloudId}) tidak memuat accountId.`);
   }
 
+  const userTimeZone = nonEmptyString(myselfPayload.timeZone);
+  const jql = buildSearchJql(opts.jqlSinceMs, opts.projectKeys, userTimeZone);
+
   // Strictly metadata-only fields without `expand` to stay within Jira Free quotas.
   const searchRes = await fetchBearerConnectorJson({
     url: buildJiraSiteUrl(opts.cloudId, "/rest/api/3/search/jql"),
     method: "POST",
     body: JSON.stringify({
-      jql: opts.jql,
+      jql,
       fields: ["summary", "status", "issuetype", "project", "updated"],
       maxResults: SEARCH_MAX_RESULTS,
     }),
@@ -491,7 +521,6 @@ export async function fetchJiraActivities(opts: {
     };
   }
 
-  const jql = buildSearchJql(jqlSinceMs, projectFilter.keys);
   const includeWorklogs = opts.sourceConfig?.include_worklogs !== false;
   const activities: NormalizedActivity[] = [];
   const siteErrors: Error[] = [];
@@ -509,7 +538,8 @@ export async function fetchJiraActivities(opts: {
         accessToken: opts.accessToken,
         fetchImpl,
         nowMs,
-        jql,
+        jqlSinceMs,
+        projectKeys: projectFilter.keys,
       });
     } catch (err) {
       if (

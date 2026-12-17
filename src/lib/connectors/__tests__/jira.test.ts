@@ -638,4 +638,70 @@ describe("Jira Cloud Connector (FR-19, AC-8.5)", () => {
       retryAfterMs: 8_000,
     });
   });
+
+  it("formats JQL updated >= timestamp in the Jira /myself profile timeZone and falls back to UTC on invalid timeZone", async () => {
+    const fetchJakarta = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            accountId: "acc-self",
+            timeZone: "Asia/Jakarta",
+          }),
+          { status: 200 }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ issues: [] }), { status: 200 })
+      );
+
+    await fetchJiraActivities({
+      accessToken: "jira_token_ok",
+      sourceConfig: {
+        selected_jira_cloud_ids: ["cloud-1"],
+        selected_jira_project_keys: [],
+        include_worklogs: true,
+      },
+      accountLabel: "budi-jira",
+      sinceIso: "2026-12-16T10:00:00Z",
+      fetchImpl: fetchJakarta,
+    });
+
+    const jakartaBody = JSON.parse(
+      String(fetchJakarta.mock.calls[1]?.[1]?.body ?? "{}")
+    ) as { jql?: string };
+    expect(jakartaBody.jql).toContain('updated >= "2026-12-16 17:00"');
+
+    const fetchInvalidTz = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            accountId: "acc-self",
+            timeZone: "Invalid/Zone",
+          }),
+          { status: 200 }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ issues: [] }), { status: 200 })
+      );
+
+    await fetchJiraActivities({
+      accessToken: "jira_token_ok",
+      sourceConfig: {
+        selected_jira_cloud_ids: ["cloud-1"],
+        selected_jira_project_keys: [],
+        include_worklogs: true,
+      },
+      accountLabel: "budi-jira",
+      sinceIso: "2026-12-16T10:00:00Z",
+      fetchImpl: fetchInvalidTz,
+    });
+
+    const invalidTzBody = JSON.parse(
+      String(fetchInvalidTz.mock.calls[1]?.[1]?.body ?? "{}")
+    ) as { jql?: string };
+    expect(invalidTzBody.jql).toContain('updated >= "2026-12-16 10:00"');
+  });
 });
