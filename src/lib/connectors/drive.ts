@@ -22,6 +22,8 @@ const GOOGLE_SHEETS_MIME = "application/vnd.google-apps.spreadsheet";
 const MAX_PAGES = 10;
 const MAX_REVISION_PAGES = 10;
 const DEFAULT_MAX_REVISION_FILE_CALLS = 30;
+const DRIVE_403_RATE_LIMIT_RE =
+  /ratelimitexceeded|userratelimitexceeded|rate\s*limit/i;
 
 type RawDriveChange = {
   fileId?: string;
@@ -65,13 +67,24 @@ export function resolveDriveDocKind(mimeType: string): DriveDocKind {
   return "other";
 }
 
+type FetchDriveJsonResult<T> =
+  | { inaccessible: false; data: T }
+  | { inaccessible: true; data: null };
+
+type FileRevisionsResult = {
+  revisions: RawDriveRevision[];
+  truncated: boolean;
+  inaccessible: boolean;
+};
+
 async function fetchDriveJson<T>(opts: {
   url: string;
   accessToken: string;
   fetchImpl: typeof fetch;
   rateLimitMessage: string;
   errorPrefix: string;
-}): Promise<T> {
+  allowInaccessible?: boolean;
+}): Promise<FetchDriveJsonResult<T>> {
   const response = await opts.fetchImpl(opts.url, {
     cache: "no-store",
     redirect: "error",
@@ -90,7 +103,7 @@ async function fetchDriveJson<T>(opts: {
   if (response.status === 429) {
     const retryAfter = Number(response.headers.get("retry-after") ?? "5");
     throw new ConnectorRateLimitError(
-      opts.rateLimitMessage,
+      `${opts.rateLimitMessage} (HTTP 429).`,
       429,
       Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1_000 : 5_000
     );
@@ -98,6 +111,24 @@ async function fetchDriveJson<T>(opts: {
 
   if (!response.ok) {
     const bodyText = await response.text().catch(() => "");
+    if (response.status === 403 && DRIVE_403_RATE_LIMIT_RE.test(bodyText)) {
+      const retryAfter = Number(response.headers.get("retry-after") ?? "5");
+      throw new ConnectorRateLimitError(
+        `${opts.rateLimitMessage} (HTTP 403).`,
+        403,
+        Number.isFinite(retryAfter) && retryAfter > 0
+          ? retryAfter * 1_000
+          : 5_000
+      );
+    }
+
+    if (
+      opts.allowInaccessible &&
+      (response.status === 403 || response.status === 404)
+    ) {
+      return { inaccessible: true, data: null };
+    }
+
     throw new Error(
       redactSensitiveTokens(
         `${opts.errorPrefix} (HTTP ${response.status}): ${bodyText.slice(0, 160)}`
@@ -106,20 +137,24 @@ async function fetchDriveJson<T>(opts: {
   }
 
   const parsed: unknown = await response.json().catch(() => ({}));
-  return (
-    parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {}
-  ) as T;
+  return {
+    inaccessible: false,
+    data: (parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed
+      : {}) as T,
+  };
 }
 
 async function fetchFileRevisions(opts: {
   accessToken: string;
   fileId: string;
   fetchImpl: typeof fetch;
-}): Promise<RawDriveRevision[]> {
+}): Promise<FileRevisionsResult> {
   const revisions: RawDriveRevision[] = [];
   const seenPageTokens = new Set<string>();
   let pageToken: string | undefined;
   let pages = 0;
+  let truncated = false;
 
   while (pages < MAX_REVISION_PAGES) {
     pages += 1;
@@ -132,29 +167,40 @@ async function fetchFileRevisions(opts: {
       url.searchParams.set("pageToken", pageToken);
     }
 
-    const payload = await fetchDriveJson<RawDriveRevisionsResponse>({
+    const res = await fetchDriveJson<RawDriveRevisionsResponse>({
       url: url.toString(),
       accessToken: opts.accessToken,
       fetchImpl: opts.fetchImpl,
       rateLimitMessage:
-        "Google Drive API rate limit tercapai saat membaca revisi (HTTP 429).",
+        "Google Drive API rate limit tercapai saat membaca revisi",
       errorPrefix: "Google Drive revisions API gagal",
+      allowInaccessible: true,
     });
 
-    if (Array.isArray(payload.revisions)) {
-      revisions.push(...payload.revisions);
+    if (res.inaccessible) {
+      return { revisions: [], truncated: false, inaccessible: true };
     }
 
-    const next = payload.nextPageToken;
-    if (!next) break;
+    if (Array.isArray(res.data.revisions)) {
+      revisions.push(...res.data.revisions);
+    }
+
+    const next = res.data.nextPageToken;
+    if (!next) {
+      pageToken = undefined;
+      break;
+    }
     if (seenPageTokens.has(next)) {
       throw new Error("Pagination Google Drive revisions berulang.");
     }
     seenPageTokens.add(next);
     pageToken = next;
+    if (pages >= MAX_REVISION_PAGES) {
+      truncated = true;
+    }
   }
 
-  return revisions;
+  return { revisions, truncated, inaccessible: false };
 }
 
 function buildDriveSummary(docKind: DriveDocKind, mimeType: string): string {
@@ -175,12 +221,12 @@ export async function fetchDriveActivities(opts: {
   const fetchImpl = opts.fetchImpl ?? fetch;
 
   if (!opts.cursorToken || !opts.cursorToken.trim()) {
-    const startPayload = await fetchDriveJson<{ startPageToken?: string }>({
+    const startRes = await fetchDriveJson<{ startPageToken?: string }>({
       url: DRIVE_START_PAGE_TOKEN_ENDPOINT,
       accessToken: opts.accessToken,
       fetchImpl,
       rateLimitMessage:
-        "Google Drive API rate limit tercapai saat inisialisasi cursor (HTTP 429).",
+        "Google Drive API rate limit tercapai saat inisialisasi cursor",
       errorPrefix: "Gagal menginisialisasi cursor Drive",
     });
 
@@ -188,8 +234,8 @@ export async function fetchDriveActivities(opts: {
       activities: [],
       removedExternalIds: [],
       nextCursor:
-        typeof startPayload.startPageToken === "string"
-          ? startPayload.startPageToken
+        typeof startRes.data?.startPageToken === "string"
+          ? startRes.data.startPageToken
           : null,
     };
   }
@@ -223,13 +269,14 @@ export async function fetchDriveActivities(opts: {
     url.searchParams.set("pageSize", "100");
     url.searchParams.set("fields", DRIVE_CHANGES_FIELDS);
 
-    const payload = await fetchDriveJson<RawDriveChangesResponse>({
+    const changesRes = await fetchDriveJson<RawDriveChangesResponse>({
       url: url.toString(),
       accessToken: opts.accessToken,
       fetchImpl,
-      rateLimitMessage: "Google Drive API rate limit tercapai (HTTP 429).",
+      rateLimitMessage: "Google Drive API rate limit tercapai",
       errorPrefix: "Google Drive API gagal",
     });
+    const payload = changesRes.data ?? {};
     const changes = Array.isArray(payload.changes) ? payload.changes : [];
 
     for (const change of changes) {
@@ -288,14 +335,23 @@ export async function fetchDriveActivities(opts: {
 
       if (canInspectRevisions) {
         revisionFileCalls += 1;
-        const revisions = await fetchFileRevisions({
+        const revResult = await fetchFileRevisions({
           accessToken: opts.accessToken,
           fileId,
           fetchImpl,
         });
 
-        // Non-empty revisions: emit strictly self-authored revisions within window; never credit teammate-only edits.
+        if (revResult.inaccessible) {
+          continue;
+        }
+
+        const revisions = revResult.revisions;
+
+        // Non-empty revisions: emit strictly self-authored revisions within window;
+        // if truncated at MAX_REVISION_PAGES without hitting a matching self-revision,
+        // fall back to file.modifiedTime instead of silently dropping newer edits.
         if (revisions.length > 0) {
+          let matchedCount = 0;
           for (const rev of revisions) {
             if (rev.lastModifyingUser?.me !== true) continue;
             if (typeof rev.id !== "string" || !rev.id.trim()) continue;
@@ -306,6 +362,7 @@ export async function fetchDriveActivities(opts: {
             if (!Number.isFinite(revMs)) continue;
             if (sinceMs !== null && revMs < sinceMs) continue;
 
+            matchedCount += 1;
             activities.push({
               source: "drive",
               category: "document",
@@ -324,7 +381,9 @@ export async function fetchDriveActivities(opts: {
               },
             });
           }
-          continue;
+          if (matchedCount > 0 || !revResult.truncated) {
+            continue;
+          }
         }
       }
 

@@ -646,4 +646,212 @@ describe("Google Drive Metadata Connector (TC-S2-05, AC-8.1)", () => {
       retryAfterMs: 7_000,
     });
   });
+
+  it("skips 403/404 revisions.list responses gracefully, throws ConnectorRateLimitError on 403 rateLimitExceeded, and falls back to file.modifiedTime when revisions pagination truncates at MAX_REVISION_PAGES", async () => {
+    // 1. 403 insufficientFilePermissions and 404 on shared/deleted files skip cleanly and advance nextCursor
+    const skipInaccessibleFetch = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async (input) => {
+        const url = new URL(String(input));
+        if (url.pathname === "/drive/v3/changes") {
+          return new Response(
+            JSON.stringify({
+              newStartPageToken: "drive-cursor-after-403-404",
+              changes: [
+                {
+                  fileId: "doc-viewer-403",
+                  removed: false,
+                  file: {
+                    id: "doc-viewer-403",
+                    name: "Viewer Only Shared Doc",
+                    mimeType: "application/vnd.google-apps.document",
+                    modifiedTime: "2026-12-07T09:00:00Z",
+                  },
+                },
+                {
+                  fileId: "doc-unshared-404",
+                  removed: false,
+                  file: {
+                    id: "doc-unshared-404",
+                    name: "Deleted Between Calls",
+                    mimeType: "application/vnd.google-apps.spreadsheet",
+                    modifiedTime: "2026-12-07T09:10:00Z",
+                  },
+                },
+                {
+                  fileId: "doc-healthy",
+                  removed: false,
+                  file: {
+                    id: "doc-healthy",
+                    name: "My Active Doc",
+                    mimeType: "application/vnd.google-apps.document",
+                    modifiedTime: "2026-12-07T10:00:00Z",
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+
+        if (url.pathname === "/drive/v3/files/doc-viewer-403/revisions") {
+          return new Response(
+            JSON.stringify({
+              error: {
+                errors: [{ reason: "insufficientFilePermissions" }],
+                message: "The user does not have sufficient permissions for this file.",
+              },
+            }),
+            { status: 403, headers: { "content-type": "application/json" } }
+          );
+        }
+
+        if (url.pathname === "/drive/v3/files/doc-unshared-404/revisions") {
+          return new Response(
+            JSON.stringify({
+              error: { message: "File not found: doc-unshared-404." },
+            }),
+            { status: 404, headers: { "content-type": "application/json" } }
+          );
+        }
+
+        if (url.pathname === "/drive/v3/files/doc-healthy/revisions") {
+          return new Response(
+            JSON.stringify({
+              revisions: [
+                {
+                  id: "r-ok",
+                  modifiedTime: "2026-12-07T10:00:00Z",
+                  lastModifyingUser: { me: true },
+                },
+              ],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+
+        throw new Error(`Unexpected Drive URL: ${url.toString()}`);
+      });
+
+    const skipResult = await fetchDriveActivities({
+      accessToken: "ya29.a0Drive403",
+      cursorToken: "drive-cursor-prev",
+      fetchImpl: skipInaccessibleFetch,
+    });
+    expect(skipResult.nextCursor).toBe("drive-cursor-after-403-404");
+    expect(skipResult.activities.map((a) => a.externalId)).toEqual([
+      "drive:doc-healthy:rev:r-ok",
+    ]);
+
+    // 2. 403 userRateLimitExceeded throws ConnectorRateLimitError (never skipped)
+    const rateLimit403Fetch = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async (input) => {
+        const url = new URL(String(input));
+        if (url.pathname === "/drive/v3/changes") {
+          return new Response(
+            JSON.stringify({
+              newStartPageToken: "c2",
+              changes: [
+                {
+                  fileId: "doc-rl",
+                  file: {
+                    id: "doc-rl",
+                    name: "Rate Limited Doc",
+                    mimeType: "application/vnd.google-apps.document",
+                    modifiedTime: "2026-12-07T11:00:00Z",
+                  },
+                },
+              ],
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            error: {
+              errors: [{ reason: "userRateLimitExceeded" }],
+              message: "User rate limit exceeded.",
+            },
+          }),
+          { status: 403, headers: { "retry-after": "6" } }
+        );
+      });
+
+    await expect(
+      fetchDriveActivities({
+        accessToken: "ya29.a0Drive403RL",
+        cursorToken: "c1",
+        fetchImpl: rateLimit403Fetch,
+      })
+    ).rejects.toMatchObject({
+      name: "ConnectorRateLimitError",
+      retryAfterMs: 6_000,
+    });
+
+    // 3. Hitting MAX_REVISION_PAGES (10 pages) with nextPageToken still non-null and 0 matched me:true revisions falls back to file.modifiedTime
+    let revPagesFetched = 0;
+    const truncatedFetch = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async (input) => {
+        const url = new URL(String(input));
+        if (url.pathname === "/drive/v3/changes") {
+          return new Response(
+            JSON.stringify({
+              newStartPageToken: "c-after-truncated",
+              changes: [
+                {
+                  fileId: "doc-huge",
+                  removed: false,
+                  file: {
+                    id: "doc-huge",
+                    name: "Huge 3000-Revision Doc",
+                    mimeType: "application/vnd.google-apps.document",
+                    modifiedTime: "2026-12-07T15:30:00Z",
+                    webViewLink: "https://docs.google.com/document/d/doc-huge/edit",
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+
+        if (url.pathname === "/drive/v3/files/doc-huge/revisions") {
+          revPagesFetched += 1;
+          return new Response(
+            JSON.stringify({
+              nextPageToken: `rev-page-${revPagesFetched + 1}`,
+              revisions: [
+                {
+                  id: `old-tm-${revPagesFetched}`,
+                  modifiedTime: "2026-11-01T10:00:00Z",
+                  lastModifyingUser: { me: false },
+                },
+              ],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+
+        throw new Error(`Unexpected Drive URL: ${url.toString()}`);
+      });
+
+    const truncatedResult = await fetchDriveActivities({
+      accessToken: "ya29.a0DriveTruncated",
+      cursorToken: "c-prev",
+      sinceIso: "2026-12-07T12:00:00Z",
+      fetchImpl: truncatedFetch,
+    });
+    expect(revPagesFetched).toBe(10);
+    expect(truncatedResult.nextCursor).toBe("c-after-truncated");
+    expect(truncatedResult.activities).toHaveLength(1);
+    expect(truncatedResult.activities[0]?.externalId).toBe("drive:doc-huge");
+    expect(truncatedResult.activities[0]?.metadata).toMatchObject({
+      kind: "file",
+      file_id: "doc-huge",
+      doc_kind: "google_docs",
+      modifiedTime: "2026-12-07T15:30:00Z",
+    });
+  });
 });
