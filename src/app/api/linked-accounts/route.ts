@@ -28,6 +28,10 @@ const patchGoogleSourceConfigSchema = z.object({
     .array(z.string().trim().min(1).max(200))
     .max(50)
     .optional(),
+  selectedDriveFileIds: z
+    .array(z.string().trim().min(1).max(200))
+    .max(100)
+    .optional(),
 });
 
 const PROVIDER_LABELS: Record<
@@ -47,6 +51,7 @@ type ParsedPatchPayload =
       accountId: string;
       sourceConfig: ProviderSourceConfig;
       preserveVercelTeamId: boolean;
+      preserveGoogleFileIds: boolean;
     }
   | { ok: false; error: string };
 
@@ -82,6 +87,9 @@ function parsePatchPayload(rawBody: unknown): ParsedPatchPayload {
       accountId: parsed.data.accountId,
       sourceConfig: normalized,
       preserveVercelTeamId,
+      preserveGoogleFileIds:
+        parsed.data.provider === "google" &&
+        parsed.data.sourceConfig.selected_drive_file_ids === undefined,
     };
   }
 
@@ -104,6 +112,13 @@ function parsePatchPayload(rawBody: unknown): ParsedPatchPayload {
         : ["primary"],
     drive_enabled: parsedLegacy.data.driveEnabled,
     selected_drive_folder_ids: parsedLegacy.data.selectedDriveFolderIds ?? [],
+    ...(parsedLegacy.data.selectedDriveFileIds !== undefined
+      ? {
+          selected_drive_file_ids: Array.from(
+            new Set(parsedLegacy.data.selectedDriveFileIds)
+          ),
+        }
+      : {}),
   };
 
   return {
@@ -112,6 +127,8 @@ function parsePatchPayload(rawBody: unknown): ParsedPatchPayload {
     accountId: parsedLegacy.data.accountId,
     sourceConfig: nextGoogleConfig,
     preserveVercelTeamId: false,
+    preserveGoogleFileIds:
+      parsedLegacy.data.selectedDriveFileIds === undefined,
   };
 }
 
@@ -162,7 +179,13 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
   }
 
-  const { provider, accountId, sourceConfig, preserveVercelTeamId } = parsed;
+  const {
+    provider,
+    accountId,
+    sourceConfig,
+    preserveVercelTeamId,
+    preserveGoogleFileIds,
+  } = parsed;
 
   let nextSourceConfigValue:
     | ProviderSourceConfig
@@ -192,6 +215,20 @@ export async function PATCH(request: NextRequest) {
       WHEN ${linkedAccounts.sourceConfig} ? 'team_id'
         THEN ${JSON.stringify(baseVercelConfig)}::jsonb || jsonb_build_object('team_id', ${linkedAccounts.sourceConfig}->'team_id')
       ELSE ${JSON.stringify({ ...baseVercelConfig, team_id: null })}::jsonb
+    END`;
+  } else if (provider === "google" && preserveGoogleFileIds) {
+    const googleCfg = sourceConfig as GoogleSourceConfig;
+    const baseGoogleConfig: GoogleSourceConfig = {
+      calendar_enabled: googleCfg.calendar_enabled,
+      selected_calendar_ids: googleCfg.selected_calendar_ids,
+      drive_enabled: googleCfg.drive_enabled,
+      selected_drive_folder_ids: googleCfg.selected_drive_folder_ids,
+    };
+    // Preserve Picker-selected file IDs when omitted by folder-only or toggle PATCH payloads.
+    nextSourceConfigValue = sql<ProviderSourceConfig>`CASE
+      WHEN ${linkedAccounts.sourceConfig} ? 'selected_drive_file_ids'
+        THEN ${JSON.stringify(baseGoogleConfig)}::jsonb || jsonb_build_object('selected_drive_file_ids', ${linkedAccounts.sourceConfig}->'selected_drive_file_ids')
+      ELSE ${JSON.stringify(baseGoogleConfig)}::jsonb
     END`;
   } else {
     nextSourceConfigValue = sourceConfig;

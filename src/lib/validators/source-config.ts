@@ -36,6 +36,7 @@ export const googleSourceConfigSchema = z.object({
   selected_calendar_ids: idArraySchema(50).default(["primary"]),
   drive_enabled: z.boolean().default(false),
   selected_drive_folder_ids: idArraySchema(50).default([]),
+  selected_drive_file_ids: idArraySchema(100).optional(),
 });
 
 export const vercelSourceConfigSchema = z.object({
@@ -155,6 +156,13 @@ export function normalizeProviderSourceConfig(
             : ["primary"],
         drive_enabled: parsed.data.drive_enabled,
         selected_drive_folder_ids: parsed.data.selected_drive_folder_ids,
+        ...(parsed.data.selected_drive_file_ids !== undefined
+          ? {
+              selected_drive_file_ids: Array.from(
+                new Set(parsed.data.selected_drive_file_ids)
+              ),
+            }
+          : {}),
       };
     }
     case "vercel": {

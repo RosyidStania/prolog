@@ -12,14 +12,25 @@ export const GOOGLE_INITIAL_SCOPES = [
   "email",
   "profile",
   "https://www.googleapis.com/auth/calendar.readonly",
-  "https://www.googleapis.com/auth/drive.metadata.readonly",
+  "https://www.googleapis.com/auth/drive.file",
 ] as const;
 
-export const GOOGLE_EXPORT_SCOPES = [
-  ...GOOGLE_INITIAL_SCOPES,
-  "https://www.googleapis.com/auth/documents",
-  "https://www.googleapis.com/auth/spreadsheets",
-] as const;
+export const GOOGLE_EXPORT_SCOPES = [...GOOGLE_INITIAL_SCOPES] as const;
+
+/**
+ * Extracts the numeric Google Cloud project number used as `appId` by Google Picker
+ * from `NEXT_PUBLIC_GOOGLE_CLIENT_ID` or `GOOGLE_CLIENT_ID`.
+ */
+export function getGooglePickerAppId(clientId?: string): string | null {
+  const raw = (
+    clientId ??
+    process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ??
+    process.env.GOOGLE_CLIENT_ID ??
+    ""
+  ).trim();
+  const match = raw.match(/^(\d+)-/);
+  return match ? match[1] : null;
+}
 
 export const GOOGLE_STATE_COOKIE_NAME = "prolog_oauth_google_state";
 

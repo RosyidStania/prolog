@@ -713,6 +713,7 @@ describe("v2 Linked Accounts, PAT Connect, Resource Discovery, & Unlink", () => 
             selected_calendar_ids: ["work@group.calendar.google.com"],
             drive_enabled: true,
             selected_drive_folder_ids: ["folder-v2"],
+            selected_drive_file_ids: ["file-picker-1"],
           },
         }),
       })
@@ -912,6 +913,7 @@ describe("v2 Linked Accounts, PAT Connect, Resource Discovery, & Unlink", () => 
       selected_calendar_ids: ["work@group.calendar.google.com"],
       drive_enabled: true,
       selected_drive_folder_ids: ["folder-v2"],
+      selected_drive_file_ids: ["file-picker-1"],
     });
     expect(byId.get(vercelAcc.id)?.sourceConfig).toEqual({
       selected_vercel_project_ids: ["prj_1", "prj_2"],

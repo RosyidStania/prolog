@@ -174,6 +174,22 @@ describe("source-config validators (v2)", () => {
       selected_drive_folder_ids: [],
     });
 
+    expect(
+      normalizeProviderSourceConfig("google", {
+        calendar_enabled: true,
+        selected_calendar_ids: ["primary"],
+        drive_enabled: true,
+        selected_drive_folder_ids: [],
+        selected_drive_file_ids: ["file-1", "file-2", "file-1"],
+      })
+    ).toEqual({
+      calendar_enabled: true,
+      selected_calendar_ids: ["primary"],
+      drive_enabled: true,
+      selected_drive_folder_ids: [],
+      selected_drive_file_ids: ["file-1", "file-2"],
+    });
+
     expect(normalizeProviderSourceConfig("vercel", null)).toEqual({
       selected_vercel_project_ids: [],
       team_id: null,

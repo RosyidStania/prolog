@@ -38,7 +38,8 @@ Konfigurasikan variabel berikut di **Vercel → Project Settings → Environment
 | `GITHUB_CLIENT_ID` | **Server-Only** | Client ID dari GitHub OAuth App produksi. |
 | `GITHUB_CLIENT_SECRET` | **Server-Only** | Client Secret dari GitHub OAuth App produksi. |
 | `GITHUB_REDIRECT_URI` | **Server-Only** | `https://<DOMAIN_PRODUKSI_VERCEL>/api/oauth/github/callback` (opsional jika `NEXT_PUBLIC_APP_URL` sudah diset). |
-| `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Public + Server | Client ID Google OAuth Web Application (untuk Google Identity Services). |
+| `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Public + Server | Client ID Google OAuth Web Application (untuk Google Identity Services & Picker App ID). |
+| `NEXT_PUBLIC_GOOGLE_API_KEY` | Public (HTTP Referrer) | API Key Google Cloud yang dibatasi ke *Google Picker API* & *HTTP Referrer* domain produksi. |
 | `GOOGLE_CLIENT_ID` | **Server-Only** | Client ID Google OAuth Web Application yang sama. |
 | `GOOGLE_CLIENT_SECRET` | **Server-Only** | Client Secret Google OAuth Web Application. |
 | `GOOGLE_REDIRECT_URI` | **Server-Only** | `https://<DOMAIN_PRODUKSI_VERCEL>/api/oauth/google/callback` (opsional jika `NEXT_PUBLIC_APP_URL` sudah diset). |

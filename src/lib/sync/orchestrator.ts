@@ -526,6 +526,7 @@ async function executeSourceConnector(
     });
 
     const folderFilter = googleDriveConfig.selected_drive_folder_ids ?? [];
+    const fileFilter = googleDriveConfig.selected_drive_file_ids ?? [];
     const sinceIso = new Date(
       target.lastSyncedAt
         ? Math.max(0, target.lastSyncedAt.getTime() - CURSOR_OVERLAP_MS)
@@ -536,13 +537,14 @@ async function executeSourceConnector(
       accessToken,
       cursorToken: target.cursorToken,
       selectedDriveFolderIds: folderFilter,
+      selectedDriveFileIds: fileFilter,
       sinceIso,
       accountLabel: target.accountLabel,
       fetchImpl: opts.fetchImpl,
     });
 
     const filteredActivities =
-      folderFilter.length > 0
+      fileFilter.length === 0 && folderFilter.length > 0
         ? res.activities.filter((act) => {
             const parents = act.metadata?.parents;
             if (!Array.isArray(parents)) return false;

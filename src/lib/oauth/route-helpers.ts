@@ -437,7 +437,8 @@ export async function handleProviderResourceError(
 ): Promise<NextResponse> {
   if (
     err instanceof TokenNeedsRelinkError ||
-    err instanceof UpstreamUnauthorizedError
+    err instanceof UpstreamUnauthorizedError ||
+    (err instanceof Error && err.name === "GoogleRelinkRequiredError")
   ) {
     await opts.db
       .update(linkedAccounts)

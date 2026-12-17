@@ -854,4 +854,124 @@ describe("Google Drive Metadata Connector (TC-S2-05, AC-8.1)", () => {
       modifiedTime: "2026-12-07T15:30:00Z",
     });
   });
+
+  it("supports drive.file Picker mode via selectedDriveFileIds: polls revisions, skips 403/404 gracefully, detects trashed files, and switches back to startPageToken cleanly", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async (input) => {
+        const url = new URL(String(input));
+
+        if (url.pathname === "/drive/v3/files/picker-doc-1") {
+          return new Response(
+            JSON.stringify({
+              id: "picker-doc-1",
+              name: "Catatan Magang Picker",
+              mimeType: "application/vnd.google-apps.document",
+              modifiedTime: "2026-12-07T15:00:00Z",
+              webViewLink: "https://docs.google.com/document/d/picker-doc-1/edit",
+              trashed: false,
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+
+        if (url.pathname === "/drive/v3/files/picker-doc-1/revisions") {
+          return new Response(
+            JSON.stringify({
+              revisions: [
+                {
+                  id: "r-self-1",
+                  modifiedTime: "2026-12-07T14:30:00Z",
+                  lastModifyingUser: { me: true, displayName: "Mahasiswa" },
+                },
+                {
+                  id: "r-other-2",
+                  modifiedTime: "2026-12-07T15:00:00Z",
+                  lastModifyingUser: { me: false, displayName: "Mentor" },
+                },
+              ],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+
+        if (url.pathname === "/drive/v3/files/picker-ungranted-403") {
+          return new Response(
+            JSON.stringify({ error: { message: "Insufficient File Permissions" } }),
+            { status: 403, headers: { "content-type": "application/json" } }
+          );
+        }
+
+        if (url.pathname === "/drive/v3/files/picker-stale-old") {
+          return new Response(
+            JSON.stringify({
+              id: "picker-stale-old",
+              name: "Dokumen Lama",
+              mimeType: "application/vnd.google-apps.spreadsheet",
+              modifiedTime: "2026-10-01T10:00:00Z",
+              trashed: false,
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+
+        if (url.pathname === "/drive/v3/files/picker-stale-old/revisions") {
+          return new Response(JSON.stringify({ revisions: [] }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+
+        if (url.pathname === "/drive/v3/files/picker-trashed") {
+          return new Response(
+            JSON.stringify({
+              id: "picker-trashed",
+              name: "Terhapus",
+              mimeType: "application/vnd.google-apps.document",
+              trashed: true,
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+
+        if (url.pathname === "/drive/v3/changes/startPageToken") {
+          return new Response(JSON.stringify({ startPageToken: "fresh-start-1" }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+
+        throw new Error(`Unexpected Picker Drive URL: ${url.toString()}`);
+      });
+
+    const pickerRes = await fetchDriveActivities({
+      accessToken: "ya29.pickerToken",
+      cursorToken: null,
+      selectedDriveFileIds: [
+        "picker-doc-1",
+        "picker-ungranted-403",
+        "picker-stale-old",
+        "picker-trashed",
+        "picker-doc-1",
+      ],
+      sinceIso: "2026-12-07T10:00:00Z",
+      accountLabel: "student@gmail.com",
+      fetchImpl: fetchMock,
+    });
+
+    expect(pickerRes.nextCursor).toBe("picker:v1");
+    expect(pickerRes.removedExternalIds).toEqual(["drive:picker-trashed"]);
+    expect(pickerRes.activities).toHaveLength(1);
+    expect(pickerRes.activities[0]?.externalId).toBe("drive:picker-doc-1:rev:r-self-1");
+
+    // Switching back from picker cursor to changes.list re-initializes startPageToken
+    const resetRes = await fetchDriveActivities({
+      accessToken: "ya29.pickerToken",
+      cursorToken: pickerRes.nextCursor,
+      selectedDriveFileIds: [],
+      fetchImpl: fetchMock,
+    });
+    expect(resetRes.nextCursor).toBe("fresh-start-1");
+    expect(resetRes.activities).toEqual([]);
+  });
 });

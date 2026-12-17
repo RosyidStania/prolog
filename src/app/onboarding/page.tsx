@@ -507,6 +507,7 @@ function OnboardingContent() {
           selectedCalendarIds: current.selected_calendar_ids,
           driveEnabled: nextDrive,
           selectedDriveFolderIds: current.selected_drive_folder_ids,
+          selectedDriveFileIds: current.selected_drive_file_ids,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {

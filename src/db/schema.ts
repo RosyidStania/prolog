@@ -86,6 +86,7 @@ export type GoogleSourceConfig = {
   selected_calendar_ids: string[];
   drive_enabled: boolean;
   selected_drive_folder_ids: string[];
+  selected_drive_file_ids?: string[];
 };
 
 export type VercelSourceConfig = {

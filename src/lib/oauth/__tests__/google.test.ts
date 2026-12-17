@@ -8,6 +8,7 @@ import { resolveDbUrl } from "@/db/connection";
 import { decryptToken } from "@/lib/crypto";
 import {
   buildGoogleAuthorizeUrl,
+  getGooglePickerAppId,
   getValidGoogleAccessToken,
   GoogleRelinkRequiredError,
   upsertGoogleLinkedAccount,
@@ -19,7 +20,7 @@ const testDbUrl = resolveDbUrl(
 );
 
 describe("Google OAuth helpers, encryption & invalid_grant handling (TC-S1-07..TC-S1-08)", () => {
-  it("TC-S1-07: builds initial authorize URL with offline/consent/incremental params, Calendar+Drive metadata scopes, zero gmail.*, zero Docs/Sheets", () => {
+  it("TC-S1-07: builds initial authorize URL with offline/consent/incremental params, Calendar+Drive file scopes, zero gmail.*, zero Docs/Sheets", () => {
     const url = new URL(
       buildGoogleAuthorizeUrl({
         state: "state-abc-123",
@@ -43,7 +44,7 @@ describe("Google OAuth helpers, encryption & invalid_grant handling (TC-S1-07..T
       "email",
       "profile",
       "https://www.googleapis.com/auth/calendar.readonly",
-      "https://www.googleapis.com/auth/drive.metadata.readonly",
+      "https://www.googleapis.com/auth/drive.file",
     ]);
     expect(scopes.some((s) => s.toLowerCase().includes("gmail"))).toBe(false);
     expect(scopes.some((s) => s.includes("/documents"))).toBe(false);
@@ -58,13 +59,17 @@ describe("Google OAuth helpers, encryption & invalid_grant handling (TC-S1-07..T
       })
     );
     const exportScopes = (exportUrl.searchParams.get("scope") ?? "").split(" ");
-    expect(exportScopes).toContain("https://www.googleapis.com/auth/documents");
-    expect(exportScopes).toContain(
-      "https://www.googleapis.com/auth/spreadsheets"
-    );
+    expect(exportScopes).toEqual(scopes);
     expect(exportScopes.some((s) => s.toLowerCase().includes("gmail"))).toBe(
       false
     );
+
+    expect(
+      getGooglePickerAppId(
+        "227543452645-cclf3sjmcefv1ctnpflmik67lsuv0129.apps.googleusercontent.com"
+      )
+    ).toBe("227543452645");
+    expect(getGooglePickerAppId("invalid-client-id")).toBeNull();
   });
 
   describe("PostgreSQL token encryption, refresh & invalid_grant (TC-S1-08)", () => {

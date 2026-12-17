@@ -15,6 +15,8 @@ const DRIVE_CHANGES_ENDPOINT = "https://www.googleapis.com/drive/v3/changes";
 const DRIVE_FILES_ENDPOINT = "https://www.googleapis.com/drive/v3/files";
 const DRIVE_CHANGES_FIELDS =
   "nextPageToken,newStartPageToken,changes(fileId,removed,time,file(id,name,mimeType,modifiedTime,webViewLink,trashed,parents))";
+const DRIVE_FILE_METADATA_FIELDS =
+  "id,name,mimeType,modifiedTime,webViewLink,trashed,parents";
 const DRIVE_REVISIONS_FIELDS =
   "nextPageToken,revisions(id,modifiedTime,lastModifyingUser(displayName,emailAddress,me))";
 const GOOGLE_DOCS_MIME = "application/vnd.google-apps.document";
@@ -203,24 +205,227 @@ async function fetchFileRevisions(opts: {
   return { revisions, truncated, inaccessible: false };
 }
 
+type DriveFilePayload = NonNullable<RawDriveChange["file"]>;
+
 function buildDriveSummary(docKind: DriveDocKind, mimeType: string): string {
   if (docKind === "google_docs") return "Dokumen Google Docs";
   if (docKind === "google_sheets") return "Spreadsheet Google Sheets";
   return `Dokumen Drive (${mimeType})`;
 }
 
+async function appendActivitiesForDriveFile(opts: {
+  fileId: string;
+  file: DriveFilePayload;
+  fallbackTime?: string | null;
+  accessToken: string;
+  sinceMs: number | null;
+  accountLabel: string;
+  canInspectRevisions: boolean;
+  requireSinceWindowForFallback: boolean;
+  fetchImpl: typeof fetch;
+  activities: NormalizedActivity[];
+}): Promise<{ revisionCallUsed: boolean }> {
+  const { fileId, file } = opts;
+  const externalId = `drive:${fileId}`;
+  const parents = Array.isArray(file.parents)
+    ? file.parents.filter(
+        (p): p is string => typeof p === "string" && p.trim().length > 0
+      )
+    : [];
+  const name =
+    typeof file.name === "string" && file.name.trim()
+      ? file.name.trim()
+      : "Dokumen tanpa judul";
+  const mimeType =
+    typeof file.mimeType === "string"
+      ? file.mimeType
+      : "application/octet-stream";
+  const docKind = resolveDriveDocKind(mimeType);
+  const modifiedTime =
+    typeof file.modifiedTime === "string"
+      ? file.modifiedTime
+      : (opts.fallbackTime ?? null);
+  const webViewLink =
+    typeof file.webViewLink === "string" ? file.webViewLink : null;
+
+  const baseMetadata = {
+    file_id: fileId,
+    fileId,
+    name,
+    mime_type: mimeType,
+    mimeType,
+    doc_kind: docKind,
+    web_view_link: webViewLink,
+    webViewLink,
+    parents,
+    ...(opts.accountLabel ? { account_label: opts.accountLabel } : {}),
+  };
+
+  let revisionCallUsed = false;
+  if (
+    opts.canInspectRevisions &&
+    (docKind === "google_docs" || docKind === "google_sheets")
+  ) {
+    revisionCallUsed = true;
+    const revResult = await fetchFileRevisions({
+      accessToken: opts.accessToken,
+      fileId,
+      fetchImpl: opts.fetchImpl,
+    });
+
+    // Skip 403/404 gracefully so un-granted drive.file targets never trigger needs_relink.
+    if (revResult.inaccessible) {
+      return { revisionCallUsed };
+    }
+
+    if (revResult.revisions.length > 0) {
+      let matchedCount = 0;
+      for (const rev of revResult.revisions) {
+        if (rev.lastModifyingUser?.me !== true) continue;
+        if (typeof rev.id !== "string" || !rev.id.trim()) continue;
+        if (typeof rev.modifiedTime !== "string" || !rev.modifiedTime.trim()) {
+          continue;
+        }
+        const revMs = Date.parse(rev.modifiedTime);
+        if (!Number.isFinite(revMs)) continue;
+        if (opts.sinceMs !== null && revMs < opts.sinceMs) continue;
+
+        matchedCount += 1;
+        opts.activities.push({
+          source: "drive",
+          category: "document",
+          externalId: `drive:${fileId}:rev:${rev.id}`,
+          title: name.slice(0, 140),
+          summary: buildDriveSummary(docKind, mimeType),
+          occurredAt: new Date(revMs),
+          endedAt: null,
+          durationMinutes: 0,
+          externalUrl: webViewLink,
+          metadata: {
+            kind: "revision",
+            ...baseMetadata,
+            revision_id: rev.id,
+            modifiedTime: rev.modifiedTime,
+          },
+        });
+      }
+      if (matchedCount > 0 || !revResult.truncated) {
+        return { revisionCallUsed };
+      }
+    }
+  }
+
+  const occurredAt = modifiedTime ? new Date(modifiedTime) : new Date();
+  if (Number.isNaN(occurredAt.getTime())) {
+    return { revisionCallUsed };
+  }
+  if (
+    opts.requireSinceWindowForFallback &&
+    opts.sinceMs !== null &&
+    occurredAt.getTime() < opts.sinceMs
+  ) {
+    return { revisionCallUsed };
+  }
+
+  opts.activities.push({
+    source: "drive",
+    category: "document",
+    externalId,
+    title: name.slice(0, 140),
+    summary: buildDriveSummary(docKind, mimeType),
+    occurredAt,
+    endedAt: null,
+    durationMinutes: 0,
+    externalUrl: webViewLink,
+    metadata: {
+      kind: "file",
+      ...baseMetadata,
+      modifiedTime,
+    },
+  });
+
+  return { revisionCallUsed };
+}
+
 export async function fetchDriveActivities(opts: {
   accessToken: string;
   cursorToken?: string | null;
   selectedDriveFolderIds?: readonly string[];
+  selectedDriveFileIds?: readonly string[];
   sinceIso?: string | null;
   accountLabel?: string;
   maxRevisionFileCalls?: number;
   fetchImpl?: typeof fetch;
 }): Promise<ConnectorResult> {
   const fetchImpl = opts.fetchImpl ?? fetch;
+  const selectedFileIds = Array.from(
+    new Set((opts.selectedDriveFileIds ?? []).map((id) => id.trim()).filter(Boolean))
+  );
+  const parsedSinceMs = opts.sinceIso ? Date.parse(opts.sinceIso) : Number.NaN;
+  const sinceMs = Number.isFinite(parsedSinceMs) ? parsedSinceMs : null;
+  const accountLabel = opts.accountLabel?.trim() ?? "";
+  const maxRevisionFileCalls = Math.max(
+    0,
+    opts.maxRevisionFileCalls ?? DEFAULT_MAX_REVISION_FILE_CALLS
+  );
 
-  if (!opts.cursorToken || !opts.cursorToken.trim()) {
+  // Picker (drive.file) mode: poll selected file IDs directly without requiring changes.list scope.
+  if (selectedFileIds.length > 0) {
+    const activities: NormalizedActivity[] = [];
+    const removedExternalIds: string[] = [];
+    let revisionFileCalls = 0;
+
+    for (const fileId of selectedFileIds) {
+      const metaUrl = new URL(
+        `${DRIVE_FILES_ENDPOINT}/${encodeURIComponent(fileId)}`
+      );
+      metaUrl.searchParams.set("fields", DRIVE_FILE_METADATA_FIELDS);
+
+      const fileRes = await fetchDriveJson<DriveFilePayload>({
+        url: metaUrl.toString(),
+        accessToken: opts.accessToken,
+        fetchImpl,
+        rateLimitMessage:
+          "Google Drive API rate limit tercapai saat membaca metadata berkas",
+        errorPrefix: "Google Drive files API gagal",
+        allowInaccessible: true,
+      });
+
+      if (fileRes.inaccessible) {
+        continue;
+      }
+
+      const file = fileRes.data;
+      if (file.trashed) {
+        removedExternalIds.push(`drive:${fileId}`);
+        continue;
+      }
+
+      const { revisionCallUsed } = await appendActivitiesForDriveFile({
+        fileId: file.id ?? fileId,
+        file,
+        accessToken: opts.accessToken,
+        sinceMs,
+        accountLabel,
+        canInspectRevisions: revisionFileCalls < maxRevisionFileCalls,
+        requireSinceWindowForFallback: true,
+        fetchImpl,
+        activities,
+      });
+      if (revisionCallUsed) {
+        revisionFileCalls += 1;
+      }
+    }
+
+    return {
+      activities,
+      removedExternalIds,
+      nextCursor: opts.cursorToken?.trim() || "picker:v1",
+    };
+  }
+
+  const trimmedCursor = opts.cursorToken?.trim() ?? "";
+  if (!trimmedCursor || trimmedCursor.startsWith("picker:")) {
     const startRes = await fetchDriveJson<{ startPageToken?: string }>({
       url: DRIVE_START_PAGE_TOKEN_ENDPOINT,
       accessToken: opts.accessToken,
@@ -245,17 +450,10 @@ export async function fetchDriveActivities(opts: {
       .map((id) => id.trim())
       .filter(Boolean)
   );
-  const parsedSinceMs = opts.sinceIso ? Date.parse(opts.sinceIso) : Number.NaN;
-  const sinceMs = Number.isFinite(parsedSinceMs) ? parsedSinceMs : null;
-  const accountLabel = opts.accountLabel?.trim() ?? "";
-  const maxRevisionFileCalls = Math.max(
-    0,
-    opts.maxRevisionFileCalls ?? DEFAULT_MAX_REVISION_FILE_CALLS
-  );
 
   const activities: NormalizedActivity[] = [];
   const removedExternalIds: string[] = [];
-  let pageToken: string | undefined = opts.cursorToken.trim();
+  let pageToken: string | undefined = trimmedCursor;
   let newStartPageToken: string | null = null;
   let pages = 0;
   let revisionFileCalls = 0;
@@ -298,114 +496,21 @@ export async function fetchDriveActivities(opts: {
         continue;
       }
 
-      const name =
-        typeof change.file.name === "string" && change.file.name.trim()
-          ? change.file.name.trim()
-          : "Dokumen tanpa judul";
-      const mimeType =
-        typeof change.file.mimeType === "string"
-          ? change.file.mimeType
-          : "application/octet-stream";
-      const docKind = resolveDriveDocKind(mimeType);
-      const modifiedTime =
-        typeof change.file.modifiedTime === "string"
-          ? change.file.modifiedTime
-          : change.time ?? null;
-      const webViewLink =
-        typeof change.file.webViewLink === "string"
-          ? change.file.webViewLink
-          : null;
-
-      const baseMetadata = {
-        file_id: fileId,
+      const { revisionCallUsed } = await appendActivitiesForDriveFile({
         fileId,
-        name,
-        mime_type: mimeType,
-        mimeType,
-        doc_kind: docKind,
-        web_view_link: webViewLink,
-        webViewLink,
-        parents,
-        ...(accountLabel ? { account_label: accountLabel } : {}),
-      };
-
-      const canInspectRevisions =
-        (docKind === "google_docs" || docKind === "google_sheets") &&
-        revisionFileCalls < maxRevisionFileCalls;
-
-      if (canInspectRevisions) {
-        revisionFileCalls += 1;
-        const revResult = await fetchFileRevisions({
-          accessToken: opts.accessToken,
-          fileId,
-          fetchImpl,
-        });
-
-        if (revResult.inaccessible) {
-          continue;
-        }
-
-        const revisions = revResult.revisions;
-
-        // Non-empty revisions: emit strictly self-authored revisions within window;
-        // if truncated at MAX_REVISION_PAGES without hitting a matching self-revision,
-        // fall back to file.modifiedTime instead of silently dropping newer edits.
-        if (revisions.length > 0) {
-          let matchedCount = 0;
-          for (const rev of revisions) {
-            if (rev.lastModifyingUser?.me !== true) continue;
-            if (typeof rev.id !== "string" || !rev.id.trim()) continue;
-            if (typeof rev.modifiedTime !== "string" || !rev.modifiedTime.trim()) {
-              continue;
-            }
-            const revMs = Date.parse(rev.modifiedTime);
-            if (!Number.isFinite(revMs)) continue;
-            if (sinceMs !== null && revMs < sinceMs) continue;
-
-            matchedCount += 1;
-            activities.push({
-              source: "drive",
-              category: "document",
-              externalId: `drive:${fileId}:rev:${rev.id}`,
-              title: name.slice(0, 140),
-              summary: buildDriveSummary(docKind, mimeType),
-              occurredAt: new Date(revMs),
-              endedAt: null,
-              durationMinutes: 0,
-              externalUrl: webViewLink,
-              metadata: {
-                kind: "revision",
-                ...baseMetadata,
-                revision_id: rev.id,
-                modifiedTime: rev.modifiedTime,
-              },
-            });
-          }
-          if (matchedCount > 0 || !revResult.truncated) {
-            continue;
-          }
-        }
-      }
-
-      const occurredAt = modifiedTime ? new Date(modifiedTime) : new Date();
-      if (Number.isNaN(occurredAt.getTime())) continue;
-
-      activities.push({
-        source: "drive",
-        category: "document",
-        externalId,
-        title: name.slice(0, 140),
-        summary: buildDriveSummary(docKind, mimeType),
-        occurredAt,
-        endedAt: null,
-        durationMinutes: 0,
-        externalUrl: webViewLink,
-        metadata: {
-          kind: "file",
-          ...baseMetadata,
-          modifiedTime,
-        },
+        file: change.file,
+        fallbackTime: change.time ?? null,
+        accessToken: opts.accessToken,
+        sinceMs,
+        accountLabel,
+        canInspectRevisions: revisionFileCalls < maxRevisionFileCalls,
+        requireSinceWindowForFallback: false,
+        fetchImpl,
+        activities,
       });
+      if (revisionCallUsed) {
+        revisionFileCalls += 1;
+      }
     }
 
     if (typeof payload.newStartPageToken === "string") {
@@ -417,7 +522,7 @@ export async function fetchDriveActivities(opts: {
   return {
     activities,
     removedExternalIds,
-    nextCursor: newStartPageToken ?? pageToken ?? opts.cursorToken.trim(),
+    nextCursor: newStartPageToken ?? pageToken ?? trimmedCursor,
   };
 }
 

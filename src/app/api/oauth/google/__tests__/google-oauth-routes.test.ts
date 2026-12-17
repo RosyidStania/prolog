@@ -142,7 +142,7 @@ describe("Google OAuth Route Handlers (TC-S1-07)", () => {
       "email",
       "profile",
       "https://www.googleapis.com/auth/calendar.readonly",
-      "https://www.googleapis.com/auth/drive.metadata.readonly",
+      "https://www.googleapis.com/auth/drive.file",
     ]);
     expect(scopes.some((s) => s.toLowerCase().includes("gmail"))).toBe(false);
 
@@ -261,7 +261,7 @@ describe("Google OAuth Route Handlers (TC-S1-07)", () => {
             refresh_token: rawRefresh,
             expires_in: 3600,
             scope:
-              "openid email profile https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/drive.metadata.readonly",
+              "openid email profile https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/drive.file",
           }),
           { status: 200, headers: { "content-type": "application/json" } }
         )

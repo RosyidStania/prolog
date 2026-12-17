@@ -2,8 +2,144 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Calendar, ChevronRight, Folder, Loader2, RefreshCw } from "lucide-react";
+import {
+  Calendar,
+  ChevronRight,
+  FileText,
+  Folder,
+  Loader2,
+  RefreshCw,
+  Trash2,
+} from "lucide-react";
 import type { GoogleSourceConfig } from "@/db/schema";
+
+interface GooglePickerDoc {
+  id?: string;
+  name?: string;
+}
+
+interface GooglePickerCallbackData {
+  action?: string;
+  docs?: GooglePickerDoc[];
+}
+
+interface GooglePickerBuilderInstance {
+  enableFeature(feature: string): GooglePickerBuilderInstance;
+  setOAuthToken(token: string): GooglePickerBuilderInstance;
+  setDeveloperKey(key: string): GooglePickerBuilderInstance;
+  setAppId(appId: string): GooglePickerBuilderInstance;
+  addView(view: unknown): GooglePickerBuilderInstance;
+  setCallback(
+    cb: (data: GooglePickerCallbackData) => void
+  ): GooglePickerBuilderInstance;
+  build(): { setVisible(visible: boolean): void };
+}
+
+interface GoogleWindowGlobals {
+  gapi?: {
+    load(
+      api: string,
+      opts: { callback: () => void; onerror?: () => void }
+    ): void;
+  };
+  google?: {
+    picker?: {
+      Action: { PICKED: string; CANCEL: string };
+      Feature: { MULTISELECT_ENABLED: string };
+      ViewId: { DOCUMENTS: string; SPREADSHEETS: string };
+      DocsView: new (viewId?: string) => unknown;
+      PickerBuilder: new () => GooglePickerBuilderInstance;
+    };
+  };
+}
+
+let googlePickerLoadPromise: Promise<NonNullable<NonNullable<GoogleWindowGlobals["google"]>["picker"]>> | null =
+  null;
+
+function resolvePublicPickerAppId(serverAppId: string | null | undefined): string | null {
+  if (serverAppId && /^\d+$/.test(serverAppId.trim())) {
+    return serverAppId.trim();
+  }
+  const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() ?? "";
+  const match = clientId.match(/^(\d+)-/);
+  return match ? match[1] : null;
+}
+
+function loadGooglePickerApi(): Promise<
+  NonNullable<NonNullable<GoogleWindowGlobals["google"]>["picker"]>
+> {
+  if (typeof window === "undefined") {
+    return Promise.reject(new Error("Google Picker hanya tersedia di browser."));
+  }
+
+  const win = window as unknown as GoogleWindowGlobals;
+  if (win.google?.picker) {
+    return Promise.resolve(win.google.picker);
+  }
+  if (googlePickerLoadPromise) {
+    return googlePickerLoadPromise;
+  }
+
+  googlePickerLoadPromise = new Promise((resolve, reject) => {
+    const loadPickerModule = () => {
+      const gapi = (window as unknown as GoogleWindowGlobals).gapi;
+      if (!gapi) {
+        googlePickerLoadPromise = null;
+        reject(new Error("Library Google API (gapi) gagal dimuat."));
+        return;
+      }
+      gapi.load("picker", {
+        callback: () => {
+          const picker = (window as unknown as GoogleWindowGlobals).google?.picker;
+          if (!picker) {
+            googlePickerLoadPromise = null;
+            reject(new Error("Modul Google Picker tidak tersedia."));
+            return;
+          }
+          resolve(picker);
+        },
+        onerror: () => {
+          googlePickerLoadPromise = null;
+          reject(new Error("Gagal memuat modul Google Picker."));
+        },
+      });
+    };
+
+    if (win.gapi) {
+      loadPickerModule();
+      return;
+    }
+
+    const existingScript = document.querySelector<HTMLScriptElement>(
+      'script[src="https://apis.google.com/js/api.js"]'
+    );
+    if (existingScript) {
+      existingScript.addEventListener("load", loadPickerModule, { once: true });
+      existingScript.addEventListener(
+        "error",
+        () => {
+          googlePickerLoadPromise = null;
+          reject(new Error("Gagal mengunduh script Google API."));
+        },
+        { once: true }
+      );
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.src = "https://apis.google.com/js/api.js";
+    script.async = true;
+    script.defer = true;
+    script.onload = loadPickerModule;
+    script.onerror = () => {
+      googlePickerLoadPromise = null;
+      reject(new Error("Gagal mengunduh script Google API."));
+    };
+    document.head.appendChild(script);
+  });
+
+  return googlePickerLoadPromise;
+}
 
 export interface GoogleCalendarChoice {
   id: string;
@@ -47,6 +183,7 @@ function normalizeConfig(
         : ["primary"],
     drive_enabled: config?.drive_enabled ?? false,
     selected_drive_folder_ids: config?.selected_drive_folder_ids ?? [],
+    selected_drive_file_ids: config?.selected_drive_file_ids ?? [],
   };
 }
 
@@ -100,6 +237,11 @@ export function GoogleSourceRoutingPanel({
   const [folderIdsInput, setFolderIdsInput] = useState(
     initial.selected_drive_folder_ids.join(", ")
   );
+  const [selectedFileIds, setSelectedFileIds] = useState<string[]>(
+    initial.selected_drive_file_ids ?? []
+  );
+  const [pickedFileLabels, setPickedFileLabels] = useState<Record<string, string>>({});
+  const [openingPicker, setOpeningPicker] = useState(false);
 
   const [prevConfig, setPrevConfig] = useState(sourceConfig);
   if (prevConfig !== sourceConfig) {
@@ -111,6 +253,7 @@ export function GoogleSourceRoutingPanel({
     setDriveEnabled(next.drive_enabled);
     setSelectedFolderIds(next.selected_drive_folder_ids);
     setFolderIdsInput(next.selected_drive_folder_ids.join(", "));
+    setSelectedFileIds(next.selected_drive_file_ids ?? []);
   }
 
   const [calendars, setCalendars] = useState<GoogleCalendarChoice[]>([]);
@@ -279,20 +422,28 @@ export function GoogleSourceRoutingPanel({
     [selectedFolderIds, knownFolderIds]
   );
 
-  async function handleSave() {
+  async function saveGoogleConfig(opts?: {
+    selectedDriveFileIds?: string[];
+    successMessage?: string;
+  }) {
     setSaving(true);
     try {
       const normalizedCalendars = commitCalendarIdsInput();
       const normalizedFolders = commitFolderIdsInput();
+      const nextFileIds = opts?.selectedDriveFileIds ?? selectedFileIds;
       const res = await fetch("/api/linked-accounts", {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
+          provider: "google",
           accountId,
-          calendarEnabled,
-          selectedCalendarIds: normalizedCalendars,
-          driveEnabled,
-          selectedDriveFolderIds: normalizedFolders,
+          sourceConfig: {
+            calendar_enabled: calendarEnabled,
+            selected_calendar_ids: normalizedCalendars,
+            drive_enabled: driveEnabled,
+            selected_drive_folder_ids: normalizedFolders,
+            selected_drive_file_ids: nextFileIds,
+          },
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -307,12 +458,100 @@ export function GoogleSourceRoutingPanel({
       const savedConfig = normalizeConfig(data.account.sourceConfig);
       onSaved(savedConfig);
       toast.success(
-        `Pengaturan Calendar & Drive untuk ${accountLabel} tersimpan.`
+        opts?.successMessage ??
+          `Pengaturan Calendar & Drive untuk ${accountLabel} tersimpan.`
       );
     } catch {
       toast.error("Tidak dapat terhubung ke server.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleSave() {
+    await saveGoogleConfig();
+  }
+
+  async function handleOpenGooglePicker() {
+    const apiKey = process.env.NEXT_PUBLIC_GOOGLE_API_KEY?.trim() ?? "";
+    if (!apiKey) {
+      toast.error(
+        "Google Picker API key (NEXT_PUBLIC_GOOGLE_API_KEY) belum dikonfigurasi."
+      );
+      return;
+    }
+
+    setOpeningPicker(true);
+    try {
+      const [picker, tokenRes] = await Promise.all([
+        loadGooglePickerApi(),
+        fetch(`/api/google/picker-token?accountId=${encodeURIComponent(accountId)}`, {
+          cache: "no-store",
+        }),
+      ]);
+
+      const tokenPayload = (await tokenRes.json().catch(() => ({}))) as {
+        accessToken?: string;
+        appId?: string | null;
+        error?: string;
+      };
+      if (!tokenRes.ok || !tokenPayload.accessToken) {
+        toast.error(
+          tokenPayload.error ??
+            "Gagal menyiapkan sesi Google Picker. Periksa status tautan akun Google."
+        );
+        return;
+      }
+
+      const docsView = new picker.DocsView(picker.ViewId.DOCUMENTS);
+      const sheetsView = new picker.DocsView(picker.ViewId.SPREADSHEETS);
+      const builder = new picker.PickerBuilder()
+        .enableFeature(picker.Feature.MULTISELECT_ENABLED)
+        .setOAuthToken(tokenPayload.accessToken)
+        .setDeveloperKey(apiKey)
+        .addView(docsView)
+        .addView(sheetsView)
+        .setCallback((data) => {
+          if (data.action !== picker.Action.PICKED) {
+            return;
+          }
+          const picked = (data.docs ?? []).filter(
+            (doc): doc is { id: string; name?: string } =>
+              typeof doc.id === "string" && doc.id.trim().length > 0
+          );
+          if (picked.length === 0) {
+            return;
+          }
+          const mergedIds = Array.from(
+            new Set([...selectedFileIds, ...picked.map((doc) => doc.id.trim())])
+          ).slice(0, 100);
+          setPickedFileLabels((prev) => {
+            const next = { ...prev };
+            for (const doc of picked) {
+              if (doc.name?.trim()) {
+                next[doc.id.trim()] = doc.name.trim();
+              }
+            }
+            return next;
+          });
+          setSelectedFileIds(mergedIds);
+          void saveGoogleConfig({
+            selectedDriveFileIds: mergedIds,
+            successMessage: `${picked.length} berkas Google Drive dipilih dan disimpan.`,
+          });
+        });
+
+      const resolvedAppId = resolvePublicPickerAppId(tokenPayload.appId);
+      if (resolvedAppId) {
+        builder.setAppId(resolvedAppId);
+      }
+      builder.build().setVisible(true);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Gagal membuka Google Picker."
+      );
+    } finally {
+      setOpeningPicker(false);
     }
   }
 
@@ -472,121 +711,204 @@ export function GoogleSourceRoutingPanel({
         </label>
 
         {driveEnabled && (
-          <div className="space-y-2.5 border-t border-border pt-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-medium uppercase tracking-wider text-text-secondary">
-                Filter folder Drive (opsional)
-              </span>
-              {selectedFolderIds.length > 0 && (
+          <div className="space-y-3 border-t border-border pt-3">
+            {/* Google Picker API (drive.file) */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-text-secondary">
+                  File Google Docs / Sheets terpilih
+                </span>
                 <button
                   type="button"
-                  onClick={() => updateSelectedFolderIds([])}
-                  className="inline-flex min-h-[44px] items-center rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                  disabled={openingPicker || saving}
+                  onClick={() => void handleOpenGooglePicker()}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
                 >
-                  Pilih semua ({selectedFolderIds.length})
+                  {openingPicker ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>
+                    {openingPicker
+                      ? "Membuka Picker..."
+                      : "Pilih Dokumen via Google Picker"}
+                  </span>
                 </button>
-              )}
-            </div>
+              </div>
 
-            {folders.length > 5 && (
-              <input
-                type="search"
-                value={folderQuery}
-                onChange={(e) => setFolderQuery(e.target.value)}
-                placeholder="Cari folder Drive..."
-                aria-label="Cari folder Google Drive"
-                className="min-h-[44px] w-full rounded-md border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              />
-            )}
-
-            {loadingSources && !sourcesLoaded ? (
-              <p className="text-xs text-muted-foreground">
-                Memuat daftar folder Drive...
-              </p>
-            ) : folderError ? (
-              <p
-                role="alert"
-                className="rounded-md border border-border bg-error-container px-3 py-2 text-xs text-on-error-container"
-              >
-                {folderError}
-              </p>
-            ) : folders.length > 0 ? (
-              <>
-                {folders.length > 5 &&
-                filteredFolders.length === 0 &&
-                extraFolderIds.length === 0 ? (
-                  <div className="rounded-md border border-border bg-background px-3 py-4 text-center">
-                    <p className="text-xs text-muted-foreground">
-                      Tidak ada folder yang cocok dengan pencarian Anda.
-                    </p>
-                  </div>
-                ) : (
+              {selectedFileIds.length > 0 ? (
+                <div className="space-y-2">
                   <ul className="max-h-48 divide-y divide-border overflow-y-auto rounded-md border border-border bg-background">
-                    {filteredFolders.map((folder) => (
-                      <li key={folder.id}>
-                        <label className="flex min-h-[44px] items-center gap-2.5 px-3 py-2 text-xs transition-colors hover:bg-surface-hover cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={selectedFolderIds.includes(folder.id)}
-                            onChange={() => toggleFolder(folder.id)}
-                            className="h-4 w-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          />
-                          <span className="min-w-0 flex-1 truncate text-foreground">
-                            {folder.name}
-                          </span>
-                        </label>
-                      </li>
-                    ))}
-                    {extraFolderIds.map((id) => (
-                      <li key={id}>
-                        <label className="flex min-h-[44px] items-center gap-2.5 px-3 py-2 text-xs transition-colors hover:bg-surface-hover cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={selectedFolderIds.includes(id)}
-                            onChange={() => toggleFolder(id)}
-                            className="h-4 w-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          />
-                          <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
-                            {id}
-                          </span>
-                        </label>
+                    {selectedFileIds.map((fileId) => (
+                      <li
+                        key={fileId}
+                        className="flex min-h-[44px] items-center justify-between gap-2 px-3 py-1.5 text-xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          {pickedFileLabels[fileId] ? (
+                            <p className="truncate font-medium text-foreground">
+                              {pickedFileLabels[fileId]}
+                            </p>
+                          ) : null}
+                          <p className="truncate font-mono text-[11px] text-muted-foreground">
+                            {fileId}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label={`Hapus file ${pickedFileLabels[fileId] ?? fileId}`}
+                          onClick={() =>
+                            setSelectedFileIds((prev) =>
+                              prev.filter((id) => id !== fileId)
+                            )
+                          }
+                          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
                       </li>
                     ))}
                   </ul>
-                )}
-                <p className="text-xs text-muted-foreground">
-                  {selectedFolderIds.length === 0
-                    ? "Semua folder Drive dicatat. Centang folder tertentu untuk menyaring."
-                    : `Hanya file di ${selectedFolderIds.length} folder terpilih yang dicatat.`}
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs text-muted-foreground">
+                      Hanya {selectedFileIds.length} dokumen terpilih yang dipantau revisinya (scope{" "}
+                      <span className="font-mono">drive.file</span>).
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFileIds([])}
+                      className="inline-flex min-h-[44px] shrink-0 items-center rounded-md px-2 text-xs font-medium text-text-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                    >
+                      Kosongkan
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Gunakan tombol Google Picker di atas untuk memilih Google Docs
+                  atau Google Sheets agar Prolog mendapat izin akses metadata
+                  per-berkas secara aman.
                 </p>
-              </>
-            ) : (
-              <p className="text-xs text-muted-foreground">
-                Tidak ada folder ditemukan. Semua file Drive akan dicatat.
-              </p>
-            )}
+              )}
+            </div>
 
-            {!compact && (
-              <details className="group pt-1">
+            {/* Legacy Folder Filter (Testing / drive.metadata.readonly) */}
+            {(folders.length > 0 || selectedFolderIds.length > 0 || !compact) && (
+              <details
+                open={folders.length > 0 || selectedFolderIds.length > 0}
+                className="group border-t border-border pt-2.5"
+              >
                 <summary className="inline-flex min-h-[44px] items-center gap-1 rounded-md px-1 text-xs font-medium text-text-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer">
                   <ChevronRight
                     className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-90"
                     aria-hidden="true"
                   />
-                  <span>Atau masukkan ID folder manual</span>
+                  <span>
+                    Filter folder Drive legacy (opsional,{" "}
+                    {selectedFolderIds.length} dipilih)
+                  </span>
                 </summary>
-                <input
-                  id={`gdrive-ids-${accountId}`}
-                  type="text"
-                  aria-label="ID Folder Drive manual"
-                  value={folderIdsInput}
-                  onChange={(e) => setFolderIdsInput(e.target.value)}
-                  onBlur={() => {
-                    commitFolderIdsInput();
-                  }}
-                  placeholder="Kosongkan untuk semua file kerja"
-                  className="mt-1.5 min-h-[44px] w-full rounded-md border border-border bg-background px-3.5 font-mono text-xs text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                />
+                <div className="mt-2 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium uppercase tracking-wider text-text-secondary">
+                      Filter folder Drive
+                    </span>
+                    {selectedFolderIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => updateSelectedFolderIds([])}
+                        className="inline-flex min-h-[44px] items-center rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                      >
+                        Pilih semua ({selectedFolderIds.length})
+                      </button>
+                    )}
+                  </div>
+
+                  {folders.length > 5 && (
+                    <input
+                      type="search"
+                      value={folderQuery}
+                      onChange={(e) => setFolderQuery(e.target.value)}
+                      placeholder="Cari folder Drive..."
+                      aria-label="Cari folder Google Drive"
+                      className="min-h-[44px] w-full rounded-md border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                  )}
+
+                  {loadingSources && !sourcesLoaded ? (
+                    <p className="text-xs text-muted-foreground">
+                      Memuat daftar folder Drive...
+                    </p>
+                  ) : folderError ? (
+                    <p
+                      role="alert"
+                      className="rounded-md border border-border bg-error-container px-3 py-2 text-xs text-on-error-container"
+                    >
+                      {folderError}
+                    </p>
+                  ) : folders.length > 0 ? (
+                    <>
+                      {folders.length > 5 &&
+                      filteredFolders.length === 0 &&
+                      extraFolderIds.length === 0 ? (
+                        <div className="rounded-md border border-border bg-background px-3 py-4 text-center">
+                          <p className="text-xs text-muted-foreground">
+                            Tidak ada folder yang cocok dengan pencarian Anda.
+                          </p>
+                        </div>
+                      ) : (
+                        <ul className="max-h-48 divide-y divide-border overflow-y-auto rounded-md border border-border bg-background">
+                          {filteredFolders.map((folder) => (
+                            <li key={folder.id}>
+                              <label className="flex min-h-[44px] items-center gap-2.5 px-3 py-2 text-xs transition-colors hover:bg-surface-hover cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={selectedFolderIds.includes(folder.id)}
+                                  onChange={() => toggleFolder(folder.id)}
+                                  className="h-4 w-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                />
+                                <span className="min-w-0 flex-1 truncate text-foreground">
+                                  {folder.name}
+                                </span>
+                              </label>
+                            </li>
+                          ))}
+                          {extraFolderIds.map((id) => (
+                            <li key={id}>
+                              <label className="flex min-h-[44px] items-center gap-2.5 px-3 py-2 text-xs transition-colors hover:bg-surface-hover cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={selectedFolderIds.includes(id)}
+                                  onChange={() => toggleFolder(id)}
+                                  className="h-4 w-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                />
+                                <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
+                                  {id}
+                                </span>
+                              </label>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </>
+                  ) : null}
+
+                  {!compact && (
+                    <input
+                      id={`gdrive-ids-${accountId}`}
+                      type="text"
+                      aria-label="ID Folder Drive manual"
+                      value={folderIdsInput}
+                      onChange={(e) => setFolderIdsInput(e.target.value)}
+                      onBlur={() => {
+                        commitFolderIdsInput();
+                      }}
+                      placeholder="Kosongkan jika memakai Google Picker"
+                      className="min-h-[44px] w-full rounded-md border border-border bg-background px-3.5 font-mono text-xs text-foreground placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                  )}
+                </div>
               </details>
             )}
           </div>
