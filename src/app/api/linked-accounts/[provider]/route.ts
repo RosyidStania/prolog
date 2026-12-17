@@ -1,10 +1,18 @@
 import { and, eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
-import { getDb, linkedAccounts } from "@/db";
+import { z } from "zod";
+import { getDb, linkedAccounts, type OAuthProvider } from "@/db";
 import { getRequestAuthUser } from "@/lib/auth/guard";
 
-const VALID_PROVIDERS = new Set(["github", "google"] as const);
-type Provider = "github" | "google";
+const VALID_PROVIDERS = new Set<OAuthProvider>([
+  "github",
+  "google",
+  "vercel",
+  "supabase",
+  "jira",
+  "zoom",
+]);
+const uuidSchema = z.string().uuid();
 
 export async function DELETE(
   request: NextRequest,
@@ -19,7 +27,7 @@ export async function DELETE(
   }
 
   const { provider } = await context.params;
-  if (!VALID_PROVIDERS.has(provider as Provider)) {
+  if (!VALID_PROVIDERS.has(provider as OAuthProvider)) {
     return NextResponse.json(
       { error: "Provider akun tidak dikenali." },
       { status: 400 }
@@ -27,6 +35,12 @@ export async function DELETE(
   }
 
   const accountId = request.nextUrl.searchParams.get("accountId")?.trim();
+  if (accountId && !uuidSchema.safeParse(accountId).success) {
+    return NextResponse.json(
+      { error: "ID akun tidak valid." },
+      { status: 400 }
+    );
+  }
 
   const db = getDb();
   const deleted = await db
@@ -36,11 +50,11 @@ export async function DELETE(
         ? and(
             eq(linkedAccounts.id, accountId),
             eq(linkedAccounts.userId, user.id),
-            eq(linkedAccounts.provider, provider as Provider)
+            eq(linkedAccounts.provider, provider as OAuthProvider)
           )
         : and(
             eq(linkedAccounts.userId, user.id),
-            eq(linkedAccounts.provider, provider as Provider)
+            eq(linkedAccounts.provider, provider as OAuthProvider)
           )
     )
     .returning({ id: linkedAccounts.id });

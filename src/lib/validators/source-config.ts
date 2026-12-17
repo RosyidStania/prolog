@@ -32,7 +32,24 @@ export const supabaseSourceConfigSchema = z.object({
 export const jiraAccessibleResourceSchema = z.object({
   cloud_id: z.string().trim().min(1).max(200),
   name: z.string().trim().min(1).max(200),
-  url: z.string().trim().url().max(500),
+  url: z
+    .string()
+    .trim()
+    .url()
+    .max(500)
+    .refine(
+      (value) => {
+        try {
+          const parsed = new URL(value);
+          return parsed.protocol === "http:" || parsed.protocol === "https:";
+        } catch {
+          return false;
+        }
+      },
+      {
+        message: "URL resource Jira harus menggunakan protokol http atau https.",
+      }
+    ),
 });
 
 export const jiraSourceConfigSchema = z.object({

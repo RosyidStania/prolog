@@ -84,6 +84,39 @@ describe("source-config validators (v2)", () => {
       sourceConfig: {},
     });
     expect(invalidPatch.success).toBe(false);
+
+    const jsUrlJira = jiraSourceConfigSchema.safeParse({
+      accessible_resources: [
+        {
+          cloud_id: "cloud-1",
+          name: "Bad Site",
+          url: "javascript:alert(1)",
+        },
+      ],
+    });
+    expect(jsUrlJira.success).toBe(false);
+
+    const ftpUrlJira = jiraSourceConfigSchema.safeParse({
+      accessible_resources: [
+        {
+          cloud_id: "cloud-1",
+          name: "FTP Site",
+          url: "ftp://files.example.com",
+        },
+      ],
+    });
+    expect(ftpUrlJira.success).toBe(false);
+
+    const httpUrlJira = jiraSourceConfigSchema.safeParse({
+      accessible_resources: [
+        {
+          cloud_id: "cloud-1",
+          name: "Local Jira",
+          url: "http://jira.internal:8080",
+        },
+      ],
+    });
+    expect(httpUrlJira.success).toBe(true);
   });
 
   it("normalizes provider source configs safely and returns null for github/zoom", () => {
