@@ -6,24 +6,43 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { toast } from "sonner";
 import { ScrollReveal } from "@/components/landing/scroll-reveal";
-import { GitHubIcon, GoogleIcon } from "@/components/provider-icons";
+import {
+  GitHubIcon,
+  GoogleIcon,
+  JiraIcon,
+  SupabaseIcon,
+  VercelIcon,
+} from "@/components/provider-icons";
+import {
+  PatConnectCard,
+  ProviderSourceRoutingPanel,
+} from "@/components/provider-source-routing-panel";
 import { StudioDatePickerButton } from "@/components/studio/studio-date-picker-button";
 import { StudioPageHeader } from "@/components/studio/studio-page-header";
 import { StudioPublicHeader } from "@/components/studio/studio-public-header";
 import { StudioSelect } from "@/components/studio/studio-select";
-import type { GoogleSourceConfig } from "@/db/schema";
-import { useUnlinkAccount } from "@/hooks/use-unlink-account";
+import type { GoogleSourceConfig, ProviderSourceConfig } from "@/db/schema";
+import { useUnlinkAccount, type OAuthProvider } from "@/hooks/use-unlink-account";
 import { cn } from "@/lib/utils";
 
 type LinkedAccountSummary = {
   id: string;
-  provider: "github" | "google";
+  provider: OAuthProvider;
   accountLabel: string;
   status: "connected" | "needs_relink" | "disconnected";
   scopes: string[];
-  sourceConfig?: GoogleSourceConfig | null;
+  sourceConfig?: ProviderSourceConfig | null;
   updatedAt: string;
 };
+
+function asGoogleConfig(
+  cfg: ProviderSourceConfig | null | undefined
+): GoogleSourceConfig | null {
+  if (cfg && "calendar_enabled" in cfg) {
+    return cfg;
+  }
+  return null;
+}
 
 type RepoItem = {
   id: number;
@@ -276,6 +295,43 @@ function OnboardingContent() {
     [accounts, pendingUnlink.google, pendingUnlinkById]
   );
 
+  const extraProviderAccounts = useMemo(
+    () => ({
+      vercel: accounts.filter(
+        (a) =>
+          a.provider === "vercel" &&
+          !pendingUnlink.vercel &&
+          !pendingUnlinkById[a.id]
+      ),
+      supabase: accounts.filter(
+        (a) =>
+          a.provider === "supabase" &&
+          !pendingUnlink.supabase &&
+          !pendingUnlinkById[a.id]
+      ),
+      jira: accounts.filter(
+        (a) =>
+          a.provider === "jira" &&
+          !pendingUnlink.jira &&
+          !pendingUnlinkById[a.id]
+      ),
+    }),
+    [
+      accounts,
+      pendingUnlink.vercel,
+      pendingUnlink.supabase,
+      pendingUnlink.jira,
+      pendingUnlinkById,
+    ]
+  );
+
+  async function reloadAccounts() {
+    const res = await fetch("/api/linked-accounts", { cache: "no-store" });
+    if (!res.ok) return;
+    const data = (await res.json()) as { accounts?: LinkedAccountSummary[] };
+    setAccounts(data.accounts ?? []);
+  }
+
   const connectedGithubAccounts = useMemo(
     () => githubAccounts.filter((a) => a.status === "connected"),
     [githubAccounts]
@@ -433,7 +489,7 @@ function OnboardingContent() {
     acc: LinkedAccountSummary,
     patch: { calendarEnabled?: boolean; driveEnabled?: boolean }
   ) {
-    const current = acc.sourceConfig ?? {
+    const current = asGoogleConfig(acc.sourceConfig) ?? {
       calendar_enabled: true,
       selected_calendar_ids: ["primary"],
       drive_enabled: false,
@@ -995,6 +1051,141 @@ function OnboardingContent() {
             </div>
           )}
 
+          <div className="space-y-4 border-t border-border pt-5">
+            <div>
+              <h3 className="text-sm font-semibold tracking-tight text-foreground">
+                Integrasi DevOps &amp; Manajemen Tugas (Opsional)
+              </h3>
+              <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">
+                Tautkan Vercel, Supabase, atau Jira Cloud untuk mencatat
+                deployment dan progres tugas secara otomatis. Anda dapat
+                melewatinya dan mengatur nanti di Pengaturan.
+              </p>
+            </div>
+
+            <div className="grid gap-3">
+              {(
+                [
+                  {
+                    provider: "vercel" as const,
+                    label: "Vercel",
+                    description: "Deployment READY dan event setup build.",
+                    Icon: VercelIcon,
+                    supportsPat: true,
+                  },
+                  {
+                    provider: "supabase" as const,
+                    label: "Supabase",
+                    description: "Migrasi DB, Edge Functions, dan log DDL 24 jam.",
+                    Icon: SupabaseIcon,
+                    supportsPat: true,
+                  },
+                  {
+                    provider: "jira" as const,
+                    label: "Jira Cloud",
+                    description:
+                      "Transisi isu dan worklog pribadi (*.atlassian.net).",
+                    Icon: JiraIcon,
+                    supportsPat: false,
+                  },
+                ] as const
+              ).map((item) => {
+                const list = extraProviderAccounts[item.provider];
+                const Icon = item.Icon;
+                return (
+                  <div
+                    key={item.provider}
+                    className="rounded-lg border border-border bg-card p-4 space-y-3"
+                  >
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex items-start gap-2.5">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-background text-foreground">
+                          <Icon className="h-4 w-4" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-medium text-foreground">
+                            {item.label}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {item.description}
+                          </p>
+                        </div>
+                      </div>
+                      <a
+                        href={`/api/oauth/${item.provider}/connect?mode=add&next=/onboarding`}
+                        className="inline-flex shrink-0 items-center justify-center rounded-md border border-border bg-background px-3.5 min-h-[44px] text-xs font-medium text-foreground hover:bg-surface-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {list.length > 0
+                          ? `+ Tambah ${item.label}`
+                          : `Tautkan ${item.label}`}
+                      </a>
+                    </div>
+
+                    {item.supportsPat ? (
+                      <PatConnectCard
+                        provider={item.provider}
+                        onConnected={() => void reloadAccounts()}
+                      />
+                    ) : null}
+
+                    {list.map((acc) => (
+                      <div
+                        key={acc.id}
+                        className="rounded-md border border-border bg-background p-3 space-y-2"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-medium text-foreground">
+                              {acc.accountLabel}
+                            </span>
+                            {renderAccountStatusBadge(
+                              acc.status === "needs_relink"
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              scheduleUnlink(item.provider, {
+                                accountId: acc.id,
+                                accountLabel: acc.accountLabel,
+                                onCommitted: () => {
+                                  setAccounts((prev) =>
+                                    prev.filter((row) => row.id !== acc.id)
+                                  );
+                                },
+                              })
+                            }
+                            className="inline-flex items-center justify-center rounded-md border border-border bg-card px-3 min-h-[44px] text-xs font-medium text-muted-foreground hover:bg-surface-hover hover:text-destructive transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                          >
+                            Putuskan
+                          </button>
+                        </div>
+
+                        {acc.status === "connected" ? (
+                          <ProviderSourceRoutingPanel
+                            accountId={acc.id}
+                            provider={item.provider}
+                            accountLabel={acc.accountLabel}
+                            sourceConfig={acc.sourceConfig}
+                            onSaved={(nextConfig) => {
+                              setAccounts((prev) =>
+                                prev.map((row) =>
+                                  row.id === acc.id
+                                    ? { ...row, sourceConfig: nextConfig }
+                                    : row
+                                )
+                              );
+                            }}
+                          />
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
             <button
               type="button"
@@ -1087,8 +1278,9 @@ function OnboardingContent() {
             <div className="space-y-3">
               {googleAccounts.map((acc) => {
                 const isRelink = acc.status === "needs_relink";
-                const calEnabled = acc.sourceConfig?.calendar_enabled ?? true;
-                const driveEnabled = acc.sourceConfig?.drive_enabled ?? false;
+                const googleCfg = asGoogleConfig(acc.sourceConfig);
+                const calEnabled = googleCfg?.calendar_enabled ?? true;
+                const driveEnabled = googleCfg?.drive_enabled ?? false;
                 const busyThis = savingGoogleAccountId === acc.id;
 
                 return (
@@ -1175,6 +1367,141 @@ function OnboardingContent() {
               })}
             </div>
           )}
+
+          <div className="space-y-4 border-t border-border pt-5">
+            <div>
+              <h3 className="text-sm font-semibold tracking-tight text-foreground">
+                Integrasi DevOps &amp; Manajemen Tugas (Opsional)
+              </h3>
+              <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">
+                Tautkan Vercel, Supabase, atau Jira Cloud untuk mencatat
+                deployment dan progres tugas secara otomatis. Anda dapat
+                melewatinya dan mengatur nanti di Pengaturan.
+              </p>
+            </div>
+
+            <div className="grid gap-3">
+              {(
+                [
+                  {
+                    provider: "vercel" as const,
+                    label: "Vercel",
+                    description: "Deployment READY dan event setup build.",
+                    Icon: VercelIcon,
+                    supportsPat: true,
+                  },
+                  {
+                    provider: "supabase" as const,
+                    label: "Supabase",
+                    description: "Migrasi DB, Edge Functions, dan log DDL 24 jam.",
+                    Icon: SupabaseIcon,
+                    supportsPat: true,
+                  },
+                  {
+                    provider: "jira" as const,
+                    label: "Jira Cloud",
+                    description:
+                      "Transisi isu dan worklog pribadi (*.atlassian.net).",
+                    Icon: JiraIcon,
+                    supportsPat: false,
+                  },
+                ] as const
+              ).map((item) => {
+                const list = extraProviderAccounts[item.provider];
+                const Icon = item.Icon;
+                return (
+                  <div
+                    key={item.provider}
+                    className="rounded-lg border border-border bg-card p-4 space-y-3"
+                  >
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex items-start gap-2.5">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-background text-foreground">
+                          <Icon className="h-4 w-4" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-medium text-foreground">
+                            {item.label}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {item.description}
+                          </p>
+                        </div>
+                      </div>
+                      <a
+                        href={`/api/oauth/${item.provider}/connect?mode=add&next=/onboarding`}
+                        className="inline-flex shrink-0 items-center justify-center rounded-md border border-border bg-background px-3.5 min-h-[44px] text-xs font-medium text-foreground hover:bg-surface-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {list.length > 0
+                          ? `+ Tambah ${item.label}`
+                          : `Tautkan ${item.label}`}
+                      </a>
+                    </div>
+
+                    {item.supportsPat ? (
+                      <PatConnectCard
+                        provider={item.provider}
+                        onConnected={() => void reloadAccounts()}
+                      />
+                    ) : null}
+
+                    {list.map((acc) => (
+                      <div
+                        key={acc.id}
+                        className="rounded-md border border-border bg-background p-3 space-y-2"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-medium text-foreground">
+                              {acc.accountLabel}
+                            </span>
+                            {renderAccountStatusBadge(
+                              acc.status === "needs_relink"
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              scheduleUnlink(item.provider, {
+                                accountId: acc.id,
+                                accountLabel: acc.accountLabel,
+                                onCommitted: () => {
+                                  setAccounts((prev) =>
+                                    prev.filter((row) => row.id !== acc.id)
+                                  );
+                                },
+                              })
+                            }
+                            className="inline-flex items-center justify-center rounded-md border border-border bg-card px-3 min-h-[44px] text-xs font-medium text-muted-foreground hover:bg-surface-hover hover:text-destructive transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                          >
+                            Putuskan
+                          </button>
+                        </div>
+
+                        {acc.status === "connected" ? (
+                          <ProviderSourceRoutingPanel
+                            accountId={acc.id}
+                            provider={item.provider}
+                            accountLabel={acc.accountLabel}
+                            sourceConfig={acc.sourceConfig}
+                            onSaved={(nextConfig) => {
+                              setAccounts((prev) =>
+                                prev.map((row) =>
+                                  row.id === acc.id
+                                    ? { ...row, sourceConfig: nextConfig }
+                                    : row
+                                )
+                              );
+                            }}
+                          />
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
             <button

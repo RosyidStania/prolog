@@ -3,7 +3,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-export type OAuthProvider = "github" | "google";
+import type { OAuthProvider } from "@/types/contracts";
+
+export type { OAuthProvider };
+
+const PROVIDER_LABELS: Record<OAuthProvider, string> = {
+  github: "GitHub",
+  google: "Google",
+  vercel: "Vercel",
+  supabase: "Supabase",
+  jira: "Jira",
+  zoom: "Zoom",
+};
 
 const UNLINK_UNDO_DELAY_MS = 5000;
 
@@ -13,6 +24,10 @@ export function useUnlinkAccount() {
   >({
     github: false,
     google: false,
+    vercel: false,
+    supabase: false,
+    jira: false,
+    zoom: false,
   });
   const [pendingUnlinkById, setPendingUnlinkById] = useState<
     Record<string, boolean>
@@ -53,7 +68,7 @@ export function useUnlinkAccount() {
         return;
       }
 
-      const providerLabel = provider === "github" ? "GitHub" : "Google";
+      const providerLabel = PROVIDER_LABELS[provider] ?? provider;
       const targetLabel = callbacks.accountLabel
         ? `${providerLabel} (${callbacks.accountLabel})`
         : providerLabel;

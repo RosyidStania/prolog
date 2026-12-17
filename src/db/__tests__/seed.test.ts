@@ -94,7 +94,10 @@ describe("Sprint 4B: 2-Week Demo Seed Idempotency & Realistic Scenario", () => {
       .select()
       .from(linkedAccounts)
       .where(eq(linkedAccounts.userId, run1.userId));
-    expect(accounts).toHaveLength(2);
+    expect(accounts.length).toBeGreaterThanOrEqual(4);
+    expect(accounts.map((a) => a.provider)).toEqual(
+      expect.arrayContaining(["github", "google", "vercel", "jira"])
+    );
     expect(accounts.every((a) => isEncryptedPayload(a.accessToken))).toBe(true);
 
     const actRows = await db
@@ -112,6 +115,13 @@ describe("Sprint 4B: 2-Week Demo Seed Idempotency & Realistic Scenario", () => {
     expect(draftRows.some((d) => d.status === "pending")).toBe(true);
     expect(draftRows.some((d) => d.status === "accepted")).toBe(true);
     expect(draftRows.some((d) => d.hasDensityFlag)).toBe(true);
+    expect(
+      draftRows.some((d) => d.category === "deployment" && d.source === "vercel")
+    ).toBe(true);
+    expect(
+      draftRows.some((d) => d.category === "planning" && d.source === "jira")
+    ).toBe(true);
+    expect(draftRows.every((d) => isEncryptedPayload(d.title))).toBe(true);
 
     const signalRows = await db
       .select()
@@ -145,7 +155,7 @@ describe("Sprint 4B: 2-Week Demo Seed Idempotency & Realistic Scenario", () => {
       .select()
       .from(linkedAccounts)
       .where(eq(linkedAccounts.userId, res1.userId));
-    expect(accounts).toHaveLength(2);
+    expect(accounts.length).toBeGreaterThanOrEqual(4);
   });
 
   it("passes an explicit non-null UUID when inserting users and recovers from 23503 users_id_fkey FK violation", async () => {

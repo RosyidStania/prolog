@@ -311,12 +311,26 @@ export async function ensureDemoAccountReady(opts?: {
         acc.status === "connected" &&
         Boolean(acc.providerUserId?.startsWith("demo-google-"))
     );
+    const hasConnectedDemoVercel = demoAccounts.some(
+      (acc) =>
+        acc.provider === "vercel" &&
+        acc.status === "connected" &&
+        Boolean(acc.providerUserId?.startsWith("demo-vercel-"))
+    );
+    const hasConnectedDemoJira = demoAccounts.some(
+      (acc) =>
+        acc.provider === "jira" &&
+        acc.status === "connected" &&
+        Boolean(acc.providerUserId?.startsWith("demo-jira-"))
+    );
 
     if (
       profileRow &&
       todayDraft &&
       hasConnectedDemoGitHub &&
-      hasConnectedDemoGoogle
+      hasConnectedDemoGoogle &&
+      hasConnectedDemoVercel &&
+      hasConnectedDemoJira
     ) {
       return { userId: existingUser.id, email };
     }
@@ -489,6 +503,51 @@ async function executeSeedTwoWeekDemoScenario(opts: {
     })
     .returning();
 
+  const [vercelAccount] = await db
+    .insert(linkedAccounts)
+    .values({
+      id: randomUUID(),
+      userId,
+      provider: "vercel",
+      providerUserId: `demo-vercel-${userId.slice(0, 8)}`,
+      accountLabel: "raka-dev-team",
+      accessToken: encryptToken(`vcp_demoSeedToken_${randomUUID().slice(0, 8)}`),
+      scopes: [],
+      sourceConfig: {
+        selected_vercel_project_ids: ["prj_prolog_web"],
+        team_id: null,
+        include_setup_events: true,
+      },
+      status: "connected",
+    })
+    .returning();
+
+  const [jiraAccount] = await db
+    .insert(linkedAccounts)
+    .values({
+      id: randomUUID(),
+      userId,
+      provider: "jira",
+      providerUserId: `demo-jira-${userId.slice(0, 8)}`,
+      accountLabel: "raka@prolog.atlassian.net",
+      accessToken: encryptToken(`ATATT3demoSeedToken_${randomUUID().slice(0, 8)}`),
+      scopes: ["read:jira-work", "read:jira-user"],
+      sourceConfig: {
+        selected_jira_cloud_ids: ["demo-cloud-1"],
+        selected_jira_project_keys: ["PRO"],
+        include_worklogs: true,
+        accessible_resources: [
+          {
+            cloud_id: "demo-cloud-1",
+            name: "Prolog Workspace",
+            url: "https://prolog.atlassian.net",
+          },
+        ],
+      },
+      status: "connected",
+    })
+    .returning();
+
   const fifteenMinAgo = new Date(now.getTime() - 15 * 60_000);
   await db.insert(syncStates).values([
     {
@@ -505,6 +564,24 @@ async function executeSeedTwoWeekDemoScenario(opts: {
       userId,
       linkedAccountId: googleAccount.id,
       source: "calendar",
+      cursorToken: fifteenMinAgo.toISOString(),
+      status: "idle",
+      lastSyncedAt: fifteenMinAgo,
+    },
+    {
+      id: randomUUID(),
+      userId,
+      linkedAccountId: vercelAccount.id,
+      source: "vercel",
+      cursorToken: fifteenMinAgo.toISOString(),
+      status: "idle",
+      lastSyncedAt: fifteenMinAgo,
+    },
+    {
+      id: randomUUID(),
+      userId,
+      linkedAccountId: jiraAccount.id,
+      source: "jira",
       cursorToken: fifteenMinAgo.toISOString(),
       status: "idle",
       lastSyncedAt: fifteenMinAgo,
@@ -584,6 +661,29 @@ async function executeSeedTwoWeekDemoScenario(opts: {
       targetStatus: "accepted",
       impactNote: "Target fitur sinkronisasi metadata ditetapkan.",
       externalSuffix: "w1-d9-m1",
+    },
+    {
+      dayOffset: -2,
+      hm: "15:10",
+      source: "vercel",
+      category: "deployment",
+      title: "Deploy prolog-web ke production (READY)",
+      durationMinutes: 15,
+      targetStatus: "accepted",
+      impactNote: "Rilis stabil tanpa error build.",
+      externalSuffix: "w2-d2-v1",
+    },
+    {
+      dayOffset: -1,
+      hm: "11:00",
+      endHm: "11:45",
+      source: "jira",
+      category: "planning",
+      title: "PRO-42 Integrasi konektor multi-platform",
+      durationMinutes: 45,
+      targetStatus: "pending",
+      impactNote: "Tiket sprint selesai ditinjau bersama mentor.",
+      externalSuffix: "w2-d1-j1",
     },
     {
       dayOffset: -9,
@@ -802,7 +902,23 @@ async function executeSeedTwoWeekDemoScenario(opts: {
               html_link: `https://calendar.google.com/calendar/event?eid=${spec.externalSuffix}`,
               account_label: email,
             }
-          : { created_via: "quick_modal" };
+          : spec.source === "vercel"
+            ? {
+                project_id: "prj_prolog_web",
+                project_name: "prolog-web",
+                deployment_state: "READY",
+                external_url: "https://prolog-web.vercel.app",
+                account_label: "raka-dev-team",
+              }
+            : spec.source === "jira"
+              ? {
+                  issue_key: "PRO-42",
+                  cloud_id: "demo-cloud-1",
+                  project_key: "PRO",
+                  external_url: "https://prolog.atlassian.net/browse/PRO-42",
+                  account_label: "raka@prolog.atlassian.net",
+                }
+              : { created_via: "quick_modal" };
 
     activityValues.push({
       id: randomUUID(),
@@ -812,7 +928,11 @@ async function executeSeedTwoWeekDemoScenario(opts: {
           ? ghAccount.id
           : spec.source === "calendar"
             ? googleAccount.id
-            : null,
+            : spec.source === "vercel"
+              ? vercelAccount.id
+              : spec.source === "jira"
+                ? jiraAccount.id
+                : null,
       source: spec.source,
       externalId,
       category: spec.category,

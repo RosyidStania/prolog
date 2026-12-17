@@ -29,7 +29,8 @@ const PRIVACY_SECTIONS = [
     id: "03",
     title: "Integrasi Sumber Kerja Opsional (Metadata Saja)",
     paragraphs: [
-      "Jika Anda menautkan Google Calendar atau Google Drive melalui halaman Setup Awal atau Pengaturan, Prolog hanya membaca metadata yang diperlukan untuk menyusun draf aktivitas, seperti judul acara, waktu mulai dan selesai, serta nama dan waktu ubah berkas (calendar.readonly dan drive.metadata.readonly).",
+      "Jika Anda menautkan Google Calendar atau Google Drive melalui halaman Setup Awal atau Pengaturan, Prolog hanya membaca metadata yang diperlukan untuk menyusun draf aktivitas, seperti judul acara, waktu mulai dan selesai, nama dan waktu ubah berkas, serta indikator platform rapat Google Meet atau Zoom dari metadata kalender (calendar.readonly dan drive.metadata.readonly).",
+      "Untuk integrasi DevOps dan manajemen tugas opsional, Prolog hanya mengakses metadata berikut: status dan waktu deployment Vercel beserta log setup build tanpa nilai environment variable; daftar project, riwayat migrasi database, Edge Functions, serta log DDL 24 jam terakhir pada Supabase tanpa isi baris tabel; dan kunci isu, status transisi, serta worklog pribadi pada Jira Cloud (*.atlassian.net) tanpa deskripsi panjang.",
       "Prolog tidak pernah meminta izin Gmail, tidak membaca isi email, tidak membaca isi dokumen Drive, dan tidak mengambil isi kode sumber maupun diff commit GitHub.",
     ],
   },
@@ -45,7 +46,7 @@ const PRIVACY_SECTIONS = [
     id: "05",
     title: "Kontrol Pengguna & Pemutusan Tautan",
     paragraphs: [
-      "Anda dapat menonaktifkan sinkronisasi atau memutus tautan akun Google maupun GitHub kapan saja dari halaman Pengaturan di dalam aplikasi, serta dapat mencabut izin akses aplikasi kapan saja melalui halaman Keamanan Akun Google Anda.",
+      "Anda dapat menonaktifkan sinkronisasi atau memutus tautan akun Google, GitHub, Vercel, Supabase, maupun Jira Cloud kapan saja dari halaman Pengaturan di dalam aplikasi, serta dapat mencabut izin akses aplikasi kapan saja melalui halaman keamanan masing-masing penyedia layanan.",
     ],
   },
   {
@@ -80,8 +81,9 @@ export default function PrivacyPolicyPage() {
                 Kebijakan Privasi
               </h1>
               <p className="text-sm text-muted-foreground leading-relaxed max-w-2xl">
-                Diperbarui 14 Desember 2026. Prolog hanya mencatat metadata
-                aktivitas kerja tanpa mengakses isi kode, dokumen, atau email.
+                Diperbarui 17 Desember 2026. Prolog hanya mencatat metadata
+                aktivitas kerja tanpa mengakses isi kode, dokumen, nilai env,
+                baris tabel database, atau email.
               </p>
             </header>
           </ScrollReveal>

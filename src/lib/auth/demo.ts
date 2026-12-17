@@ -7,6 +7,8 @@ import {
 export const DEFAULT_DEMO_EMAIL = "demo.magang@student.uns.ac.id";
 export const DEMO_GITHUB_PROVIDER_PREFIX = "demo-gh-";
 export const DEMO_GOOGLE_PROVIDER_PREFIX = "demo-google-";
+export const DEMO_VERCEL_PROVIDER_PREFIX = "demo-vercel-";
+export const DEMO_JIRA_PROVIDER_PREFIX = "demo-jira-";
 
 export function resolveDemoEmail(email?: string): string {
   return (email ?? process.env.SEED_DEMO_EMAIL ?? DEFAULT_DEMO_EMAIL)
@@ -20,7 +22,9 @@ export function isDemoLinkedAccount(
   if (!providerUserId) return false;
   return (
     providerUserId.startsWith(DEMO_GITHUB_PROVIDER_PREFIX) ||
-    providerUserId.startsWith(DEMO_GOOGLE_PROVIDER_PREFIX)
+    providerUserId.startsWith(DEMO_GOOGLE_PROVIDER_PREFIX) ||
+    providerUserId.startsWith(DEMO_VERCEL_PROVIDER_PREFIX) ||
+    providerUserId.startsWith(DEMO_JIRA_PROVIDER_PREFIX)
   );
 }
 

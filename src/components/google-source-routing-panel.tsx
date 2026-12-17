@@ -333,7 +333,9 @@ export function GoogleSourceRoutingPanel({
               <span>Google Calendar (Jadwal Rapat)</span>
             </span>
             <span className="block text-xs text-muted-foreground mt-0.5 leading-relaxed">
-              Mencatat jadwal pertemuan dan rapat kerja harian.
+              Mencatat jadwal pertemuan dan rapat kerja harian. Google Meet dan
+              Zoom dideteksi otomatis dari metadata tautan kalender tanpa
+              membaca deskripsi atau lokasi rapat.
             </span>
           </div>
         </label>

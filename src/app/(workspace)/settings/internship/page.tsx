@@ -5,22 +5,41 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Search } from "lucide-react";
 import { GoogleSourceRoutingPanel } from "@/components/google-source-routing-panel";
-import { GitHubIcon, GoogleIcon } from "@/components/provider-icons";
+import {
+  GitHubIcon,
+  GoogleIcon,
+  JiraIcon,
+  SupabaseIcon,
+  VercelIcon,
+} from "@/components/provider-icons";
+import {
+  PatConnectCard,
+  ProviderSourceRoutingPanel,
+} from "@/components/provider-source-routing-panel";
 import { StudioDatePickerButton } from "@/components/studio/studio-date-picker-button";
 import { StudioPageHeader } from "@/components/studio/studio-page-header";
 import { StudioSelect } from "@/components/studio/studio-select";
-import type { GoogleSourceConfig } from "@/db/schema";
-import { useUnlinkAccount } from "@/hooks/use-unlink-account";
+import type { GoogleSourceConfig, ProviderSourceConfig } from "@/db/schema";
+import { useUnlinkAccount, type OAuthProvider } from "@/hooks/use-unlink-account";
 import { cn } from "@/lib/utils";
 
 type LinkedAccountSummary = {
   id: string;
-  provider: "github" | "google";
+  provider: OAuthProvider;
   accountLabel: string;
   status: "connected" | "needs_relink" | "disconnected";
   scopes: string[];
-  sourceConfig?: GoogleSourceConfig | null;
+  sourceConfig?: ProviderSourceConfig | null;
 };
+
+function asGoogleConfig(
+  cfg: ProviderSourceConfig | null | undefined
+): GoogleSourceConfig | null {
+  if (cfg && "calendar_enabled" in cfg) {
+    return cfg;
+  }
+  return null;
+}
 
 type RepoItem = {
   id: number;
@@ -105,6 +124,9 @@ function SettingsContent() {
   }
 
   const [accounts, setAccounts] = useState<LinkedAccountSummary[]>([]);
+  const [syncErrorByAccountId, setSyncErrorByAccountId] = useState<
+    Record<string, string | null>
+  >({});
   const [selectedGithubAccountId, setSelectedGithubAccountId] = useState<
     string | null
   >(null);
@@ -134,9 +156,10 @@ function SettingsContent() {
 
     async function loadInitial() {
       try {
-        const [accRes, internRes] = await Promise.all([
+        const [accRes, internRes, syncRes] = await Promise.all([
           fetch("/api/linked-accounts", { cache: "no-store" }),
           fetch("/api/internship", { cache: "no-store" }),
+          fetch("/api/sync/status", { cache: "no-store" }),
         ]);
 
         if (cancelled) return;
@@ -147,6 +170,24 @@ function SettingsContent() {
           };
           if (!cancelled) {
             setAccounts(accData.accounts ?? []);
+          }
+        }
+
+        if (syncRes.ok) {
+          const syncData = (await syncRes.json()) as {
+            syncStates?: Array<{
+              linkedAccountId: string;
+              errorMessage: string | null;
+            }>;
+          };
+          if (!cancelled) {
+            const errMap: Record<string, string | null> = {};
+            for (const row of syncData.syncStates ?? []) {
+              if (row.errorMessage) {
+                errMap[row.linkedAccountId] = row.errorMessage;
+              }
+            }
+            setSyncErrorByAccountId(errMap);
           }
         }
 
@@ -203,6 +244,43 @@ function SettingsContent() {
       ),
     [accounts, pendingUnlink.google, pendingUnlinkById]
   );
+
+  const extraProviderAccounts = useMemo(
+    () => ({
+      vercel: accounts.filter(
+        (a) =>
+          a.provider === "vercel" &&
+          !pendingUnlink.vercel &&
+          !pendingUnlinkById[a.id]
+      ),
+      supabase: accounts.filter(
+        (a) =>
+          a.provider === "supabase" &&
+          !pendingUnlink.supabase &&
+          !pendingUnlinkById[a.id]
+      ),
+      jira: accounts.filter(
+        (a) =>
+          a.provider === "jira" &&
+          !pendingUnlink.jira &&
+          !pendingUnlinkById[a.id]
+      ),
+    }),
+    [
+      accounts,
+      pendingUnlink.vercel,
+      pendingUnlink.supabase,
+      pendingUnlink.jira,
+      pendingUnlinkById,
+    ]
+  );
+
+  async function reloadAccounts() {
+    const res = await fetch("/api/linked-accounts", { cache: "no-store" });
+    if (!res.ok) return;
+    const data = (await res.json()) as { accounts?: LinkedAccountSummary[] };
+    setAccounts(data.accounts ?? []);
+  }
 
   const connectedGithubAccounts = useMemo(
     () => githubAccounts.filter((a) => a.status === "connected"),
@@ -931,7 +1009,7 @@ function SettingsContent() {
                         <GoogleSourceRoutingPanel
                           accountId={acc.id}
                           accountLabel={acc.accountLabel}
-                          sourceConfig={acc.sourceConfig}
+                          sourceConfig={asGoogleConfig(acc.sourceConfig)}
                           onSaved={(nextConfig) => {
                             setAccounts((prev) =>
                               prev.map((item) =>
@@ -949,6 +1027,155 @@ function SettingsContent() {
               </div>
             )}
           </div>
+
+          {/* Multi-Account Vercel, Supabase & Jira Cloud Cards */}
+          {(
+            [
+              {
+                provider: "vercel" as const,
+                title: "Vercel",
+                description:
+                  "Pantau status deployment READY dan event setup build tanpa nilai environment variable.",
+                Icon: VercelIcon,
+                supportsPat: true,
+              },
+              {
+                provider: "supabase" as const,
+                title: "Supabase",
+                description:
+                  "Mengambil riwayat migrasi DB, Edge Functions, dan log DDL dalam 24 jam terakhir.",
+                Icon: SupabaseIcon,
+                supportsPat: true,
+              },
+              {
+                provider: "jira" as const,
+                title: "Jira Cloud",
+                description:
+                  "Mendukung Jira Cloud (*.atlassian.net) untuk status transisi dan worklog pribadi.",
+                Icon: JiraIcon,
+                supportsPat: false,
+              },
+            ] as const
+          ).map((item) => {
+            const list = extraProviderAccounts[item.provider];
+            const Icon = item.Icon;
+
+            return (
+              <div
+                key={item.provider}
+                className="rounded-xl border border-border bg-surface-subtle p-5 sm:p-6 space-y-5"
+              >
+                <div className="flex flex-col gap-4 border-b border-border pb-4 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-foreground">
+                      <Icon className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h2 className="text-base font-semibold tracking-tight text-foreground">
+                        {item.title}
+                      </h2>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        {item.description}
+                      </p>
+                    </div>
+                  </div>
+
+                  <a
+                    href={`/api/oauth/${item.provider}/connect?mode=add&next=/settings/internship?tab=integrations`}
+                    className="inline-flex shrink-0 min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary px-4 text-xs sm:text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>
+                      {list.length > 0
+                        ? `+ Tambah Akun ${item.title}`
+                        : `Tautkan ${item.title}`}
+                    </span>
+                  </a>
+                </div>
+
+                {item.supportsPat ? (
+                  <PatConnectCard
+                    provider={item.provider}
+                    onConnected={() => void reloadAccounts()}
+                  />
+                ) : null}
+
+                {list.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    Belum ada akun {item.title} yang ditautkan.
+                  </p>
+                ) : (
+                  <div className="space-y-4">
+                    {list.map((acc) => {
+                      const isRelink = acc.status === "needs_relink";
+                      return (
+                        <div
+                          key={acc.id}
+                          className="rounded-lg border border-border bg-background p-4 space-y-4"
+                        >
+                          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-medium text-foreground">
+                                {acc.accountLabel}
+                              </span>
+                              {renderAccountStatusBadge(isRelink)}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              <a
+                                href={`/api/oauth/${item.provider}/connect?mode=add&next=/settings/internship?tab=integrations`}
+                                className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-border bg-card px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                {isRelink
+                                  ? "Taut Ulang Sekarang"
+                                  : "Perbarui Izin"}
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  scheduleUnlink(item.provider, {
+                                    accountId: acc.id,
+                                    accountLabel: acc.accountLabel,
+                                    onCommitted: () => {
+                                      setAccounts((prev) =>
+                                        prev.filter((row) => row.id !== acc.id)
+                                      );
+                                    },
+                                  })
+                                }
+                                className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-border bg-card px-3.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-hover hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                              >
+                                Putuskan
+                              </button>
+                            </div>
+                          </div>
+
+                          {acc.status === "connected" ? (
+                            <ProviderSourceRoutingPanel
+                              accountId={acc.id}
+                              provider={item.provider}
+                              accountLabel={acc.accountLabel}
+                              sourceConfig={acc.sourceConfig}
+                              syncErrorMessage={syncErrorByAccountId[acc.id]}
+                              onSaved={(nextConfig) => {
+                                setAccounts((prev) =>
+                                  prev.map((row) =>
+                                    row.id === acc.id
+                                      ? { ...row, sourceConfig: nextConfig }
+                                      : row
+                                  )
+                                );
+                              }}
+                            />
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </section>
       )}
     </div>
