@@ -21,6 +21,10 @@ import { GET as jiraStartGet } from "@/app/api/oauth/jira/start/route";
 import { GET as jiraConnectGet } from "@/app/api/oauth/jira/connect/route";
 import { GET as jiraCallbackGet } from "@/app/api/oauth/jira/callback/route";
 
+import { GET as zoomConnect } from "@/app/api/oauth/zoom/connect/route";
+import { GET as zoomCallback } from "@/app/api/oauth/zoom/callback/route";
+import { ZOOM_STATE_COOKIE } from "@/lib/oauth/zoom";
+
 const testDbUrl = resolveDbUrl(
   process.env.TEST_DATABASE_URL,
   process.env.DATABASE_URL
@@ -96,6 +100,7 @@ describe("v2 OAuth Route Handlers (Vercel, Supabase, Jira)", () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     setProviderEnv();
     for (const id of createdUserIds.splice(0)) {
       await db.delete(users).where(eq(users.id, id));
@@ -125,6 +130,36 @@ describe("v2 OAuth Route Handlers (Vercel, Supabase, Jira)", () => {
     const sessionToken = createSessionToken(user.id);
     return { user, sessionCookie: `${SESSION_COOKIE_NAME}=${sessionToken}` };
   }
+
+  it("links a Zoom host via state-bound consent without scheduling polling", async () => {
+    vi.stubEnv("ZOOM_CLIENT_ID", "test-client");
+    vi.stubEnv("ZOOM_CLIENT_SECRET", "test-secret");
+    vi.stubEnv("ZOOM_WEBHOOK_SECRET_TOKEN", "test-webhook");
+    const { user, sessionCookie } = await createAuthedUser();
+    const base = "http://localhost:3000/api/oauth/zoom";
+    const res = await zoomConnect(new NextRequest(base + "/connect?next=/settings/internship", {
+      headers: { cookie: sessionCookie },
+    }));
+    const consent = new URL(res.headers.get("location")!);
+    expect(consent.origin).toBe("https://zoom.us");
+    const cookie = sessionCookie + "; " + ZOOM_STATE_COOKIE + "=" + extractCookie(res, ZOOM_STATE_COOKIE);
+    const callback = (state: string) => zoomCallback(new NextRequest(
+      base + "/callback?code=test&state=" + encodeURIComponent(state), { headers: { cookie } }
+    ));
+    expect((await callback("wrong")).status).toBe(403);
+    const fetchMock = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ access_token: "test-access", refresh_token: "test-refresh" }))
+      .mockResolvedValueOnce(Response.json({ id: "zoom-host", email: "host@example.org" }));
+    expect((await callback(consent.searchParams.get("state")!)).status).toBe(302);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "https://zoom.us/oauth/token", "https://api.zoom.us/v2/users/me",
+    ]);
+    const [account] = await db.select().from(linkedAccounts).where(eq(linkedAccounts.userId, user.id));
+    expect(account.providerUserId).toBe("zoom-host");
+    expect(decryptToken(account.accessToken)).toBe("test-access");
+    expect(decryptToken(account.refreshToken!)).toBe("test-refresh");
+    expect(await db.select().from(syncStates).where(eq(syncStates.userId, user.id))).toHaveLength(0);
+  });
 
   it("rejects unauthenticated /start requests with 401 and missing client config with 503", async () => {
     expect(

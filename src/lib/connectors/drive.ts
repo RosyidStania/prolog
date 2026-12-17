@@ -1,3 +1,4 @@
+import { parseRetryAfterMs } from "./http";
 import { and, eq } from "drizzle-orm";
 import { getDb, linkedAccounts, syncStates } from "@/db";
 import { redactSensitiveTokens } from "@/lib/crypto";
@@ -18,7 +19,7 @@ const DRIVE_CHANGES_FIELDS =
 const DRIVE_FILE_METADATA_FIELDS =
   "id,name,mimeType,modifiedTime,webViewLink,trashed,parents";
 const DRIVE_REVISIONS_FIELDS =
-  "nextPageToken,revisions(id,modifiedTime,lastModifyingUser(displayName,emailAddress,me))";
+  "nextPageToken,revisions(id,modifiedTime,lastModifyingUser(me))";
 const GOOGLE_DOCS_MIME = "application/vnd.google-apps.document";
 const GOOGLE_SHEETS_MIME = "application/vnd.google-apps.spreadsheet";
 const MAX_PAGES = 10;
@@ -52,8 +53,6 @@ type RawDriveRevision = {
   id?: string;
   modifiedTime?: string;
   lastModifyingUser?: {
-    displayName?: string;
-    emailAddress?: string;
     me?: boolean;
   } | null;
 };
@@ -74,8 +73,8 @@ type FetchDriveJsonResult<T> =
   | { inaccessible: true; data: null };
 
 type FileRevisionsResult = {
+  nextPage?: string;
   revisions: RawDriveRevision[];
-  truncated: boolean;
   inaccessible: boolean;
 };
 
@@ -103,24 +102,20 @@ async function fetchDriveJson<T>(opts: {
   }
 
   if (response.status === 429) {
-    const retryAfter = Number(response.headers.get("retry-after") ?? "5");
     throw new ConnectorRateLimitError(
       `${opts.rateLimitMessage} (HTTP 429).`,
       429,
-      Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1_000 : 5_000
+      parseRetryAfterMs(response, Date.now())
     );
   }
 
   if (!response.ok) {
     const bodyText = await response.text().catch(() => "");
     if (response.status === 403 && DRIVE_403_RATE_LIMIT_RE.test(bodyText)) {
-      const retryAfter = Number(response.headers.get("retry-after") ?? "5");
       throw new ConnectorRateLimitError(
         `${opts.rateLimitMessage} (HTTP 403).`,
         403,
-        Number.isFinite(retryAfter) && retryAfter > 0
-          ? retryAfter * 1_000
-          : 5_000
+        parseRetryAfterMs(response, Date.now())
       );
     }
 
@@ -148,15 +143,15 @@ async function fetchDriveJson<T>(opts: {
 }
 
 async function fetchFileRevisions(opts: {
+  startPage?: string;
   accessToken: string;
   fileId: string;
   fetchImpl: typeof fetch;
 }): Promise<FileRevisionsResult> {
   const revisions: RawDriveRevision[] = [];
-  const seenPageTokens = new Set<string>();
-  let pageToken: string | undefined;
+  const seenPageTokens = new Set<string>(opts.startPage ? [opts.startPage] : []);
+  let pageToken = opts.startPage;
   let pages = 0;
-  let truncated = false;
 
   while (pages < MAX_REVISION_PAGES) {
     pages += 1;
@@ -180,7 +175,7 @@ async function fetchFileRevisions(opts: {
     });
 
     if (res.inaccessible) {
-      return { revisions: [], truncated: false, inaccessible: true };
+      return { revisions: [], inaccessible: true };
     }
 
     if (Array.isArray(res.data.revisions)) {
@@ -197,12 +192,9 @@ async function fetchFileRevisions(opts: {
     }
     seenPageTokens.add(next);
     pageToken = next;
-    if (pages >= MAX_REVISION_PAGES) {
-      truncated = true;
-    }
   }
 
-  return { revisions, truncated, inaccessible: false };
+  return { revisions, inaccessible: false, nextPage: pageToken };
 }
 
 type DriveFilePayload = NonNullable<RawDriveChange["file"]>;
@@ -220,11 +212,11 @@ async function appendActivitiesForDriveFile(opts: {
   accessToken: string;
   sinceMs: number | null;
   accountLabel: string;
-  canInspectRevisions: boolean;
+  startPage?: string;
   requireSinceWindowForFallback: boolean;
   fetchImpl: typeof fetch;
   activities: NormalizedActivity[];
-}): Promise<{ revisionCallUsed: boolean }> {
+}): Promise<{ revisionCallUsed: boolean; nextPage?: string }> {
   const { fileId, file } = opts;
   const externalId = `drive:${fileId}`;
   const parents = Array.isArray(file.parents)
@@ -251,7 +243,6 @@ async function appendActivitiesForDriveFile(opts: {
   const baseMetadata = {
     file_id: fileId,
     fileId,
-    name,
     mime_type: mimeType,
     mimeType,
     doc_kind: docKind,
@@ -261,13 +252,11 @@ async function appendActivitiesForDriveFile(opts: {
     ...(opts.accountLabel ? { account_label: opts.accountLabel } : {}),
   };
 
-  let revisionCallUsed = false;
-  if (
-    opts.canInspectRevisions &&
-    (docKind === "google_docs" || docKind === "google_sheets")
-  ) {
-    revisionCallUsed = true;
+  const revisionCallUsed = docKind === "google_docs" || docKind === "google_sheets";
+  if (revisionCallUsed) {
+    // File-level timestamps cannot establish who edited a shared document.
     const revResult = await fetchFileRevisions({
+      startPage: opts.startPage,
       accessToken: opts.accessToken,
       fileId,
       fetchImpl: opts.fetchImpl,
@@ -278,41 +267,35 @@ async function appendActivitiesForDriveFile(opts: {
       return { revisionCallUsed };
     }
 
-    if (revResult.revisions.length > 0) {
-      let matchedCount = 0;
-      for (const rev of revResult.revisions) {
-        if (rev.lastModifyingUser?.me !== true) continue;
-        if (typeof rev.id !== "string" || !rev.id.trim()) continue;
-        if (typeof rev.modifiedTime !== "string" || !rev.modifiedTime.trim()) {
-          continue;
-        }
-        const revMs = Date.parse(rev.modifiedTime);
-        if (!Number.isFinite(revMs)) continue;
-        if (opts.sinceMs !== null && revMs < opts.sinceMs) continue;
+    for (const rev of revResult.revisions) {
+      if (rev.lastModifyingUser?.me !== true) continue;
+      if (typeof rev.id !== "string" || !rev.id.trim()) continue;
+      if (typeof rev.modifiedTime !== "string" || !rev.modifiedTime.trim()) {
+        continue;
+      }
+      const revMs = Date.parse(rev.modifiedTime);
+      if (!Number.isFinite(revMs)) continue;
+      if (opts.sinceMs !== null && revMs < opts.sinceMs) continue;
 
-        matchedCount += 1;
-        opts.activities.push({
-          source: "drive",
-          category: "document",
-          externalId: `drive:${fileId}:rev:${rev.id}`,
-          title: name.slice(0, 140),
-          summary: buildDriveSummary(docKind, mimeType),
-          occurredAt: new Date(revMs),
-          endedAt: null,
-          durationMinutes: 0,
-          externalUrl: webViewLink,
-          metadata: {
-            kind: "revision",
-            ...baseMetadata,
-            revision_id: rev.id,
-            modifiedTime: rev.modifiedTime,
-          },
-        });
-      }
-      if (matchedCount > 0 || !revResult.truncated) {
-        return { revisionCallUsed };
-      }
+      opts.activities.push({
+        source: "drive",
+        category: "document",
+        externalId: `drive:${fileId}:rev:${rev.id}`,
+        title: name.slice(0, 140),
+        summary: buildDriveSummary(docKind, mimeType),
+        occurredAt: new Date(revMs),
+        endedAt: null,
+        durationMinutes: 0,
+        externalUrl: webViewLink,
+        metadata: {
+          kind: "revision",
+          ...baseMetadata,
+          revision_id: rev.id,
+          modifiedTime: rev.modifiedTime,
+        },
+      });
     }
+    return { revisionCallUsed, nextPage: revResult.nextPage };
   }
 
   const occurredAt = modifiedTime ? new Date(modifiedTime) : new Date();
@@ -361,11 +344,20 @@ export async function fetchDriveActivities(opts: {
   const selectedFileIds = Array.from(
     new Set((opts.selectedDriveFileIds ?? []).map((id) => id.trim()).filter(Boolean))
   );
-  const parsedSinceMs = opts.sinceIso ? Date.parse(opts.sinceIso) : Number.NaN;
-  const sinceMs = Number.isFinite(parsedSinceMs) ? parsedSinceMs : null;
+  // A later batch must still include edits from before the last batch completed.
+  const rawCursor = opts.cursorToken?.trim() ?? "";
+  const resume: { page: string; index: number; fileId: string; revision?: string; since: number | null } | null =
+    rawCursor.startsWith("drive-batch:") ? JSON.parse(rawCursor.slice(12)) : null;
+  const cursor = resume?.page ?? rawCursor;
+  function checkpoint(page: string, index: number, fileId: string, revision?: string) {
+    return "drive-batch:" + JSON.stringify({ page, index, fileId, revision, since: sinceMs });
+  }
+  const batch = !selectedFileIds.length && /^changes:(\d+):(.+)$/.exec(cursor);
+  const parsedSinceMs = batch ? Number(batch[1]) : Date.parse(opts.sinceIso ?? "");
+  const sinceMs = resume ? resume.since : Number.isFinite(parsedSinceMs) ? parsedSinceMs : null;
   const accountLabel = opts.accountLabel?.trim() ?? "";
   const maxRevisionFileCalls = Math.max(
-    0,
+    1,
     opts.maxRevisionFileCalls ?? DEFAULT_MAX_REVISION_FILE_CALLS
   );
 
@@ -375,7 +367,11 @@ export async function fetchDriveActivities(opts: {
     const removedExternalIds: string[] = [];
     let revisionFileCalls = 0;
 
-    for (const fileId of selectedFileIds) {
+    for (const [index, fileId] of selectedFileIds.entries()) {
+      if (resume?.page === "picker:v1" && selectedFileIds[resume.index] === resume.fileId && index < resume.index) continue;
+      if (revisionFileCalls >= maxRevisionFileCalls) {
+        return { activities, removedExternalIds, nextCursor: checkpoint("picker:v1", index, fileId) };
+      }
       const metaUrl = new URL(
         `${DRIVE_FILES_ENDPOINT}/${encodeURIComponent(fileId)}`
       );
@@ -401,30 +397,31 @@ export async function fetchDriveActivities(opts: {
         continue;
       }
 
-      const { revisionCallUsed } = await appendActivitiesForDriveFile({
+      const { revisionCallUsed, nextPage } = await appendActivitiesForDriveFile({
         fileId: file.id ?? fileId,
         file,
         accessToken: opts.accessToken,
         sinceMs,
         accountLabel,
-        canInspectRevisions: revisionFileCalls < maxRevisionFileCalls,
+        startPage: resume?.page === "picker:v1" && resume.fileId === fileId ? resume.revision : undefined,
         requireSinceWindowForFallback: true,
         fetchImpl,
         activities,
       });
-      if (revisionCallUsed) {
-        revisionFileCalls += 1;
+      if (nextPage) {
+        return { activities, removedExternalIds, nextCursor: checkpoint("picker:v1", index, fileId, nextPage) };
       }
+      if (revisionCallUsed) revisionFileCalls++;
     }
 
     return {
       activities,
       removedExternalIds,
-      nextCursor: opts.cursorToken?.trim() || "picker:v1",
+      nextCursor: "picker:v1",
     };
   }
 
-  const trimmedCursor = opts.cursorToken?.trim() ?? "";
+  const trimmedCursor = batch ? batch[2] : cursor;
   if (!trimmedCursor || trimmedCursor.startsWith("picker:")) {
     const startRes = await fetchDriveJson<{ startPageToken?: string }>({
       url: DRIVE_START_PAGE_TOKEN_ENDPOINT,
@@ -464,7 +461,10 @@ export async function fetchDriveActivities(opts: {
     url.searchParams.set("pageToken", pageToken);
     url.searchParams.set("spaces", "drive");
     url.searchParams.set("includeItemsFromAllDrives", "false");
-    url.searchParams.set("pageSize", "100");
+    // Keep the next change page for the next sync when the revision budget runs out.
+    const remaining = maxRevisionFileCalls - revisionFileCalls;
+    if (remaining <= 0) break;
+    url.searchParams.set("pageSize", String(Math.min(100, remaining)));
     url.searchParams.set("fields", DRIVE_CHANGES_FIELDS);
 
     const changesRes = await fetchDriveJson<RawDriveChangesResponse>({
@@ -477,7 +477,9 @@ export async function fetchDriveActivities(opts: {
     const payload = changesRes.data ?? {};
     const changes = Array.isArray(payload.changes) ? payload.changes : [];
 
-    for (const change of changes) {
+    for (const [index, change] of changes.entries()) {
+      if (resume?.page === pageToken && index < resume.index &&
+          (changes[resume.index]?.file?.id ?? changes[resume.index]?.fileId) === resume.fileId) continue;
       const fileId = change.file?.id ?? change.fileId;
       if (!fileId) continue;
       const externalId = `drive:${fileId}`;
@@ -496,21 +498,25 @@ export async function fetchDriveActivities(opts: {
         continue;
       }
 
-      const { revisionCallUsed } = await appendActivitiesForDriveFile({
+      if (revisionFileCalls >= maxRevisionFileCalls) {
+        return { activities, removedExternalIds, nextCursor: checkpoint(pageToken, index, fileId) };
+      }
+      const { revisionCallUsed, nextPage } = await appendActivitiesForDriveFile({
         fileId,
         file: change.file,
         fallbackTime: change.time ?? null,
         accessToken: opts.accessToken,
         sinceMs,
         accountLabel,
-        canInspectRevisions: revisionFileCalls < maxRevisionFileCalls,
+        startPage: resume?.page === pageToken && resume.fileId === fileId ? resume.revision : undefined,
         requireSinceWindowForFallback: false,
         fetchImpl,
         activities,
       });
-      if (revisionCallUsed) {
-        revisionFileCalls += 1;
+      if (nextPage) {
+        return { activities, removedExternalIds, nextCursor: checkpoint(pageToken, index, fileId, nextPage) };
       }
+      if (revisionCallUsed) revisionFileCalls++;
     }
 
     if (typeof payload.newStartPageToken === "string") {
@@ -522,7 +528,11 @@ export async function fetchDriveActivities(opts: {
   return {
     activities,
     removedExternalIds,
-    nextCursor: newStartPageToken ?? pageToken ?? trimmedCursor,
+    nextCursor: newStartPageToken ?? (
+      pageToken && sinceMs !== null
+        ? `changes:${sinceMs}:${pageToken}`
+        : pageToken ?? trimmedCursor
+    ),
   };
 }
 

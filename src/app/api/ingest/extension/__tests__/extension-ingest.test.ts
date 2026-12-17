@@ -146,6 +146,13 @@ describe("FR-20 (Task 11): POST /api/ingest/extension", () => {
 
     const cookie = `${SESSION_COOKIE_NAME}=${createSessionToken(user.id)}`;
 
+    const mismatch = await extensionIngestPost(new NextRequest("http://localhost/api/ingest/extension", {
+      method: "POST", headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ platform: "zoom", hostDomain: "example.com",
+        startedAt: "2026-12-17T03:00:00Z", endedAt: "2026-12-17T03:35:00Z", titleLabel: "Zoom" }),
+    }));
+    expect(mismatch.status).toBe(400);
+
     const meetRes = await extensionIngestPost(
       new NextRequest("http://localhost:3000/api/ingest/extension", {
         method: "POST",

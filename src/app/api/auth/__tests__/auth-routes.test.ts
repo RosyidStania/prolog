@@ -100,7 +100,7 @@ describe("TC-S1-01: student auth route handlers & Supabase Auth guard", () => {
     expect(meBody.user).not.toHaveProperty("passwordHash");
     expect(meBody.user).not.toHaveProperty("role");
 
-    const logoutRes = await logoutPost();
+    const logoutRes = await logoutPost(new NextRequest("http://localhost/api/auth/logout", { method: "POST" }));
     expect(logoutRes.status).toBe(200);
     expect((logoutRes.headers.get("set-cookie") ?? "").toLowerCase()).toContain(
       "max-age=0"
@@ -190,11 +190,11 @@ describe("TC-S1-01: student auth route handlers & Supabase Auth guard", () => {
 
   it("F4-02: issues a demo session cookie on POST /api/auth/demo and respects ENABLE_DEMO_LOGIN=false", async () => {
     process.env.ENABLE_DEMO_LOGIN = "false";
-    const disabledRes = await demoPost();
+    const disabledRes = await demoPost(new NextRequest("http://localhost/api/auth/demo", { method: "POST" }));
     expect(disabledRes.status).toBe(403);
 
     delete process.env.ENABLE_DEMO_LOGIN;
-    const demoRes = await demoPost();
+    const demoRes = await demoPost(new NextRequest("http://localhost/api/auth/demo", { method: "POST" }));
     expect(demoRes.status).toBe(200);
     const body = (await demoRes.json()) as {
       ok: boolean;

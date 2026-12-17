@@ -3,7 +3,7 @@ import { buildSessionCookieOptions, SESSION_COOKIE_NAME } from "@/lib/auth";
 import { clearSupabaseCookiesOnResponse } from "@/lib/auth/demo";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
-export async function POST(request?: Request) {
+export async function POST(request: Request) {
   const supabase = await createSupabaseServerClient();
   if (supabase) {
     await supabase.auth.signOut();

@@ -1,6 +1,5 @@
 import type { JiraSourceConfig } from "@/db/schema";
 import { redactSensitiveTokens } from "@/lib/crypto";
-import { TokenNeedsRelinkError } from "@/lib/oauth/token-manager";
 import { pathSafeIdSchema } from "@/lib/validators/source-config";
 import {
   fetchBearerConnectorJson,
@@ -8,7 +7,6 @@ import {
   truncateConnectorText,
 } from "./http";
 import {
-  ConnectorRateLimitError,
   type ConnectorResult,
   type NormalizedActivity,
 } from "./types";
@@ -243,8 +241,9 @@ async function fetchSiteIssues(opts: {
   fetchImpl: typeof fetch;
   nowMs: number;
   jqlSinceMs: number;
+  nextPageToken?: string;
   projectKeys: readonly string[];
-}): Promise<{ currentUserAccountId: string; issues: RawJiraIssue[] }> {
+}): Promise<{ currentUserAccountId: string; issues: RawJiraIssue[]; next: string | null }> {
   const myselfRes = await fetchBearerConnectorJson({
     url: buildJiraSiteUrl(opts.cloudId, "/rest/api/3/myself"),
     accessToken: opts.accessToken,
@@ -274,6 +273,7 @@ async function fetchSiteIssues(opts: {
       jql,
       fields: ["summary", "status", "issuetype", "project", "updated"],
       maxResults: SEARCH_MAX_RESULTS,
+      nextPageToken: opts.nextPageToken,
     }),
     accessToken: opts.accessToken,
     provider: "jira",
@@ -290,10 +290,15 @@ async function fetchSiteIssues(opts: {
     ? (searchPayload.issues as RawJiraIssue[])
     : [];
 
-  return { currentUserAccountId, issues };
+  const next = nonEmptyString(searchPayload.nextPageToken);
+  if (next && next === opts.nextPageToken) throw new Error("Cursor pencarian Jira tidak maju.");
+  return { currentUserAccountId, issues, next };
 }
 
+type DetailCursor = { key: string; kind: "changelog" | "worklog"; offset: number };
+
 async function fetchIssueDetailActivities(opts: {
+  resume?: DetailCursor;
   cloudId: string;
   issueKey: string;
   projectKey: string;
@@ -306,182 +311,163 @@ async function fetchIssueDetailActivities(opts: {
   accountLabel: string;
   accessToken: string;
   fetchImpl: typeof fetch;
-}): Promise<NormalizedActivity[]> {
+}): Promise<{ activities: NormalizedActivity[]; more?: DetailCursor }> {
   const activities: NormalizedActivity[] = [];
   const unitKey = `jira:${opts.cloudId}:${opts.issueKey}`;
 
-  // 1. Per-issue changelog (author-filtered status transitions only)
-  const changelogRes = await fetchBearerConnectorJson({
-    url: buildJiraSiteUrl(
-      opts.cloudId,
-      `/rest/api/3/issue/${encodeURIComponent(opts.issueKey)}/changelog?maxResults=${CHANGELOG_MAX_RESULTS}`
-    ),
-    accessToken: opts.accessToken,
-    provider: "jira",
-    providerLabel: "Jira",
-    fetchImpl: opts.fetchImpl,
-    nowMs: opts.nowMs,
-    errorPrefix: `Jira changelog API gagal (${opts.issueKey})`,
-    rateLimitBodyRe: JIRA_403_RATE_LIMIT_RE,
-    allowOptionalStatuses: [403, 404],
-    treat403AsRelink: false,
-  });
+  let more: DetailCursor | undefined;
+  async function readDetail<T>(kind: "changelog" | "worklog"): Promise<T[]> {
+    const rows: T[] = [];
+    if (opts.resume?.kind === "worklog" && kind === "changelog") return rows;
+    const offset = opts.resume?.kind === kind ? opts.resume.offset : 0;
+    const url = new URL(buildJiraSiteUrl(opts.cloudId,
+      `/rest/api/3/issue/${encodeURIComponent(opts.issueKey)}/${kind}`));
+    if (kind === "changelog") url.searchParams.set("maxResults", String(CHANGELOG_MAX_RESULTS));
+    for (let i = 0; i < 20; i++) {
+      if (offset + rows.length) url.searchParams.set("startAt", String(offset + rows.length));
+      const res = await fetchBearerConnectorJson({
+        url: url.toString(), accessToken: opts.accessToken, provider: "jira",
+        providerLabel: "Jira", fetchImpl: opts.fetchImpl, nowMs: opts.nowMs,
+        errorPrefix: `Jira ${kind} API gagal (${opts.issueKey})`,
+        rateLimitBodyRe: JIRA_403_RATE_LIMIT_RE, allowOptionalStatuses: [403, 404],
+        treat403AsRelink: false,
+      });
+      if (res.skippedOptional) return rows;
+      const page = asRecord(res.payload);
+      const values = kind === "worklog" ? page.worklogs : page.values ?? page.histories;
+      if (Array.isArray(values)) rows.push(...values);
+      if (page.isLast === true || (page.isLast !== false && !(Number(page.total) > offset + rows.length))) return rows;
+      if (!Array.isArray(values) || !values.length) throw new Error("Halaman detail Jira tidak maju.");
+    }
+    more = { key: opts.issueKey, kind, offset: offset + rows.length };
+    return rows;
+  }
 
-  if (!changelogRes.skippedOptional) {
-    const payload = asRecord(changelogRes.payload);
-    const histories = Array.isArray(payload.values)
-      ? (payload.values as RawJiraChangelogHistory[])
-      : Array.isArray(payload.histories)
-        ? (payload.histories as RawJiraChangelogHistory[])
-        : [];
+  const histories = await readDetail<RawJiraChangelogHistory>("changelog");
+  for (const history of histories) {
+    if (!history || typeof history !== "object") continue;
+    if (
+      nonEmptyString(history.author?.accountId) !== opts.currentUserAccountId
+    ) {
+      continue;
+    }
 
-    for (const history of histories) {
-      if (!history || typeof history !== "object") continue;
-      if (
-        nonEmptyString(history.author?.accountId) !== opts.currentUserAccountId
-      ) {
+    const createdMs = parseJiraTimestampMs(history.created);
+    if (createdMs === null) continue;
+    if (opts.sinceMs !== null && createdMs < opts.sinceMs) continue;
+
+    const historyId = extractRawId(history.id) ?? String(createdMs);
+    const items = Array.isArray(history.items)
+      ? (history.items as RawJiraChangelogItem[])
+      : [];
+
+    for (let itemIdx = 0; itemIdx < items.length; itemIdx += 1) {
+      const item = items[itemIdx];
+      if (!item || typeof item !== "object" || item.field !== "status") {
         continue;
       }
 
-      const createdMs = parseJiraTimestampMs(history.created);
-      if (createdMs === null) continue;
-      if (opts.sinceMs !== null && createdMs < opts.sinceMs) continue;
+      const rawFrom =
+        nonEmptyString(item.fromString) ?? nonEmptyString(item.from);
+      const rawTo = nonEmptyString(item.toString) ?? nonEmptyString(item.to);
+      const fromValue = rawFrom ? redactSensitiveTokens(rawFrom) : null;
+      const toValue = rawTo ? redactSensitiveTokens(rawTo) : null;
+      const summaryText =
+        fromValue && toValue
+          ? `Status ${opts.issueKey}: ${fromValue} → ${toValue}`
+          : toValue
+            ? `Status ${opts.issueKey}: ${toValue}`
+            : `Perubahan status ${opts.issueKey}`;
 
-      const historyId = extractRawId(history.id) ?? String(createdMs);
-      const items = Array.isArray(history.items)
-        ? (history.items as RawJiraChangelogItem[])
-        : [];
-
-      for (let itemIdx = 0; itemIdx < items.length; itemIdx += 1) {
-        const item = items[itemIdx];
-        if (!item || typeof item !== "object" || item.field !== "status") {
-          continue;
-        }
-
-        const rawFrom =
-          nonEmptyString(item.fromString) ?? nonEmptyString(item.from);
-        const rawTo = nonEmptyString(item.toString) ?? nonEmptyString(item.to);
-        const fromValue = rawFrom ? redactSensitiveTokens(rawFrom) : null;
-        const toValue = rawTo ? redactSensitiveTokens(rawTo) : null;
-        const summaryText =
-          fromValue && toValue
-            ? `Status ${opts.issueKey}: ${fromValue} → ${toValue}`
-            : toValue
-              ? `Status ${opts.issueKey}: ${toValue}`
-              : `Perubahan status ${opts.issueKey}`;
-
-        activities.push({
-          source: "jira",
-          category: "planning",
-          externalId: `jira:${opts.cloudId}:chg:${opts.issueKey}:${historyId}:${itemIdx}`,
-          title: opts.issueTitle,
-          summary: truncateConnectorText(
-            summaryText,
-            MAX_TITLE_LENGTH,
-            `Perubahan status ${opts.issueKey}`
-          ),
-          occurredAt: new Date(createdMs),
-          endedAt: null,
-          durationMinutes: 0,
-          externalUrl: opts.issueUrl,
-          metadata: {
-            kind: "changelog",
-            cloud_id: opts.cloudId,
-            issue_key: opts.issueKey,
-            project_key: opts.projectKey,
-            unit_key: unitKey,
-            field_changed: "status",
-            from_value: fromValue,
-            to_value: toValue,
-            account_label: opts.accountLabel,
-            is_duration_estimated: true,
-          },
-        });
-      }
+      activities.push({
+        source: "jira",
+        category: "planning",
+        externalId: `jira:${opts.cloudId}:chg:${opts.issueKey}:${historyId}:${itemIdx}`,
+        title: opts.issueTitle,
+        summary: truncateConnectorText(
+          summaryText,
+          MAX_TITLE_LENGTH,
+          `Perubahan status ${opts.issueKey}`
+        ),
+        occurredAt: new Date(createdMs),
+        endedAt: null,
+        durationMinutes: 0,
+        externalUrl: opts.issueUrl,
+        metadata: {
+          kind: "changelog",
+          cloud_id: opts.cloudId,
+          issue_key: opts.issueKey,
+          project_key: opts.projectKey,
+          unit_key: unitKey,
+          field_changed: "status",
+          from_value: fromValue,
+          to_value: toValue,
+          account_label: opts.accountLabel,
+          is_duration_estimated: true,
+        },
+      });
     }
   }
 
   // 2. Per-issue worklogs (never inspect or persist comment bodies)
-  if (opts.includeWorklogs) {
-    const worklogRes = await fetchBearerConnectorJson({
-      url: buildJiraSiteUrl(
-        opts.cloudId,
-        `/rest/api/3/issue/${encodeURIComponent(opts.issueKey)}/worklog`
-      ),
-      accessToken: opts.accessToken,
-      provider: "jira",
-      providerLabel: "Jira",
-      fetchImpl: opts.fetchImpl,
-      nowMs: opts.nowMs,
-      errorPrefix: `Jira worklog API gagal (${opts.issueKey})`,
-      rateLimitBodyRe: JIRA_403_RATE_LIMIT_RE,
-      allowOptionalStatuses: [403, 404],
-      treat403AsRelink: false,
-    });
-
-    if (!worklogRes.skippedOptional) {
-      const payload = asRecord(worklogRes.payload);
-      const worklogs = Array.isArray(payload.worklogs)
-        ? (payload.worklogs as RawJiraWorklog[])
-        : [];
-
-      for (const worklog of worklogs) {
-        if (!worklog || typeof worklog !== "object") continue;
-        if (
-          nonEmptyString(worklog.author?.accountId) !==
-          opts.currentUserAccountId
-        ) {
-          continue;
-        }
-
-        const startedMs = parseJiraTimestampMs(worklog.started);
-        if (startedMs === null) continue;
-        if (opts.sinceMs !== null && startedMs < opts.sinceMs) continue;
-
-        if (
-          typeof worklog.timeSpentSeconds !== "number" ||
-          !Number.isFinite(worklog.timeSpentSeconds) ||
-          worklog.timeSpentSeconds <= 0
-        ) {
-          continue;
-        }
-
-        const worklogId = extractRawId(worklog.id);
-        if (!worklogId) continue;
-
-        const durationMinutes = Math.max(
-          1,
-          Math.round(worklog.timeSpentSeconds / 60)
-        );
-        const startedDate = new Date(startedMs);
-
-        activities.push({
-          source: "jira",
-          category: "planning",
-          externalId: `jira:${opts.cloudId}:wl:${opts.issueKey}:${worklogId}`,
-          title: opts.issueTitle,
-          summary: `Worklog ${durationMinutes} menit pada ${opts.issueKey}`,
-          occurredAt: startedDate,
-          endedAt: new Date(startedDate.getTime() + durationMinutes * 60_000),
-          durationMinutes,
-          externalUrl: opts.issueUrl,
-          metadata: {
-            kind: "worklog",
-            cloud_id: opts.cloudId,
-            issue_key: opts.issueKey,
-            project_key: opts.projectKey,
-            unit_key: unitKey,
-            worklog_id: worklogId,
-            time_spent_seconds: worklog.timeSpentSeconds,
-            account_label: opts.accountLabel,
-            is_duration_estimated: false,
-          },
-        });
+  if (opts.includeWorklogs && !more) {
+    const worklogs = await readDetail<RawJiraWorklog>("worklog");
+    for (const worklog of worklogs) {
+      if (!worklog || typeof worklog !== "object") continue;
+      if (
+        nonEmptyString(worklog.author?.accountId) !==
+        opts.currentUserAccountId
+      ) {
+        continue;
       }
+
+      const startedMs = parseJiraTimestampMs(worklog.started);
+      if (startedMs === null) continue;
+      if (opts.sinceMs !== null && startedMs < opts.sinceMs) continue;
+
+      if (
+        typeof worklog.timeSpentSeconds !== "number" ||
+        !Number.isFinite(worklog.timeSpentSeconds) ||
+        worklog.timeSpentSeconds <= 0
+      ) {
+        continue;
+      }
+
+      const worklogId = extractRawId(worklog.id);
+      if (!worklogId) continue;
+
+      const durationMinutes = Math.max(
+        1,
+        Math.round(worklog.timeSpentSeconds / 60)
+      );
+      const startedDate = new Date(startedMs);
+
+      activities.push({
+        source: "jira",
+        category: "planning",
+        externalId: `jira:${opts.cloudId}:wl:${opts.issueKey}:${worklogId}`,
+        title: opts.issueTitle,
+        summary: `Worklog ${durationMinutes} menit pada ${opts.issueKey}`,
+        occurredAt: startedDate,
+        endedAt: new Date(startedDate.getTime() + durationMinutes * 60_000),
+        durationMinutes,
+        externalUrl: opts.issueUrl,
+        metadata: {
+          kind: "worklog",
+          cloud_id: opts.cloudId,
+          issue_key: opts.issueKey,
+          project_key: opts.projectKey,
+          unit_key: unitKey,
+          worklog_id: worklogId,
+          time_spent_seconds: worklog.timeSpentSeconds,
+          account_label: opts.accountLabel,
+          is_duration_estimated: false,
+        },
+      });
     }
   }
 
-  return activities;
+  return { activities, more };
 }
 
 /**
@@ -489,6 +475,7 @@ async function fetchIssueDetailActivities(opts: {
  * JQL search (without `expand`) + per-issue changelog/worklog pattern capped at 20 issues.
  */
 export async function fetchJiraActivities(opts: {
+  cursorToken?: string | null;
   accessToken: string;
   sourceConfig: JiraSourceConfig | null;
   accountLabel: string;
@@ -498,11 +485,15 @@ export async function fetchJiraActivities(opts: {
 }): Promise<ConnectorResult> {
   const fetchImpl = opts.fetchImpl ?? fetch;
   const nowMs = opts.nowMs ?? Date.now();
-  const nowIso = new Date(nowMs).toISOString();
+  type Resume = { started: number; since: number; site: string; token?: string; detail?: DetailCursor; done: string[] };
+  const resume: Resume | null = opts.cursorToken?.startsWith("jira:")
+    ? JSON.parse(opts.cursorToken.slice(5)) : null;
+  const started = resume?.started ?? nowMs;
+  const nowIso = new Date(started).toISOString();
   const accountLabel = opts.accountLabel.trim() || "Jira";
 
   const parsedSinceMs = opts.sinceIso ? Date.parse(opts.sinceIso) : Number.NaN;
-  const sinceMs = Number.isFinite(parsedSinceMs) ? parsedSinceMs : null;
+  const sinceMs = resume?.since ?? (Number.isFinite(parsedSinceMs) ? parsedSinceMs : null);
   const jqlSinceMs = sinceMs ?? Math.max(0, nowMs - DEFAULT_LOOKBACK_MS);
 
   const { cloudIds, siteUrlByCloudId } = resolveJiraSites(opts.sourceConfig);
@@ -523,41 +514,24 @@ export async function fetchJiraActivities(opts: {
 
   const includeWorklogs = opts.sourceConfig?.include_worklogs !== false;
   const activities: NormalizedActivity[] = [];
-  const siteErrors: Error[] = [];
   let fetchedIssueCount = 0;
+  function pending(site: string, token?: string, done: string[] = [], detail?: DetailCursor): ConnectorResult {
+    return { activities, removedExternalIds: [],
+      nextCursor: "jira:" + JSON.stringify({ started, since: jqlSinceMs, site, token, done, detail }) };
+  }
 
-  for (const cloudId of cloudIds) {
-    if (fetchedIssueCount >= MAX_JIRA_ISSUES_PER_CYCLE) {
-      break;
-    }
-
-    let siteResult: { currentUserAccountId: string; issues: RawJiraIssue[] };
-    try {
-      siteResult = await fetchSiteIssues({
-        cloudId,
-        accessToken: opts.accessToken,
-        fetchImpl,
-        nowMs,
-        jqlSinceMs,
-        projectKeys: projectFilter.keys,
-      });
-    } catch (err) {
-      if (
-        err instanceof TokenNeedsRelinkError ||
-        err instanceof ConnectorRateLimitError
-      ) {
-        throw err;
-      }
-      siteErrors.push(err instanceof Error ? err : new Error(String(err)));
-      continue;
-    }
-
+  for (const cloudId of cloudIds.slice(Math.max(0, cloudIds.indexOf(resume?.site ?? "")))) {
+    const current = resume?.site === cloudId ? resume : null;
+    if (fetchedIssueCount >= MAX_JIRA_ISSUES_PER_CYCLE) return pending(cloudId);
+    // Re-read the same search page when the detail budget runs out. Keep keys only.
+    const done = new Set(current?.done);
+    const siteResult = await fetchSiteIssues({
+      cloudId, accessToken: opts.accessToken, fetchImpl, nowMs, jqlSinceMs,
+      nextPageToken: current?.token, projectKeys: projectFilter.keys,
+    });
     const siteUrl = siteUrlByCloudId.get(cloudId) ?? null;
 
     for (const rawIssue of siteResult.issues) {
-      if (fetchedIssueCount >= MAX_JIRA_ISSUES_PER_CYCLE) {
-        break;
-      }
       if (!rawIssue || typeof rawIssue !== "object") continue;
 
       const issueKey = nonEmptyString(rawIssue.key);
@@ -573,8 +547,13 @@ export async function fetchJiraActivities(opts: {
         continue;
       }
 
+      if (done.has(issueKey)) continue;
+      if (fetchedIssueCount >= MAX_JIRA_ISSUES_PER_CYCLE) {
+        return pending(cloudId, current?.token, [...done]);
+      }
       fetchedIssueCount += 1;
-      const issueActivities = await fetchIssueDetailActivities({
+      const { activities: issueActivities, more } = await fetchIssueDetailActivities({
+        resume: current?.detail?.key === issueKey ? current.detail : undefined,
         cloudId,
         issueKey,
         projectKey,
@@ -589,11 +568,10 @@ export async function fetchJiraActivities(opts: {
         fetchImpl,
       });
       activities.push(...issueActivities);
+      if (more) return pending(cloudId, current?.token, [...done], more);
+      done.add(issueKey);
     }
-  }
-
-  if (siteErrors.length > 0 && siteErrors.length === cloudIds.length) {
-    throw siteErrors[0];
+    if (siteResult.next) return pending(cloudId, siteResult.next);
   }
 
   return {

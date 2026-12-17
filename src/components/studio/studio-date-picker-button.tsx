@@ -230,7 +230,7 @@ export function StudioDatePickerButton({
         type="button"
         disabled={disabled}
         onClick={toggleOpen}
-        aria-label={ariaLabel}
+        aria-label={prefixLabel ? undefined : `${ariaLabel} ${displayText}`}
         aria-expanded={open}
         aria-haspopup="dialog"
         className={cn(

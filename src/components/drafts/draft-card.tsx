@@ -53,7 +53,7 @@ const SOURCE_META: Record<
 > = {
   github: { label: "GitHub", Icon: GitBranch },
   calendar: { label: "Calendar", Icon: Calendar },
-  drive: { label: "Drive", Icon: FileText },
+  drive: { label: "Google Drive", Icon: FileText },
   vercel: { label: "Vercel", Icon: Rocket },
   supabase: { label: "Supabase", Icon: Database },
   jira: { label: "Jira", Icon: Kanban },

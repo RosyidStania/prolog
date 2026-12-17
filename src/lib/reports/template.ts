@@ -254,7 +254,7 @@ export const CATEGORY_DISPLAY: Record<ActivityCategory, string> = {
 export const SOURCE_DISPLAY: Record<ActivitySource, string> = {
   github: "GitHub",
   calendar: "Calendar",
-  drive: "Drive",
+  drive: "Google Drive",
   vercel: "Vercel",
   supabase: "Supabase",
   jira: "Jira",

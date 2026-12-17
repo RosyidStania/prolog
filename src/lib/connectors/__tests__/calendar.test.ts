@@ -175,6 +175,8 @@ describe("Google Calendar Metadata Connector (TC-S2-04)", () => {
   });
 
   it("AC-8.2: detects google_meet, zoom, and other platforms, skips self declined events, and never persists raw description or location", async () => {
+    expect(detectMeetingPlatform({ location: "Google Meet" })).toBe("google_meet");
+    expect(detectMeetingPlatform({ description: "Rapat via Zoom" })).toBe("zoom");
     expect(
       detectMeetingPlatform({
         hangoutLink: "https://meet.google.com/abc-defg-hij",

@@ -21,6 +21,7 @@ import { StudioDatePickerButton } from "@/components/studio/studio-date-picker-b
 import { StudioPageHeader } from "@/components/studio/studio-page-header";
 import { StudioPublicHeader } from "@/components/studio/studio-public-header";
 import { StudioSelect } from "@/components/studio/studio-select";
+import { GoogleSourceRoutingPanel } from "@/components/google-source-routing-panel";
 import type { GoogleSourceConfig, ProviderSourceConfig } from "@/db/schema";
 import { useUnlinkAccount, type OAuthProvider } from "@/hooks/use-unlink-account";
 import { resolveOAuthCallbackState } from "@/lib/oauth/callback-notices";
@@ -154,10 +155,6 @@ function OnboardingContent() {
   const [loadingRepos, setLoadingRepos] = useState(false);
   const [reposError, setReposError] = useState<string | null>(null);
   const [savingAllowlist, setSavingAllowlist] = useState(false);
-  const [savingGoogleAccountId, setSavingGoogleAccountId] = useState<
-    string | null
-  >(null);
-
   const { pendingUnlink, pendingUnlinkById, scheduleUnlink } =
     useUnlinkAccount();
 
@@ -480,52 +477,6 @@ function OnboardingContent() {
       toast.error("Tidak dapat terhubung ke server.");
     } finally {
       setSavingAllowlist(false);
-    }
-  }
-
-  async function handleToggleGoogleSource(
-    acc: LinkedAccountSummary,
-    patch: { calendarEnabled?: boolean; driveEnabled?: boolean }
-  ) {
-    const current = asGoogleConfig(acc.sourceConfig) ?? {
-      calendar_enabled: true,
-      selected_calendar_ids: ["primary"],
-      drive_enabled: false,
-      selected_drive_folder_ids: [],
-    };
-    const nextCalendar = patch.calendarEnabled ?? current.calendar_enabled;
-    const nextDrive = patch.driveEnabled ?? current.drive_enabled;
-
-    setSavingGoogleAccountId(acc.id);
-    try {
-      const res = await fetch("/api/linked-accounts", {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          accountId: acc.id,
-          calendarEnabled: nextCalendar,
-          selectedCalendarIds: current.selected_calendar_ids,
-          driveEnabled: nextDrive,
-          selectedDriveFolderIds: current.selected_drive_folder_ids,
-          selectedDriveFileIds: current.selected_drive_file_ids,
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        account?: LinkedAccountSummary;
-        error?: string;
-      };
-      if (!res.ok || !data.account) {
-        toast.error(data.error ?? "Gagal memperbarui sumber Google.");
-        return;
-      }
-      setAccounts((prev) =>
-        prev.map((item) => (item.id === acc.id ? data.account! : item))
-      );
-      toast.success(`Sumber aktivitas ${acc.accountLabel} diperbarui.`);
-    } catch {
-      toast.error("Tidak dapat terhubung ke server.");
-    } finally {
-      setSavingGoogleAccountId(null);
     }
   }
 
@@ -1109,10 +1060,6 @@ function OnboardingContent() {
               {googleAccounts.map((acc) => {
                 const isRelink = acc.status === "needs_relink";
                 const googleCfg = asGoogleConfig(acc.sourceConfig);
-                const calEnabled = googleCfg?.calendar_enabled ?? true;
-                const driveEnabled = googleCfg?.drive_enabled ?? false;
-                const busyThis = savingGoogleAccountId === acc.id;
-
                 return (
                   <div
                     key={acc.id}
@@ -1156,41 +1103,15 @@ function OnboardingContent() {
                     </div>
 
                     {acc.status === "connected" && (
-                      <div className="flex flex-wrap items-center gap-3 border-t border-border pt-3 text-xs">
-                        <label className="inline-flex min-h-[44px] items-center gap-2.5 rounded-md border border-border bg-background px-3 py-2 hover:bg-surface-hover transition-colors cursor-pointer">
-                          <input
-                            type="checkbox"
-                            disabled={busyThis}
-                            checked={calEnabled}
-                            onChange={(e) =>
-                              void handleToggleGoogleSource(acc, {
-                                calendarEnabled: e.target.checked,
-                              })
-                            }
-                            className="h-4 w-4 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          />
-                          <span className="font-medium text-foreground">
-                            Catat jadwal Google Calendar
-                          </span>
-                        </label>
-
-                        <label className="inline-flex min-h-[44px] items-center gap-2.5 rounded-md border border-border bg-background px-3 py-2 hover:bg-surface-hover transition-colors cursor-pointer">
-                          <input
-                            type="checkbox"
-                            disabled={busyThis}
-                            checked={driveEnabled}
-                            onChange={(e) =>
-                              void handleToggleGoogleSource(acc, {
-                                driveEnabled: e.target.checked,
-                              })
-                            }
-                            className="h-4 w-4 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          />
-                          <span className="font-medium text-foreground">
-                            Catat perubahan file Google Drive
-                          </span>
-                        </label>
-                      </div>
+                      <GoogleSourceRoutingPanel
+                        accountId={acc.id}
+                        accountLabel={acc.accountLabel}
+                        sourceConfig={googleCfg}
+                        compact
+                        onSaved={(sourceConfig) => setAccounts((prev) =>
+                          prev.map((item) => item.id === acc.id ? { ...item, sourceConfig } : item)
+                        )}
+                      />
                     )}
                   </div>
                 );

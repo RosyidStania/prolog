@@ -330,6 +330,30 @@ export default function DevTokensPage() {
             </div>
           </div>
         </section>
+        <section className="space-y-4" aria-labelledby="platform-badges">
+          <h2 id="platform-badges" className="text-lg font-semibold">Kategori dan sumber aktivitas</h2>
+          <dl className="divide-y divide-border rounded-xl border border-border bg-card text-card-foreground">
+            {Object.entries({
+              Coding: ["GitHub"],
+              Rapat: ["Google Meet", "Zoom", "Calendar"],
+              Dokumen: ["Google Docs", "Google Sheets", "Google Drive"],
+              Deployment: ["Vercel", "Supabase", "GitHub Deploy"],
+              Perencanaan: ["Jira"],
+              Manual: ["Manual"],
+            }).map(([category, sources]) => (
+              <div key={category} className="flex flex-wrap items-center gap-3 p-4">
+                <dt className="w-32 text-sm font-medium">{category}</dt>
+                <dd className="flex flex-wrap gap-2">
+                  {sources.map(source => (
+                    <span key={source} className="rounded border border-border bg-surface-subtle px-2 py-1 text-xs text-foreground">
+                      {source}
+                    </span>
+                  ))}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
       </main>
     </div>
   );

@@ -85,7 +85,7 @@ export function StudioSelect({
         id={id}
         type="button"
         disabled={disabled}
-        aria-label={ariaLabel}
+        aria-label={ariaLabel ? `${ariaLabel} ${selectedOption?.label ?? value}` : undefined}
         aria-expanded={open}
         aria-haspopup="listbox"
         onClick={() => !disabled && setOpen((prev) => !prev)}

@@ -3,7 +3,8 @@ export type CallbackProvider =
   | "google"
   | "vercel"
   | "supabase"
-  | "jira";
+  | "jira"
+  | "zoom";
 
 export type CallbackNoticeStatus = "connected" | "denied" | "error";
 
@@ -24,6 +25,7 @@ const PROVIDER_LABELS: Record<CallbackProvider, string> = {
   vercel: "Vercel",
   supabase: "Supabase",
   jira: "Jira Cloud",
+  zoom: "Zoom",
 };
 
 const CONNECTED_DETAIL: Record<CallbackProvider, string> = {
@@ -35,6 +37,7 @@ const CONNECTED_DETAIL: Record<CallbackProvider, string> = {
     "Akun Vercel berhasil ditautkan. Anda dapat memilih project dan pengaturan event di bawah.",
   supabase:
     "Akun Supabase berhasil ditautkan. Anda dapat memilih project di bawah.",
+  zoom: "Akun Zoom terhubung. Rapat yang Anda selenggarakan akan dicatat melalui webhook.",
   jira: "Akun Jira Cloud berhasil ditautkan. Anda dapat memilih workspace dan project di bawah.",
 };
 
@@ -61,6 +64,7 @@ export function resolveOAuthCallbackState(searchParams: SearchParamsLike): {
     "vercel",
     "supabase",
     "jira",
+    "zoom",
   ];
   const rawFlags = new Map<CallbackProvider, string | null>();
   const notices: OAuthCallbackNotice[] = [];

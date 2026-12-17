@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { and, eq } from "drizzle-orm";
+import { readFileSync } from "node:fs";
+import { resolvePlatformDisplayLabel } from "@/lib/reports/template";
+import { and, eq, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { NextRequest } from "next/server";
 import {
@@ -16,6 +18,7 @@ import {
 import {
   activities,
   draftEntries,
+  reports,
   getDb,
   linkedAccounts,
   syncStates,
@@ -279,6 +282,66 @@ describe("Sprint 2B: Sync Orchestrator, Cron Security & Manual Throttle (TC-S2-0
       .where(eq(draftEntries.userId, user.id));
     expect(draftRows).toHaveLength(1);
     expect(draftRows[0].durationMinutes).toBe(15);
+  });
+
+  it("prunes only metadata older than 90 days after acceptance, retaining report labels", async () => {
+    const { user } = await seedGitHubSyncAccount();
+    const job = readFileSync("supabase/setup_pg_cron.sql", "utf8").split("$prune$")[1].trim();
+    await db.transaction(async tx => {
+      const base = { userId: user.id, category: "document", source: "drive", title: "test" } as const;
+      const [report] = await tx.insert(reports).values({
+        userId: user.id, title: "test", periodStart: "2026-01-01",
+        periodEnd: "2026-01-31", filename: "test.xlsx",
+      }).returning();
+      const drafts = await tx.insert(draftEntries).values(
+        (["accepted", "accepted", "dismissed", "pending"] as const).map((status, i) => ({
+          ...base, status, workDate: "2026-01-01", summary: "test",
+          acceptedAt: i === 1 ? sql`now() - interval '90 days'` : sql`now() - interval '91 days'`,
+        }))
+      ).returning();
+      await tx.insert(activities).values(drafts.map((draft, i) => ({
+        ...base, draftEntryId: draft.id, startedAt: new Date(), externalId: String(i),
+        rawMetadata: { doc_kind: "google_sheets", name: "old name", parents: ["folder"] },
+      })));
+      // Scope the production statement to this test fixture.
+      const cleanup = readFileSync("supabase/migrations/20261217010000_remove_drive_metadata_name.sql", "utf8").trim();
+      const cleanupSql = sql`${sql.raw(cleanup.slice(0, -1))} AND user_id = ${user.id}`;
+      expect((await tx.execute(cleanupSql)).rowCount).toBe(4);
+      expect((await tx.execute(cleanupSql)).rowCount).toBe(0);
+      const scoped = sql`${sql.raw(job.slice(0, -1))} AND a.user_id = ${user.id}`;
+      expect((await tx.execute(scoped)).rowCount).toBe(1);
+      expect((await tx.execute(scoped)).rowCount).toBe(0);
+      const rows = await tx.select().from(activities).where(eq(activities.userId, user.id)).orderBy(activities.externalId);
+      expect(rows[0].rawMetadata).toEqual({ doc_kind: "google_sheets" });
+      expect(resolvePlatformDisplayLabel("drive", rows[0].rawMetadata)).toBe("Google Sheets");
+      expect(rows.slice(1).every(r => !r.prunedAt && Array.isArray(r.rawMetadata?.parents) && !r.rawMetadata?.name)).toBe(true);
+      expect(await tx.select().from(reports).where(eq(reports.id, report.id))).toEqual([report]);
+      expect(await tx.select().from(draftEntries).where(eq(draftEntries.userId, user.id))).toHaveLength(4);
+    });
+  });
+
+  it("honors a mid-issue Jira 429 across cron and manual locks without advancing the cursor", async () => {
+    const { user, account, state } = await seedGitHubSyncAccount({ cursorToken: "2026-12-01T00:00:00Z" });
+    await db.update(linkedAccounts).set({
+      provider: "jira", sourceConfig: { selected_jira_cloud_ids: ["test"], selected_jira_project_keys: [], include_worklogs: true },
+    }).where(eq(linkedAccounts.id, account.id));
+    await db.update(syncStates).set({ source: "jira" }).where(eq(syncStates.id, state.id));
+    const now = Date.parse("2026-12-02T00:00:00Z");
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ accountId: "test" }))
+      .mockResolvedValueOnce(Response.json({ issues: [{ key: "APP-1" }, { key: "APP-2" }] }))
+      .mockResolvedValueOnce(Response.json({ values: [] }))
+      .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "Retry-After": "60" } }));
+    const options = { db, fetchImpl, userIds: [user.id], nowMs: () => now };
+    expect((await runCronSyncBatch(options)).failed).toBe(1);
+    const [saved] = await db.select().from(syncStates).where(eq(syncStates.id, state.id));
+    expect(saved.cursorToken).toBe(state.cursorToken);
+    expect(saved.lockedUntil?.getTime()).toBe(now + 60_000);
+    expect((await runCronSyncBatch({ ...options, nowMs: () => now + 59_999 })).processed).toBe(0);
+    const manual = { db, userId: user.id, nowMs: now + 59_999 };
+    expect(await orchestrator.acquireUserSyncTargets(manual)).toHaveLength(0);
+    expect(await orchestrator.acquireUserSyncTargets({ ...manual, nowMs: now + 60_000 })).toHaveLength(1);
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
   });
 
   it("TC-S2-07: retries transient 503 up to 3 attempts and succeeds, while 401 marks needs_relink immediately", async () => {
@@ -1330,6 +1393,13 @@ describe("Sprint 2B: Sync Orchestrator, Cron Security & Manual Throttle (TC-S2-0
         and(eq(draftEntries.userId, user.id), eq(draftEntries.source, "drive"))
       );
     expect(driveDrafts1).toHaveLength(1);
+    const stored = await db.select().from(activities)
+      .where(eq(activities.draftEntryId, driveDrafts1[0].id));
+    expect(stored).toHaveLength(2);
+    for (const row of stored) {
+      expect(row.rawMetadata).not.toHaveProperty("name");
+      expect(isEncryptedPayload(row.title)).toBe(true);
+    }
     expect(driveDrafts1[0]).toMatchObject({
       category: "document",
       durationMinutes: 35,

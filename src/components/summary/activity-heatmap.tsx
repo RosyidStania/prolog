@@ -130,7 +130,7 @@ export function ActivityHeatmap({ data, className }: ActivityHeatmapProps) {
                           <div
                             key={`empty-${month.year}-${month.month}-${weekIdx}-${dayIdx}`}
                             aria-hidden="true"
-                            className="h-5 w-5 sm:h-[22px] sm:w-[22px]"
+                            className="h-6 w-6"
                           />
                         );
                       }
@@ -140,9 +140,9 @@ export function ActivityHeatmap({ data, className }: ActivityHeatmapProps) {
                         return (
                           <div
                             key={slot.date}
-                            aria-label={futureLabel}
+                            role="img" aria-label={futureLabel}
                             title={futureLabel}
-                            className="h-5 w-5 sm:h-[22px] sm:w-[22px] rounded-[5px] border border-border/70 bg-transparent"
+                            className="h-6 w-6 rounded-[5px] border border-border/70 bg-transparent"
                           />
                         );
                       }
@@ -160,7 +160,7 @@ export function ActivityHeatmap({ data, className }: ActivityHeatmapProps) {
                           aria-label={detailLabel}
                           title={detailLabel}
                           className={cn(
-                            "relative inline-flex h-5 w-5 sm:h-[22px] sm:w-[22px] items-center justify-center rounded-[5px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-surface-subtle",
+                            "relative inline-flex h-6 w-6 items-center justify-center rounded-[5px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-surface-subtle",
                             LEVEL_INTERACTIVE_CLASSES[slot.level]
                           )}
                         >

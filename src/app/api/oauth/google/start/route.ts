@@ -33,6 +33,9 @@ export async function GET(request: NextRequest) {
     authorizeUrl = buildGoogleAuthorizeUrl({
       state,
       includeExportScopes,
+      requestDriveMetadata:
+        process.env.NODE_ENV === "development" &&
+        request.nextUrl.searchParams.get("scope") === "drive-metadata",
     });
   } catch (err) {
     if (err instanceof GoogleOAuthConfigError) {

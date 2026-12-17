@@ -447,13 +447,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <button
             type="button"
             onClick={openCommandPalette}
-            aria-label="Cari workspace (Ctrl+K)"
+            aria-keyshortcuts="Control+k"
             className="group inline-flex min-h-[44px] min-w-[44px] sm:w-[240px] items-center justify-center rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
           >
             <span className="flex h-8 w-full items-center justify-center sm:justify-between gap-2 rounded-md border border-border bg-surface-active px-2 sm:px-2.5 text-xs text-text-secondary transition-colors group-hover:border-border-strong group-hover:text-foreground">
               <span className="flex min-w-0 items-center gap-2">
                 <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="hidden sm:inline truncate">
+                <span className="sr-only sm:not-sr-only sm:truncate">
                   Cari workspace...
                 </span>
               </span>

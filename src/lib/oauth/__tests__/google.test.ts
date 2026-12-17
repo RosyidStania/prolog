@@ -50,6 +50,15 @@ describe("Google OAuth helpers, encryption & invalid_grant handling (TC-S1-07..T
     expect(scopes.some((s) => s.includes("/documents"))).toBe(false);
     expect(scopes.some((s) => s.includes("/spreadsheets"))).toBe(false);
 
+    const metadataUrl = new URL(buildGoogleAuthorizeUrl({
+      state: "state-metadata",
+      clientId: "google-cid-123",
+      requestDriveMetadata: true,
+      redirectUri: "http://localhost:3000/api/oauth/google/callback",
+    }));
+    expect(metadataUrl.searchParams.get("scope")).toContain("/drive.metadata.readonly");
+    expect(metadataUrl.searchParams.get("scope")).not.toContain("/drive.file");
+
     const exportUrl = new URL(
       buildGoogleAuthorizeUrl({
         state: "state-exp",

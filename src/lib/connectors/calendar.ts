@@ -1,3 +1,4 @@
+import { parseRetryAfterMs } from "./http";
 import type { GoogleSourceConfig } from "@/db/schema";
 import { redactSensitiveTokens } from "@/lib/crypto";
 import { GoogleRelinkRequiredError } from "@/lib/oauth/google";
@@ -76,10 +77,10 @@ export function detectMeetingPlatform(event: RawCalendarEvent): MeetingPlatform 
   const textFields = [event.location, event.description].filter(
     (val): val is string => typeof val === "string" && val.length > 0
   );
-  if (textFields.some((val) => GOOGLE_MEET_URI_RE.test(val))) {
+  if (textFields.some((val) => GOOGLE_MEET_URI_RE.test(val) || /\bgoogle\s+meet\b/i.test(val))) {
     return "google_meet";
   }
-  if (textFields.some((val) => ZOOM_URI_RE.test(val))) {
+  if (textFields.some((val) => ZOOM_URI_RE.test(val) || /\bzoom\b/i.test(val))) {
     return "zoom";
   }
 
@@ -208,11 +209,10 @@ export async function fetchCalendarActivities(opts: {
         );
       }
       if (response.status === 429) {
-        const retryAfter = Number(response.headers.get("retry-after") ?? "5");
         throw new ConnectorRateLimitError(
           "Google Calendar API rate limit tercapai (HTTP 429).",
           429,
-          Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1_000 : 5_000
+          parseRetryAfterMs(response, Date.now())
         );
       }
       if (!response.ok) {

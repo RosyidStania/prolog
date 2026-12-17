@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type { JiraSourceConfig } from "@/db";
+import { isDemoLinkedAccount } from "@/lib/auth/demo";
 import { getValidJiraAccessToken } from "@/lib/oauth/jira";
 import {
   handleProviderResourceError,
@@ -40,6 +41,51 @@ export async function GET(request: NextRequest) {
     }
   }
   const accessibleResources = Array.from(accessibleResourcesMap.values());
+
+  if (
+    ctx.account.providerUserId &&
+    isDemoLinkedAccount(ctx.account.providerUserId)
+  ) {
+    const demoSites =
+      accessibleResources.length > 0
+        ? accessibleResources
+        : [
+            {
+              cloud_id: "demo-cloud-1",
+              name: "Prolog Workspace",
+              url: "https://prolog.atlassian.net",
+            },
+          ];
+    const primarySite = demoSites[0];
+
+    return NextResponse.json(
+      {
+        accountId: ctx.account.id,
+        sites: demoSites,
+        projects: [
+          {
+            cloudId: primarySite.cloud_id,
+            siteName: primarySite.name,
+            id: "10001",
+            key: "PRO",
+            name: "Prolog App",
+            projectTypeKey: "software",
+          },
+          {
+            cloudId: primarySite.cloud_id,
+            siteName: primarySite.name,
+            id: "10002",
+            key: "LOG",
+            name: "Logbook Platform",
+            projectTypeKey: "software",
+          },
+        ],
+        selectedCloudIds: sourceConfig.selected_jira_cloud_ids,
+        selectedProjectKeys: sourceConfig.selected_jira_project_keys,
+      },
+      { status: 200, headers: { "Cache-Control": "no-store" } }
+    );
+  }
 
   // Prefer server-owned `accessible_resources` when populated so arbitrary client-supplied
   // `selected_jira_cloud_ids` outside verified workspaces are never queried.

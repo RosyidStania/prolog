@@ -1496,7 +1496,7 @@ export function ReportsClient({ data }: ReportsClientProps) {
                       { value: "all", label: "Semua sumber" },
                       { value: "github", label: "GitHub" },
                       { value: "calendar", label: "Calendar" },
-                      { value: "drive", label: "Drive" },
+                      { value: "drive", label: "Google Drive" },
                       { value: "vercel", label: "Vercel" },
                       { value: "supabase", label: "Supabase" },
                       { value: "jira", label: "Jira" },

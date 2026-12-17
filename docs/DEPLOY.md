@@ -89,3 +89,26 @@ Konfigurasikan variabel berikut di **Vercel → Project Settings → Environment
    - Buka `/summary/weekly` untuk memverifikasi grafik 7 hari & kartu sinyal kepadatan kerja.
    - Buka `/reports`, uji pencarian & export `.xlsx` (`logbook-magang-<awal>-sd-<akhir>.xlsx`), lalu buka ulang file di Excel/LibreOffice.
    - Periksa **Vercel → Logs** untuk memastikan **0 error 500** dan tidak ada token `gho_`/`ya29.` tercetak di log.
+
+## Retensi dan migrasi setelah audit
+
+1. Hitung kandidat duplikasi dengan `SELECT count(*) FROM public.activities WHERE source = 'drive' AND raw_metadata ? 'name';`. Setelah meninjau hasil dan cadangan, terapkan [migrasi nama Drive](../supabase/migrations/20261217010000_remove_drive_metadata_name.sql). Jalankan ulang hitungan dan pastikan hasilnya nol. Skrip ini dijalankan terpisah dari migrasi Drizzle.
+2. Jalankan [setup cron](../supabase/setup_pg_cron.sql) sesuai bagian 4. Periksa zona waktu cron UTC dan dua job aktif. Job sinkronisasi berjalan setiap 30 menit. Job `prune-expired-activities` dijadwalkan pada `0 2 * * *`.
+3. Periksa hasil eksekusi di `cron.job_run_details`. Hanya aktivitas dengan draf diterima lebih dari 90 hari lalu yang diproses. Kolom `pruned_at` menandai baris yang sudah dibersihkan. Metadata yang tersisa hanya penanda platform, deployment GitHub dan agenda seharian. Tautan bukti mentah pada ekspor lama dapat hilang. Judul terenkripsi, draf, durasi dan laporan tetap tersedia.
+4. Pantau jeda antar-sinkronisasi Supabase. Setiap siklus memproses maksimal lima proyek per akun. Respons yang menyatakan hasil terpotong memicu kegagalan tanpa memajukan cursor. Periksa volume log dan jeda aktual sebelum mengandalkan jendela DDL 24 jam.
+
+## Integrasi opsional v2.1
+
+### Zoom Host
+
+1. Daftarkan aplikasi OAuth pengelolaan pengguna dengan callback HTTPS `/api/oauth/zoom/callback`. Izinkan pembacaan profil pengguna sendiri untuk memetakan ID host. Atur `ZOOM_CLIENT_ID`, `ZOOM_CLIENT_SECRET`, `ZOOM_REDIRECT_URI` dan `ZOOM_WEBHOOK_SECRET_TOKEN` di server.
+2. Daftarkan URL HTTPS `/api/webhooks/zoom`, validasi endpoint, lalu aktifkan `meeting.ended`, `meeting.participant_joined` dan `meeting.participant_left`.
+3. Pilih Pengaturan → Integrasi → Zoom → Tautkan akun Zoom. Setelah memberi izin, selenggarakan rapat uji dan periksa apakah pembaruan durasi masuk ke draf yang sama. Uji juga pembatalan izin dan pemutusan akun.
+
+### Ekstensi Chromium
+
+1. Jalankan `npm run build:extension -- https://domain-prolog-anda`. Tanpa argumen, proses menggunakan `NEXT_PUBLIC_APP_URL` dari lingkungan shell atau `http://localhost:3000`. Periksa tujuan dalam `build/prolog-extension/origin.mjs` sebelum memuat paket.
+2. Di halaman ekstensi Chromium, aktifkan mode pengembang dan muat folder `build/prolog-extension` melalui **Load unpacked**. Masuk ke Prolog pada domain yang sama. Ekstensi menggunakan sesi pengguna tanpa menyertakan secret server.
+3. Klik ikon untuk mulai merekam. Penanda ON berarti aktif. Buka tab Meet, Zoom, Docs atau Sheets selama minimal 30 detik, lalu pindah tab atau klik ikon lagi untuk berhenti. Periksa draf. Waktu tab aktif merupakan perkiraan penggunaan, tanpa verifikasi kehadiran.
+4. Penanda tanda seru berarti perlu memeriksa koneksi atau login. Antrean yang belum terkirim hanya disimpan selama sesi browser. Jika akun berubah, kembali ke akun semula untuk mengirim antrean. Hindari menyalakan beberapa sumber pencatatan untuk rapat yang sama jika ingin mencegah duplikasi.
+5. Untuk menguji registrasi worker di profil sementara, jalankan `npm run test:extension` dengan Chromium Playwright terpasang atau set `CHROMIUM_PATH` ke biner Chromium. Perintah ini membangun ulang paket untuk alamat dari variabel lingkungan atau localhost.

@@ -29,7 +29,7 @@ const PRIVACY_SECTIONS = [
     id: "03",
     title: "Integrasi Sumber Kerja Opsional (Metadata Saja)",
     paragraphs: [
-      "Jika Anda menautkan Google Calendar atau Google Drive melalui halaman Setup Awal atau Pengaturan, Prolog hanya membaca metadata yang diperlukan untuk menyusun draf aktivitas, seperti judul acara, waktu mulai dan selesai, nama dan waktu ubah berkas yang Anda pilih melalui Google Picker, serta indikator platform rapat Google Meet atau Zoom dari metadata kalender (calendar.readonly dan drive.file).",
+      "Jika Anda menautkan Google Calendar atau Google Drive melalui halaman Setup Awal atau Pengaturan, Prolog hanya membaca metadata yang diperlukan untuk menyusun draf aktivitas, seperti judul acara, waktu mulai dan selesai, nama dan waktu ubah berkas yang Anda pilih melalui Google Picker, serta indikator platform rapat Google Meet atau Zoom dari metadata kalender (calendar.readonly dan drive.file). Saat uji lokal, Anda dapat memberi izin tambahan drive.metadata.readonly untuk membaca metadata seluruh Drive dan memfilter perubahan berdasarkan folder. Prolog tidak mengunduh isi dokumen.",
       "Untuk integrasi DevOps dan manajemen tugas opsional, Prolog hanya mengakses metadata berikut: status dan waktu deployment Vercel beserta log setup build tanpa nilai environment variable; daftar project, riwayat migrasi database, Edge Functions, serta log DDL 24 jam terakhir pada Supabase tanpa isi baris tabel; dan kunci isu, status transisi, serta worklog pribadi pada Jira Cloud (*.atlassian.net) tanpa deskripsi panjang.",
       "Prolog tidak pernah meminta izin Gmail, tidak membaca isi email, tidak membaca isi dokumen Drive, dan tidak mengambil isi kode sumber maupun diff commit GitHub.",
     ],

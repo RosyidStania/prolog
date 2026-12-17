@@ -15,6 +15,9 @@ const SENSITIVE_ENV_KEYS = [
   "VERCEL_CLIENT_SECRET",
   "SUPABASE_OAUTH_CLIENT_SECRET",
   "JIRA_CLIENT_SECRET",
+  "ZOOM_CLIENT_SECRET",
+  "ZOOM_WEBHOOK_SECRET_TOKEN",
+  "EXTENSION_INGEST_SECRET",
   "GITHUB_CLIENT_SECRET",
   "GOOGLE_CLIENT_SECRET",
   "TOKEN_ENCRYPTION_KEY",
@@ -333,8 +336,10 @@ export async function resolveProviderResourceContext(
       db: ReturnType<typeof getDb>;
       account: {
         id: string;
+        providerUserId: string;
         status: string;
         sourceConfig: unknown;
+        scopes: string[];
       };
       accessToken: string;
     }
@@ -365,8 +370,10 @@ export async function resolveProviderResourceContext(
   const [account] = await db
     .select({
       id: linkedAccounts.id,
+      providerUserId: linkedAccounts.providerUserId,
       status: linkedAccounts.status,
       sourceConfig: linkedAccounts.sourceConfig,
+      scopes: linkedAccounts.scopes,
     })
     .from(linkedAccounts)
     .where(

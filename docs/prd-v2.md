@@ -9,7 +9,7 @@
 | **Dokumen Referensi** | [brd-v2.md](file:///c:/Users/Amru/OneDrive/文档/Projects/Competition/TECHCOMFEST2027/docs/brd-v2.md) · [architecture-v2.md](file:///c:/Users/Amru/OneDrive/文档/Projects/Competition/TECHCOMFEST2027/docs/architecture-v2.md) *(Dokumen v1 tetap dipertahankan di [BRD.md](file:///c:/Users/Amru/OneDrive/文档/Projects/Competition/TECHCOMFEST2027/docs/BRD.md), [PRD.md](file:///c:/Users/Amru/OneDrive/文档/Projects/Competition/TECHCOMFEST2027/docs/PRD.md), [ARCHITECTURE.md](file:///c:/Users/Amru/OneDrive/文档/Projects/Competition/TECHCOMFEST2027/docs/ARCHITECTURE.md))* |
 | **Konteks Kompetisi** | TECHCOMFEST 2027 — Sub-Tema 3: *Smart Lifestyle & Digital Wellbeing* (UN SDG 3 *Good Health and Well-Being*) |
 | **Platform & Stack** | Next.js 16 Fullstack (App Router, TypeScript) · Vercel (Hobby) · Supabase (PostgreSQL, Auth, RLS, `pg_cron`/`pg_net`) · Drizzle ORM · ExcelJS (`.xlsx`) |
-| **Sistem Desain** | *Calm Productivity & Data Dashboard* (`shadcn/ui Base UI` + `Tailwind CSS v4` + `Arc UI OSS` + `BoardUI OSS`) |
+| **Sistem Desain** | *Calm Productivity & Data Dashboard* (komponen Studio dan Tailwind CSS v4, lihat keputusan implementasi di audit v2) |
 | **Status Dokumen** | **v2.0 — Final Specification** |
 
 ---
@@ -104,7 +104,7 @@ flowchart TD
   6. `Manual` (`manual` — input cepat ≤ 3 field)
 - **Epic 5 (`DensitySignal` & Ringkasan Mingguan)**: Evaluasi 5 aturan timestamp (`daily_duration_exceeded`, `back_to_back_meetings`, `short_break_gaps`, `after_hours_activity`, `weekend_activity`) tetap identik; grafik 7 hari dan tabel `sr-only` kini mengakumulasi ke-6 sumber inti.
 - **Epic 6 (Logbook DataTable & Export `.xlsx`)**: Filter DataTable mendukung 6 kategori & seluruh sumber; variabel sistem `{{kategori}}` dan `{{sumber}}` memetakan label ramah (mis. `"Deployment"`, `"Perencanaan"`, `"Google Docs"`, `"Google Sheets"`, `"Google Meet"`, `"Zoom"`, `"Vercel"`, `"Supabase"`, `"Jira"`).
-- **Epic 7 (Pengaturan & Retensi 90 Hari)**: `/settings/internship` menyediakan tab/seksi terpisah untuk setiap provider + retensi 90 hari `pg_cron` tetap membersihkan `activities` tanpa menyentuh `draft_entries`/`reports`.
+- **Epic 7 (Pengaturan & Retensi 90 Hari)**: `/settings/internship` menyediakan tab/seksi terpisah untuk setiap provider + retensi 90 hari `pg_cron` tetap membersihkan metadata mentah `activities` tanpa menyentuh `draft_entries`/`reports`.
 
 ---
 
@@ -120,8 +120,8 @@ flowchart TD
 #### Aturan Bisnis & Spesifikasi Per Konektor
 
 1. **`DriveConnector` v2 — Google Docs & Sheets (`FR-16`)**:
-   - Tetap menggunakan scope `https://www.googleapis.com/auth/drive.metadata.readonly` (mode *Testing* ≤ 100 *Test Users*, \$0).
-   - Memanggil `changes.list`; apabila `file.mimeType` adalah `application/vnd.google-apps.document` (Google Docs) atau `application/vnd.google-apps.spreadsheet` (Google Sheets) dan lolos filter `selected_drive_folder_ids[]`, lakukan pemanggilan lanjutan ke `GET /drive/v3/files/{fileId}/revisions` (`pageSize=200`, `fields=nextPageToken,revisions(id,modifiedTime,lastModifyingUser(displayName,emailAddress,me))`).
+   - Mode standar memakai `drive.file` dan Picker. Mode folder untuk penguji memakai `drive.metadata.readonly`.
+   - Untuk Picker, periksa setiap file terpilih. Untuk mode folder, panggil `changes.list`. Apabila `file.mimeType` adalah `application/vnd.google-apps.document` (Google Docs) atau `application/vnd.google-apps.spreadsheet` (Google Sheets) dan lolos filter mode aktif, lakukan pemanggilan lanjutan ke `GET /drive/v3/files/{fileId}/revisions` (`pageSize=200`, `fields=nextPageToken,revisions(id,modifiedTime,lastModifyingUser(me))`).
    - **Filter Pelaku Wajib**: Hanya memproses revisi dengan **`lastModifyingUser.me === true`** dalam rentang waktu cursor sync.
    - **Penamaan Sumber di UI**: Memetakan `mimeType` Docs ke label `Google Docs` dan Sheets ke `Google Sheets` (tetap `source = 'drive'`, `category = 'document'`).
    - **Batasan yang Dikomunikasikan**: Google Drive melakukan *coalescing* revisi lama; untuk rilis publik >100 user tanpa audit CASA, migrasi ke `drive.file` + Google Picker didokumentasikan.
@@ -147,7 +147,7 @@ flowchart TD
    - Unit agregasi: `supabase:<project_ref>`.
 
 5. **`JiraConnector` — Issue Changelog & Worklog (`FR-19`)**:
-   - Menggunakan **Atlassian OAuth 2.0 (3LO)** (gratis di Atlassian Developer Console) dengan granular read-only scopes + `offline_access`.
+   - Menggunakan **Atlassian OAuth 2.0 (3LO)** (gratis di Atlassian Developer Console) dengan scope baca klasik `read:jira-work` dan `read:jira-user` + `offline_access`.
    - Memanggil `GET /oauth/token/accessible-resources` saat callback untuk menyimpan daftar site (`cloudId`, `name`, `url`).
    - **Two-Step Fetch Wajib**:
      1. `POST /ex/jira/{cloudId}/rest/api/3/search/jql` dengan JQL `updated >= ... AND (assignee = currentUser() OR status CHANGED BY currentUser())` dan `fields: ["summary","status","issuetype","project","updated"]` (**dilarang** memakai `expand=changelog` di sini).
@@ -165,7 +165,7 @@ flowchart TD
 - **AC-8.3 (Vercel Setup & Deploy tanpa Bocor Nilai Env)**: *Given* mahasiswa menautkan akun Vercel Hobby dan melakukan perubahan env var `API_URL` lalu 1 production deployment (`READY`, durasi 2 menit → minimum 5 menit), *When* `VercelConnector` melakukan sync, *Then* aktivitas masuk ke kategori `Deployment` berbadge **`Vercel`** dan `raw_metadata` hanya memuat nama aksi/proyek/status tanpa nilai secret env var.
 - **AC-8.4 (Supabase DDL & Graceful Skip Project Paused)**: *Given* mahasiswa menautkan 2 proyek Supabase Free (`proj-aktif` dengan 1 migrasi baru dan `proj-idle` berstatus `INACTIVE`), *When* `SupabaseConnector` melakukan sync, *Then* migrasi pada `proj-aktif` masuk ke kategori `Deployment` berbadge **`Supabase`**, sedangkan `proj-idle` dilewati tanpa mengubah status akun menjadi `needs_relink`.
 - **AC-8.5 (Jira Cloud Two-Step Fetch, Worklog & Rotating Refresh Token)**: *Given* mahasiswa memindahkan tiket `PROJ-12` ke `In Progress` lalu mencatat worklog `45 menit` di Jira Cloud Free, *When* `JiraConnector` melakukan sync, *Then* sistem menjalankan two-step fetch (tanpa `expand=changelog` di search), menyimpan draf kategori `Perencanaan` berbadge **`Jira`** dengan durasi `45 menit` (`is_duration_estimated = false`), dan memperbarui *rotating refresh token* secara atomik.
-- **AC-8.6 (Zero Scraping & Zero Paid Plan Dependency)**: *Given* seluruh 7 platform berjalan pada akun gratis mahasiswa (`@gmail.com`, Zoom Basic via Calendar, Vercel Hobby, Supabase Free, Jira Free) dan mode Testing Google OAuth, *When* audit kode & dependency dijalankan, *Then* tidak terdapat dependensi Playwright/Puppeteer/scraper dan total biaya API developer adalah **\$0**.
+- **AC-8.6 (Zero Scraping & Zero Paid Plan Dependency)**: *Given* seluruh 7 platform berjalan pada akun gratis mahasiswa (`@gmail.com`, Zoom Basic via Calendar, Vercel Hobby, Supabase Free, Jira Free) dan mode Testing Google OAuth, *When* audit kode & dependency dijalankan, *Then* konektor produksi tidak menggunakan Playwright, Puppeteer atau scraper (Playwright hanya untuk pengujian lokal dan CI) dan total biaya API developer adalah **\$0**.
 
 ---
 

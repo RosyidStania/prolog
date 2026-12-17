@@ -9,7 +9,7 @@
 | **Dokumen Terkait** | [prd-v2.md](file:///c:/Users/Amru/OneDrive/文档/Projects/Competition/TECHCOMFEST2027/docs/prd-v2.md) · [architecture-v2.md](file:///c:/Users/Amru/OneDrive/文档/Projects/Competition/TECHCOMFEST2027/docs/architecture-v2.md) *(Dokumen v1 tetap dipertahankan di [BRD.md](file:///c:/Users/Amru/OneDrive/文档/Projects/Competition/TECHCOMFEST2027/docs/BRD.md), [PRD.md](file:///c:/Users/Amru/OneDrive/文档/Projects/Competition/TECHCOMFEST2027/docs/PRD.md), [ARCHITECTURE.md](file:///c:/Users/Amru/OneDrive/文档/Projects/Competition/TECHCOMFEST2027/docs/ARCHITECTURE.md))* |
 | **Konteks Kompetisi** | TECHCOMFEST 2027 — Web Application Competition · Sub-Tema 3: *Smart Lifestyle & Digital Wellbeing* (*UN SDG 3 — Good Health and Well-Being*) |
 | **Arsitektur & Hosting** | **Next.js 16 Fullstack (App Router, TypeScript)** · **Vercel (Hobby)** · **Supabase (PostgreSQL + Auth + RLS + `pg_cron`/`pg_net`)** · **Drizzle ORM** · **ExcelJS (`.xlsx`)** |
-| **Arah Desain UI** | **Calm Productivity & Data Dashboard** (*Arc UI Calm Motion + BoardUI Dashboard & DataTable* di atas **shadcn/ui (Base UI) + Tailwind CSS v4**) |
+| **Arah Desain UI** | **Calm Productivity & Data Dashboard** (*Arc UI Calm Motion + BoardUI Dashboard & DataTable* di atas **komponen Studio + Tailwind CSS v4**) |
 | **Target Pengguna In-App** | Single-Role: **Mahasiswa** (Multi-Provider, Multi-Akun dengan Isolasi Data Ketat via RLS + Server Guard) |
 | **Status Dokumen** | **v2.0 — Final Specification** *(Terverifikasi terhadap kelayakan API gratis 7 platform tanpa scraping & tanpa biaya integrasi developer)* |
 
@@ -69,7 +69,7 @@ Seluruh pilar keamanan dan kesejahteraan digital v1 tetap dikunci penuh:
 1. **Seluruh Fondasi v1.0** (`FR-01`–`FR-15`): Auth Opsi A, RLS + Guard, AES-256-GCM (Opsi 7a), Onboarding 3 langkah, GitHub Allowlist + Connector, Google Calendar & Drive Connector + `9route`, Estimasi Durasi Opsi 3b, Draf Hari Ini (Agregasi vs 1:1 + `A`/`E`/`X` + Manual ≤ 3 field), `DensitySignal` (Opsi 5a), Ringkasan Mingguan, Logbook DataTable + Custom Format Prodi + Export `.xlsx`, Retensi 90 hari.
 2. **Peningkatan `DriveConnector` untuk Google Docs & Sheets (`FR-16`)**:
    - Membedakan `mimeType` Google Docs (`application/vnd.google-apps.document`) dan Google Sheets (`application/vnd.google-apps.spreadsheet`).
-   - Memanggil `revisions.list` dengan scope `drive.metadata.readonly` (tetap \$0 pada mode *Testing* ≤ 100 *Test Users*) untuk mengambil daftar timestamp revisi dalam 1 hari, serta menyaring ketat **`lastModifyingUser.me === true`** agar suntingan rekan tim tidak tercatat sebagai kerja mahasiswa.
+   - Memanggil `revisions.list` dengan scope `drive.file` untuk Picker atau `drive.metadata.readonly` untuk folder (tetap \$0 pada mode *Testing* ≤ 100 *Test Users*) untuk mengambil daftar timestamp revisi dalam 1 hari, serta menyaring ketat **`lastModifyingUser.me === true`** agar suntingan rekan tim tidak tercatat sebagai kerja mahasiswa.
    - Menyertakan jalur migrasi resmi bebas CASA (**`drive.file` + Google Picker API**) dalam dokumentasi arsitektur apabila aplikasi dibuka untuk >100 pengguna publik.
 3. **Peningkatan `CalendarConnector` untuk Google Meet & Zoom (`FR-16`)**:
    - Mendeteksi platform rapat secara deterministik (`google_meet`, `zoom`, `other`) dari field `conferenceData`, `hangoutLink`, `location`, dan `description`.
@@ -85,7 +85,7 @@ Seluruh pilar keamanan dan kesejahteraan digital v1 tetap dikunci penuh:
    - Polling Management API v1 (`https://api.supabase.com/v1`): daftar project (`/projects`), riwayat **migrasi database** (`/projects/{ref}/database/migrations`), riwayat **Edge Functions** (`/projects/{ref}/functions`), serta log runtime/DDL Postgres (`CREATE`/`ALTER`/`DROP`/`POLICY`) pada jendela retensi 24 jam.
    - Filter proyek terpilih (`selected_supabase_project_refs[]`) dan penanganan anggun (*graceful skip*) bila proyek Free pengguna berstatus *paused* (> 7 hari tidak aktif).
 6. **Konektor Baru — Jira Cloud (`JiraConnector`, `FR-19`)**:
-   - Autentikasi via **Atlassian OAuth 2.0 (3LO)** (gratis di Atlassian Developer Console, tanpa CASA) dengan granular *read-only scopes* + `offline_access` dan *resource-restricted token* (`accessible-resources` → `cloudId`).
+   - Autentikasi via **Atlassian OAuth 2.0 (3LO)** (gratis di Atlassian Developer Console, tanpa CASA) dengan scope baca klasik `read:jira-work` dan `read:jira-user` + `offline_access` dan *resource-restricted token* (`accessible-resources` → `cloudId`).
    - *Two-step fetch* anti-limit: `POST /rest/api/3/search/jql` (tanpa `expand=changelog`) → `GET /issue/{key}/changelog` (filter `author.accountId === currentUser`, mencatat transisi status `fromString → toString`) + `GET /issue/{key}/worklog` (menggunakan `timeSpentSeconds` sebagai durasi eksplisit bila tersedia).
    - Filter site & project terpilih (`selected_jira_cloud_ids[]`, `selected_jira_project_keys[]`) serta penguncian atomik untuk *rotating refresh token* Atlassian.
 7. **Kategori Aktivitas Diperluas (4 → 6 Kategori)**:
@@ -153,7 +153,7 @@ Struktur tetap **5 layar mahasiswa** tanpa penambahan rute navigasi baru:
 ### 6.2 Kebutuhan Fungsional Baru & Diperluas (`FR-16`–`FR-20`)
 
 - **`FR-16` — Peningkatan Konektor Google Docs/Sheets (`revisions.list`) & Google Meet/Zoom (`Calendar Enrichment`)** *(Menggantikan/memperluas `FR-07` · P0)*
-  - **`DriveConnector` v2**: Untuk perubahan pada file ber-`mimeType` Google Docs atau Google Sheets yang masuk filter `selected_drive_folder_ids[]`, sistem memanggil `revisions.list` (`drive.metadata.readonly`), hanya mengambil `id, modifiedTime, lastModifyingUser(me)`, memfilter ketat **`lastModifyingUser.me === true`**, lalu meng-klaster timestamp revisi pada hari lokal yang sama memakai rumus Opsi 3b (`≤ 30 menit` → 1 sesi).
+  - **`DriveConnector` v2**: Untuk perubahan pada file ber-`mimeType` Google Docs atau Google Sheets yang dipilih di Picker atau masuk filter folder, sistem memanggil `revisions.list` dengan izin sesuai mode, hanya mengambil `id, modifiedTime, lastModifyingUser(me)`, memfilter ketat **`lastModifyingUser.me === true`**, lalu meng-klaster timestamp revisi pada hari lokal yang sama memakai rumus Opsi 3b (`≤ 30 menit` → 1 sesi).
   - **`CalendarConnector` v2**: Memindai `conferenceData`, `hangoutLink`, `location`, dan `description` untuk memberi label `meeting_platform` (`google_meet` | `zoom` | `other`), serta melewati event yang di-RSVP `declined` oleh mahasiswa.
 - **`FR-17` — Konektor Aktivitas Setup & Deploy Vercel (`VercelConnector`)** *(P1)*
   - Terhubung via Vercel OAuth / Access Token (gratis di **Vercel Hobby**).
@@ -166,7 +166,7 @@ Struktur tetap **5 layar mahasiswa** tanpa penambahan rute navigasi baru:
   - Mengingat retensi log Supabase Free hanya **24 jam**, scheduler cron memprioritaskan penarikan sinkronisasi `< 24 jam` agar tidak kehilangan jejak DDL. Project berstatus `INACTIVE` / *paused* (> 7 hari idle) dilewati anggun tanpa memicu error `needs_relink`.
   - Memetakan aktivitas ke `category = 'deployment'`, `source = 'supabase'`, unit agregasi `supabase:<project_ref>`.
 - **`FR-19` — Konektor Riwayat Issue & Worklog Jira Cloud (`JiraConnector`)** *(P1)*
-  - Terhubung via **Atlassian OAuth 2.0 (3LO)** (gratis, tanpa CASA) dengan granular scopes read-only + `offline_access` dan `accessible-resources` (`cloudId`).
+  - Terhubung via **Atlassian OAuth 2.0 (3LO)** (gratis, tanpa CASA) dengan scope baca klasik `read:jira-work` dan `read:jira-user` + `offline_access` dan `accessible-resources` (`cloudId`).
   - *Two-step fetch*: `POST /rest/api/3/search/jql` (`fields: ["summary","status","issuetype","project","updated"]`, tanpa `expand=changelog`) → `GET /issue/{key}/changelog` (filter `author.accountId === currentUser`) dan `GET /issue/{key}/worklog` (filter `author.accountId === currentUser`).
   - Jika worklog tersedia pada tanggal kerja terkait, gunakan durasi eksplisit `Math.round(timeSpentSeconds / 60)` (`is_duration_estimated = false`); jika tidak ada worklog, gunakan klaster Opsi 3b atas timestamp transisi changelog.
   - Memetakan aktivitas ke `category = 'planning'`, `source = 'jira'`, unit agregasi `jira:<cloud_id>:<issue_key>`.
@@ -179,7 +179,7 @@ Struktur tetap **5 layar mahasiswa** tanpa penambahan rute navigasi baru:
 
 ## 7. Kebutuhan Non-Fungsional (v2.0)
 
-- **NFR-01 s.d. NFR-04 (UI Calm Dashboard, Tipografi, Anti-Slop & WCAG 2.2 AA)**: Tetap mengunci shadcn/ui Base UI + Tailwind CSS v4 + Arc UI (OSS) + BoardUI (OSS) + 1 *tactile spring* Bencho + `tabular-nums`, tanpa AI/LLM, tanpa streak/sound/emoji. Badge kategori baru (`Deployment`, `Perencanaan`) dan badge platform (`Vercel`, `Supabase`, `Jira`, `Google Meet`, `Zoom`) wajib memenuhi rasio kontras **≥ 4.5:1** pada mode Light & Dark di `/dev/tokens`.
+- **NFR-01 s.d. NFR-04 (UI Calm Dashboard, Tipografi, Anti-Slop & WCAG 2.2 AA)**: Target awal menggunakan shadcn/ui Base UI, Arc UI, BoardUI dan Bencho. Implementasi memakai komponen Studio, Tailwind CSS v4 dan `tabular-nums`, tanpa AI/LLM, tanpa streak/sound/emoji. Badge kategori baru (`Deployment`, `Perencanaan`) dan badge platform (`Vercel`, `Supabase`, `Jira`, `Google Meet`, `Zoom`) wajib memenuhi rasio kontras **≥ 4.5:1** pada mode Light & Dark di `/dev/tokens`.
 - **NFR-05 (Keamanan, Enkripsi AES-256-GCM & Redaksi Log)**:
   - Tetap 7 kolom terenkripsi AES-256-GCM (`access_token`, `refresh_token`, `activities.title`, `draft_entries.{title,summary,impact_note}`, `reports.title`).
   - `redactSecrets()` diperluas untuk meredaksi pola token **Vercel**, **Supabase PAT (`sbp_`)**, **Atlassian 3LO JWT**, serta **Zoom OAuth token**.
@@ -197,7 +197,7 @@ Struktur tetap **5 layar mahasiswa** tanpa penambahan rute navigasi baru:
 | Platform | Jalur Resmi (\$0 Developer) | Data yang Diambil (Metadata-Only) | Jalan di Akun Gratis User? | Jalan sebagai Peserta / Non-Admin? | Batasan Kritis yang Ditangani Arsitektur |
 | :--- | :--- | :--- | :---: | :---: | :--- |
 | **GitHub** | REST API (`/commits`, `/pulls`, `/issues`, `/deployments`) | Pesan commit ≤ 140 char, PR/Issue title, status deploy | Ya | Ya (repo publik/kolaborator) | Opt-in eksplisit untuk repo privat & info persetujuan *Org Owner*. |
-| **Google Docs & Sheets** | Drive API v3 (`changes.list` + `revisions.list`, scope `drive.metadata.readonly`) | `fileId`, nama, `mimeType`, timestamp revisi `lastModifyingUser.me` | Ya | Ya (file dibagikan) | Coalescing revisi Google; mode Testing ≤ 100 user (\$0); jalur publik bebas CASA via `drive.file` + Picker. |
+| **Google Docs & Sheets** | Drive API v3 (`changes.list` + `revisions.list`, scope sesuai mode Picker atau folder) | `fileId`, nama, `mimeType`, timestamp revisi `lastModifyingUser.me` | Ya | Ya (file dibagikan) | Coalescing revisi Google; mode Testing ≤ 100 user (\$0); jalur publik bebas CASA via `drive.file` + Picker. |
 | **Google Meet** | Calendar API v3 (`events.list`, scope `calendar.readonly`) | Judul rapat, jadwal, `hangoutLink`/`conferenceData`, RSVP | Ya | Ya | Meet REST API v2 ditolak karena memblokir `@gmail.com` pribadi. |
 | **Zoom** | Calendar API v3 (`events.list`) [+ Opsional v2.1 Webhooks] | Deteksi URL `zoom.us` di kalender + durasi terjadwal | Ya (Basic+) | Ya (via Calendar) | Zoom Reports API ditolak karena wajib host Pro+; Webhooks hanya real-time & host-only. |
 | **Vercel** | REST API (`GET /v3/events` + `GET /v6/deployments`) | Setup events (project, domain, env key action) & riwayat deploy | Ya (Hobby) | Ya (member project) | Webhooks butuh Pro+; Audit Log butuh Enterprise; Hobby khusus non-komersial. |

@@ -81,7 +81,7 @@ function parseTimestampMs(raw: unknown): number | null {
     return Number.isFinite(raw) && raw > 0 ? raw : null;
   }
   if (typeof raw === "string" && raw.trim()) {
-    const parsed = Date.parse(raw.trim());
+    const parsed = /^\d{13}$/.test(raw.trim()) ? Number(raw) : Date.parse(raw.trim());
     return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
   }
   return null;
@@ -250,6 +250,7 @@ function asRecord(raw: unknown): Record<string, unknown> {
  * Strictly discards any environment variable secret values from `/v3/events`.
  */
 export async function fetchVercelActivities(opts: {
+  cursorToken?: string | null;
   accessToken: string;
   sourceConfig?: VercelSourceConfig | null;
   accountLabel: string;
@@ -259,10 +260,13 @@ export async function fetchVercelActivities(opts: {
 }): Promise<ConnectorResult> {
   const fetchImpl = opts.fetchImpl ?? fetch;
   const nowMs = opts.nowMs ?? Date.now();
-  const sinceMs =
+  type Page = { since: number; started: number; deployments: number | null; events: number | null };
+  const resume: Page | null = opts.cursorToken?.startsWith("vercel:")
+    ? JSON.parse(opts.cursorToken.slice(7)) : null;
+  const sinceMs = resume?.since ?? (
     typeof opts.sinceMs === "number" && Number.isFinite(opts.sinceMs)
       ? Math.max(0, Math.floor(opts.sinceMs))
-      : Math.max(0, nowMs - DEFAULT_LOOKBACK_MS);
+      : Math.max(0, nowMs - DEFAULT_LOOKBACK_MS));
   const accountLabel = opts.accountLabel.trim() || "Vercel";
 
   const rawTeamId = nonEmptyString(opts.sourceConfig?.team_id);
@@ -277,29 +281,39 @@ export async function fetchVercelActivities(opts: {
 
   const activities: NormalizedActivity[] = [];
 
-  // 1. Deployments (/v6/deployments)
-  const deploymentsUrl = new URL(VERCEL_DEPLOYMENTS_ENDPOINT);
-  deploymentsUrl.searchParams.set("since", String(sinceMs));
-  deploymentsUrl.searchParams.set("limit", "50");
-  if (teamId) {
-    deploymentsUrl.searchParams.set("teamId", teamId);
+  const started = resume?.started ?? nowMs;
+  async function readPage<T>(kind: "deployments" | "events", endpoint: string, limit: number) {
+    const until = resume?.[kind];
+    if (until === null) return { rows: [], next: null };
+    const url = new URL(endpoint);
+    url.searchParams.set("since", String(sinceMs));
+    url.searchParams.set("limit", String(limit));
+    if (teamId) url.searchParams.set("teamId", teamId);
+    if (until !== undefined) url.searchParams.set("until", String(until));
+    const res = await fetchBearerConnectorJson({
+      url: url.toString(), accessToken: opts.accessToken, provider: "vercel",
+      providerLabel: "Vercel", fetchImpl, nowMs,
+      errorPrefix: `Vercel ${kind} API gagal`, rateLimitBodyRe: VERCEL_403_RATE_LIMIT_RE,
+    });
+    const payload = asRecord(res.payload);
+    const rows = Array.isArray(res.payload) ? res.payload : payload[kind];
+    const pagination = asRecord(payload.pagination);
+    let next = pagination.next;
+    // Some event responses expose only the array. Re-read the timestamp
+    // boundary and rely on the activity ID upsert for duplicates.
+    if (!("next" in pagination) && Array.isArray(rows) && rows.length >= limit) {
+      const last = asRecord(rows[rows.length - 1]);
+      next = parseTimestampMs(last.createdAt ?? last.created);
+      if (next === null) throw new Error("Batas waktu halaman Vercel tidak tersedia.");
+    }
+    if (next != null && (!Number.isFinite(Number(next)) || (until !== undefined && Number(next) >= until))) {
+      throw new Error("Cursor Vercel tidak maju.");
+    }
+    return { rows: (Array.isArray(rows) ? rows : []) as T[], next: next == null ? null : Number(next) };
   }
-
-  const deployRes = await fetchBearerConnectorJson({
-    url: deploymentsUrl.toString(),
-    accessToken: opts.accessToken,
-    provider: "vercel",
-    providerLabel: "Vercel",
-    fetchImpl,
-    nowMs,
-    errorPrefix: "Vercel deployments API gagal",
-    rateLimitBodyRe: VERCEL_403_RATE_LIMIT_RE,
-  });
-
-  const deployPayload = asRecord(deployRes.payload);
-  const rawDeployments = Array.isArray(deployPayload.deployments)
-    ? (deployPayload.deployments as RawVercelDeployment[])
-    : [];
+  const { rows: rawDeployments, next: deployments } =
+    await readPage<RawVercelDeployment>("deployments", VERCEL_DEPLOYMENTS_ENDPOINT, 50);
+  let events: number | null = null;
 
   for (const raw of rawDeployments) {
     if (!raw || typeof raw !== "object") continue;
@@ -366,28 +380,9 @@ export async function fetchVercelActivities(opts: {
 
   // 2. Setup events (/v3/events) — strictly metadata-only, zero env secret values
   if (opts.sourceConfig?.include_setup_events !== false) {
-    const eventsUrl = new URL(VERCEL_EVENTS_ENDPOINT);
-    eventsUrl.searchParams.set("since", String(sinceMs));
-    eventsUrl.searchParams.set("limit", "100");
-    if (teamId) {
-      eventsUrl.searchParams.set("teamId", teamId);
-    }
-
-    const eventsRes = await fetchBearerConnectorJson({
-      url: eventsUrl.toString(),
-      accessToken: opts.accessToken,
-      provider: "vercel",
-      providerLabel: "Vercel",
-      fetchImpl,
-      nowMs,
-      errorPrefix: "Vercel events API gagal",
-      rateLimitBodyRe: VERCEL_403_RATE_LIMIT_RE,
-    });
-
-    const eventsPayload = asRecord(eventsRes.payload);
-    const rawEvents = Array.isArray(eventsPayload.events)
-      ? (eventsPayload.events as RawVercelEvent[])
-      : [];
+    const page = await readPage<RawVercelEvent>("events", VERCEL_EVENTS_ENDPOINT, 100);
+    events = page.next;
+    const rawEvents = page.rows;
 
     for (const raw of rawEvents) {
       if (!raw || typeof raw !== "object") continue;
@@ -465,6 +460,8 @@ export async function fetchVercelActivities(opts: {
   return {
     activities,
     removedExternalIds: [],
-    nextCursor: new Date(nowMs).toISOString(),
+    nextCursor: deployments !== null || events !== null
+      ? "vercel:" + JSON.stringify({ started, since: sinceMs, deployments, events })
+      : new Date(started).toISOString(),
   };
 }

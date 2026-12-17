@@ -188,6 +188,7 @@ function normalizeConfig(
 }
 
 interface GoogleSourcesApiPayload {
+  folderAccess?: boolean;
   calendars?: GoogleCalendarChoice[];
   folders?: GoogleFolderChoice[];
   calendarError?: string | null;
@@ -197,7 +198,6 @@ interface GoogleSourcesApiPayload {
 
 async function fetchGoogleSourcesPayload(accountId: string): Promise<{
   ok: boolean;
-  status: number;
   data: GoogleSourcesApiPayload;
 }> {
   const res = await fetch(
@@ -205,7 +205,7 @@ async function fetchGoogleSourcesPayload(accountId: string): Promise<{
     { cache: "no-store" }
   );
   const data = (await res.json().catch(() => ({}))) as GoogleSourcesApiPayload;
-  return { ok: res.ok, status: res.status, data };
+  return { ok: res.ok, data };
 }
 
 /**
@@ -257,6 +257,8 @@ export function GoogleSourceRoutingPanel({
   }
 
   const [calendars, setCalendars] = useState<GoogleCalendarChoice[]>([]);
+  const pickerEnabled = !!process.env.NEXT_PUBLIC_GOOGLE_API_KEY?.trim();
+  const [folderAccess, setFolderAccess] = useState(false);
   const [folders, setFolders] = useState<GoogleFolderChoice[]>([]);
   const [loadingSources, setLoadingSources] = useState(false);
   const [sourcesLoaded, setSourcesLoaded] = useState(false);
@@ -267,19 +269,12 @@ export function GoogleSourceRoutingPanel({
   const [saving, setSaving] = useState(false);
 
   const applySourcesResult = useCallback(
-    (ok: boolean, status: number, data: GoogleSourcesApiPayload) => {
-      if (status === 404) {
-        setCalendars([]);
-        setFolders([]);
-        setCalendarError(null);
-        setFolderError(null);
-        setSourcesLoaded(true);
-        return;
-      }
+    (ok: boolean, data: GoogleSourcesApiPayload) => {
       if (!ok) {
         setLoadError(data.error ?? "Gagal memuat daftar kalender dan folder.");
         return;
       }
+      setFolderAccess(data.folderAccess === true);
       setCalendars(data.calendars ?? []);
       setFolders(data.folders ?? []);
       setCalendarError(data.calendarError ?? null);
@@ -293,8 +288,8 @@ export function GoogleSourceRoutingPanel({
     setLoadingSources(true);
     setLoadError(null);
     try {
-      const { ok, status, data } = await fetchGoogleSourcesPayload(accountId);
-      applySourcesResult(ok, status, data);
+      const { ok, data } = await fetchGoogleSourcesPayload(accountId);
+      applySourcesResult(ok, data);
     } catch {
       setLoadError("Tidak dapat terhubung ke server.");
     } finally {
@@ -314,9 +309,9 @@ export function GoogleSourceRoutingPanel({
       setLoadingSources(true);
       setLoadError(null);
       try {
-        const { ok, status, data } = await fetchGoogleSourcesPayload(accountId);
+        const { ok, data } = await fetchGoogleSourcesPayload(accountId);
         if (!cancelled) {
-          applySourcesResult(ok, status, data);
+          applySourcesResult(ok, data);
         }
       } catch {
         if (!cancelled) {
@@ -431,6 +426,10 @@ export function GoogleSourceRoutingPanel({
       const normalizedCalendars = commitCalendarIdsInput();
       const normalizedFolders = commitFolderIdsInput();
       const nextFileIds = opts?.selectedDriveFileIds ?? selectedFileIds;
+      if (driveEnabled && !nextFileIds.length && !folderAccess) {
+        toast.error("Pilih berkas Drive atau nonaktifkan Drive untuk menyimpan kalender.");
+        return;
+      }
       const res = await fetch("/api/linked-accounts", {
         method: "PATCH",
         headers: { "content-type": "application/json" },
@@ -524,7 +523,11 @@ export function GoogleSourceRoutingPanel({
           }
           const mergedIds = Array.from(
             new Set([...selectedFileIds, ...picked.map((doc) => doc.id.trim())])
-          ).slice(0, 100);
+          );
+          if (mergedIds.length > 100) {
+            toast.error("Pilih maksimal 100 berkas per akun.");
+            return;
+          }
           setPickedFileLabels((prev) => {
             const next = { ...prev };
             for (const doc of picked) {
@@ -572,9 +575,8 @@ export function GoogleSourceRoutingPanel({
               <span>Google Calendar (Jadwal Rapat)</span>
             </span>
             <span className="block text-xs text-muted-foreground mt-0.5 leading-relaxed">
-              Mencatat jadwal pertemuan dan rapat kerja harian. Google Meet dan
-              Zoom dideteksi otomatis dari metadata tautan kalender tanpa
-              membaca deskripsi atau lokasi rapat.
+              Durasi Google Meet dan Zoom mengikuti jadwal kalender. Prolog
+              memeriksa tautan rapat tanpa menyimpan deskripsi atau lokasi.
             </span>
           </div>
         </label>
@@ -712,89 +714,102 @@ export function GoogleSourceRoutingPanel({
 
         {driveEnabled && (
           <div className="space-y-3 border-t border-border pt-3">
-            {/* Google Picker API (drive.file) */}
-            <div className="space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] font-medium uppercase tracking-wider text-text-secondary">
-                  File Google Docs / Sheets terpilih
-                </span>
-                <button
-                  type="button"
-                  disabled={openingPicker || saving}
-                  onClick={() => void handleOpenGooglePicker()}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
-                >
-                  {openingPicker ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                  <span>
-                    {openingPicker
-                      ? "Membuka Picker..."
-                      : "Pilih Dokumen via Google Picker"}
-                  </span>
-                </button>
+            {!pickerEnabled && !folderAccess && (
+              <div className="space-y-2 text-xs text-muted-foreground">
+                <p>Google Picker belum dikonfigurasi. Kalender tetap dapat digunakan.</p>
+                {process.env.NODE_ENV === "development" && (
+                  <>
+                    <p>Untuk uji lokal, Google dapat memberi Prolog izin membaca metadata semua berkas Drive. Pilih akun yang sama, lalu atur folder setelah kembali.</p>
+                    <a className="inline-flex min-h-11 items-center underline"
+                      href={`/api/oauth/google/connect?scope=drive-metadata&next=${compact ? "/onboarding" : "/settings/internship?tab=integrations"}`}>
+                      Taut ulang dengan izin metadata Drive
+                    </a>
+                  </>
+                )}
               </div>
-
-              {selectedFileIds.length > 0 ? (
-                <div className="space-y-2">
-                  <ul className="max-h-48 divide-y divide-border overflow-y-auto rounded-md border border-border bg-background">
-                    {selectedFileIds.map((fileId) => (
-                      <li
-                        key={fileId}
-                        className="flex min-h-[44px] items-center justify-between gap-2 px-3 py-1.5 text-xs"
-                      >
-                        <div className="min-w-0 flex-1">
-                          {pickedFileLabels[fileId] ? (
-                            <p className="truncate font-medium text-foreground">
-                              {pickedFileLabels[fileId]}
-                            </p>
-                          ) : null}
-                          <p className="truncate font-mono text-[11px] text-muted-foreground">
-                            {fileId}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          aria-label={`Hapus file ${pickedFileLabels[fileId] ?? fileId}`}
-                          onClick={() =>
-                            setSelectedFileIds((prev) =>
-                              prev.filter((id) => id !== fileId)
-                            )
-                          }
-                          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs text-muted-foreground">
-                      Hanya {selectedFileIds.length} dokumen terpilih yang dipantau revisinya (scope{" "}
-                      <span className="font-mono">drive.file</span>).
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedFileIds([])}
-                      className="inline-flex min-h-[44px] shrink-0 items-center rounded-md px-2 text-xs font-medium text-text-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-                    >
-                      Kosongkan
-                    </button>
-                  </div>
+            )}
+            {(pickerEnabled || selectedFileIds.length > 0) && (
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium uppercase tracking-wider text-text-secondary">
+                    File Google Docs / Sheets terpilih
+                  </span>
+                  <button
+                    type="button"
+                    disabled={!pickerEnabled || openingPicker || saving}
+                    onClick={() => void handleOpenGooglePicker()}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer"
+                  >
+                    {openingPicker ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    <span>
+                      {openingPicker
+                        ? "Membuka Picker..."
+                        : "Pilih Dokumen via Google Picker"}
+                    </span>
+                  </button>
                 </div>
-              ) : (
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  Gunakan tombol Google Picker di atas untuk memilih Google Docs
-                  atau Google Sheets agar Prolog mendapat izin akses metadata
-                  per-berkas secara aman.
-                </p>
-              )}
-            </div>
 
-            {/* Legacy Folder Filter (Testing / drive.metadata.readonly) */}
-            {(folders.length > 0 || selectedFolderIds.length > 0 || !compact) && (
+                {selectedFileIds.length > 0 ? (
+                  <div className="space-y-2">
+                    <ul className="max-h-48 divide-y divide-border overflow-y-auto rounded-md border border-border bg-background">
+                      {selectedFileIds.map((fileId) => (
+                        <li
+                          key={fileId}
+                          className="flex min-h-[44px] items-center justify-between gap-2 px-3 py-1.5 text-xs"
+                        >
+                          <div className="min-w-0 flex-1">
+                            {pickedFileLabels[fileId] ? (
+                              <p className="truncate font-medium text-foreground">
+                                {pickedFileLabels[fileId]}
+                              </p>
+                            ) : null}
+                            <p className="truncate font-mono text-[11px] text-muted-foreground">
+                              {fileId}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            aria-label={`Hapus file ${pickedFileLabels[fileId] ?? fileId}`}
+                            onClick={() =>
+                              setSelectedFileIds((prev) =>
+                                prev.filter((id) => id !== fileId)
+                              )
+                            }
+                            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs text-muted-foreground">
+                        Hanya {selectedFileIds.length} dokumen terpilih yang dipantau revisinya (scope{" "}
+                        <span className="font-mono">drive.file</span>).
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedFileIds([])}
+                        className="inline-flex min-h-[44px] shrink-0 items-center rounded-md px-2 text-xs font-medium text-text-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                      >
+                        Kosongkan
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    Gunakan tombol Google Picker di atas untuk memilih Google Docs
+                    atau Google Sheets agar Prolog mendapat izin akses metadata
+                    per-berkas secara aman.
+                  </p>
+                )}
+              </div>
+            )}
+            {folderAccess && selectedFileIds.length === 0 && (
               <details
                 open={folders.length > 0 || selectedFolderIds.length > 0}
                 className="group border-t border-border pt-2.5"
@@ -805,8 +820,7 @@ export function GoogleSourceRoutingPanel({
                     aria-hidden="true"
                   />
                   <span>
-                    Filter folder Drive legacy (opsional,{" "}
-                    {selectedFolderIds.length} dipilih)
+                    Folder Drive ({selectedFolderIds.length} dipilih)
                   </span>
                 </summary>
                 <div className="mt-2 space-y-2.5">
@@ -820,11 +834,15 @@ export function GoogleSourceRoutingPanel({
                         onClick={() => updateSelectedFolderIds([])}
                         className="inline-flex min-h-[44px] items-center rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                       >
-                        Pilih semua ({selectedFolderIds.length})
+                        Hapus filter
                       </button>
                     )}
                   </div>
 
+                  <p className="text-xs text-muted-foreground">
+                    Tanpa filter, semua folder dipantau. Sinkronisasi pertama
+                    menetapkan waktu awal. Perubahan berikutnya masuk ke draf.
+                  </p>
                   {folders.length > 5 && (
                     <input
                       type="search"

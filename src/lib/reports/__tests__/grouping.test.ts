@@ -61,7 +61,7 @@ describe("DEFAULT_EXPORT_TEMPLATE & wrapped template resolution", () => {
       "Coding, Rapat, Dokumen"
     );
     expect(resolveTemplateCellValue("{{sumber}}", wrapped, customMap)).toBe(
-      "GitHub, Calendar, Drive"
+      "GitHub, Calendar, Google Drive"
     );
   });
 });

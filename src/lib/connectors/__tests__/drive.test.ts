@@ -89,8 +89,11 @@ describe("Google Drive Metadata Connector (TC-S2-05, AC-8.1)", () => {
         }
 
         if (url.pathname.endsWith("/revisions")) {
-          // Empty coalesced revisions -> falls back to file.modifiedTime
-          return new Response(JSON.stringify({ revisions: [] }), {
+          return new Response(JSON.stringify({ revisions: [{
+            id: "r1",
+            modifiedTime: "2026-12-01T10:58:00Z",
+            lastModifyingUser: { me: true },
+          }] }), {
             status: 200,
             headers: { "content-type": "application/json" },
           });
@@ -122,7 +125,7 @@ describe("Google Drive Metadata Connector (TC-S2-05, AC-8.1)", () => {
     expect(result.removedExternalIds).toEqual(["drive:file-trashed-2"]);
     expect(result.activities).toHaveLength(2);
 
-    const doc = result.activities.find((a) => a.externalId === "drive:file-doc-1");
+    const doc = result.activities.find((a) => a.externalId === "drive:file-doc-1:rev:r1");
     expect(doc?.source).toBe("drive");
     expect(doc?.category).toBe("document");
     expect(doc?.title).toBe("Laporan Mingguan 1");
@@ -130,10 +133,10 @@ describe("Google Drive Metadata Connector (TC-S2-05, AC-8.1)", () => {
       "https://docs.google.com/document/d/file-doc-1/edit"
     );
     expect(doc?.metadata).toEqual({
-      kind: "file",
+      kind: "revision",
+      revision_id: "r1",
       file_id: "file-doc-1",
       fileId: "file-doc-1",
-      name: "Laporan Mingguan 1",
       mime_type: "application/vnd.google-apps.document",
       mimeType: "application/vnd.google-apps.document",
       doc_kind: "google_docs",
@@ -255,6 +258,32 @@ describe("Google Drive Metadata Connector (TC-S2-05, AC-8.1)", () => {
     expect(result.nextCursor).toBe("drive-next-page-11");
   });
 
+  it("preserves the original revision window across bounded change batches", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/revisions")) {
+        return Response.json({ revisions: [{
+          id: "verified", modifiedTime: "2026-12-05T10:30:00Z", lastModifyingUser: { me: true },
+        }] });
+      }
+      const page = url.searchParams.get("pageToken");
+      expect(url.searchParams.get("pageSize")).toBe("1");
+      return Response.json({
+        ...(page === "first" ? { nextPageToken: "second" } : { newStartPageToken: "done" }),
+        changes: [{ file: { id: page, mimeType: "application/vnd.google-apps.document" } }],
+      });
+    });
+    const opts = { accessToken: "mock", maxRevisionFileCalls: 1, fetchImpl };
+    const first = await fetchDriveActivities({
+      ...opts, cursorToken: "first", sinceIso: "2026-12-05T10:00:00Z",
+    });
+    const second = await fetchDriveActivities({
+      ...opts, cursorToken: first.nextCursor, sinceIso: "2026-12-05T11:00:00Z",
+    });
+    expect(second.activities.map((a) => a.externalId)).toEqual(["drive:second:rev:verified"]);
+    expect(second.nextCursor).toBe("done");
+  });
+
   it("AC-8.1: filters Google Sheets revisions strictly by lastModifyingUser.me === true and never downloads file contents", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input) => {
       const url = new URL(String(input));
@@ -346,7 +375,7 @@ describe("Google Drive Metadata Connector (TC-S2-05, AC-8.1)", () => {
     expect(revCall).toBeDefined();
     expect(revCall).toContain("pageSize=200");
     expect(revCall).toContain(
-      "fields=nextPageToken%2Crevisions%28id%2CmodifiedTime%2ClastModifyingUser%28displayName%2CemailAddress%2Cme%29%29"
+      "fields=nextPageToken%2Crevisions%28id%2CmodifiedTime%2ClastModifyingUser%28me%29%29"
     );
 
     expect(result.activities).toHaveLength(2);
@@ -362,7 +391,6 @@ describe("Google Drive Metadata Connector (TC-S2-05, AC-8.1)", () => {
       kind: "revision",
       file_id: "sheet-1",
       fileId: "sheet-1",
-      name: "Sprint Velocity Sheet",
       mime_type: "application/vnd.google-apps.spreadsheet",
       mimeType: "application/vnd.google-apps.spreadsheet",
       doc_kind: "google_sheets",
@@ -375,7 +403,7 @@ describe("Google Drive Metadata Connector (TC-S2-05, AC-8.1)", () => {
     });
   });
 
-  it("emits 0 activities for teammate-only Docs revisions (no modifiedTime fallback), falls back only on empty revisions or binary files", async () => {
+  it("skips teammate-only and empty Docs revisions while keeping binary file metadata", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input) => {
       const url = new URL(String(input));
       if (url.pathname === "/drive/v3/changes") {
@@ -478,16 +506,9 @@ describe("Google Drive Metadata Connector (TC-S2-05, AC-8.1)", () => {
     expect(calledUrls.some((u) => u.includes("doc-outside-folder/revisions"))).toBe(false);
 
     expect(result.activities.map((a) => a.externalId)).toEqual([
-      "drive:doc-coalesced",
       "drive:pdf-binary",
     ]);
     expect(result.activities[0].metadata).toMatchObject({
-      kind: "file",
-      file_id: "doc-coalesced",
-      doc_kind: "google_docs",
-      parents: ["folder-1"],
-    });
-    expect(result.activities[1].metadata).toMatchObject({
       kind: "file",
       file_id: "pdf-binary",
       doc_kind: "other",
@@ -573,7 +594,6 @@ describe("Google Drive Metadata Connector (TC-S2-05, AC-8.1)", () => {
 
     expect(result.activities.map((a) => a.externalId)).toEqual([
       "drive:doc-paged:rev:new-rev",
-      "drive:doc-budget-fallback",
     ]);
 
     const rev401Fetch = vi.fn<typeof fetch>().mockImplementation(async (input) => {
@@ -647,7 +667,7 @@ describe("Google Drive Metadata Connector (TC-S2-05, AC-8.1)", () => {
     });
   });
 
-  it("skips 403/404 revisions.list responses gracefully, throws ConnectorRateLimitError on 403 rateLimitExceeded, and falls back to file.modifiedTime when revisions pagination truncates at MAX_REVISION_PAGES", async () => {
+  it("skips 403/404 revisions.list responses gracefully, throws ConnectorRateLimitError on 403 rateLimitExceeded, and skips unverified edits at MAX_REVISION_PAGES", async () => {
     // 1. 403 insufficientFilePermissions and 404 on shared/deleted files skip cleanly and advance nextCursor
     const skipInaccessibleFetch = vi
       .fn<typeof fetch>()
@@ -844,15 +864,20 @@ describe("Google Drive Metadata Connector (TC-S2-05, AC-8.1)", () => {
       fetchImpl: truncatedFetch,
     });
     expect(revPagesFetched).toBe(10);
-    expect(truncatedResult.nextCursor).toBe("c-after-truncated");
-    expect(truncatedResult.activities).toHaveLength(1);
-    expect(truncatedResult.activities[0]?.externalId).toBe("drive:doc-huge");
-    expect(truncatedResult.activities[0]?.metadata).toMatchObject({
-      kind: "file",
-      file_id: "doc-huge",
-      doc_kind: "google_docs",
-      modifiedTime: "2026-12-07T15:30:00Z",
+    expect(truncatedResult.nextCursor).toContain("rev-page-11");
+    const resumed = await fetchDriveActivities({
+      accessToken: "mock", cursorToken: truncatedResult.nextCursor,
+      sinceIso: "2026-12-08T00:00:00Z",
+      fetchImpl: async (input) => {
+        const url = new URL(String(input));
+        if (url.pathname.endsWith("/changes")) return truncatedFetch(input);
+        expect(url.searchParams.get("pageToken")).toBe("rev-page-11");
+        return Response.json({ revisions: [{ id: "mine", modifiedTime: "2026-12-07T15:00:00Z", lastModifyingUser: { me: true } }] });
+      },
     });
+    expect(resumed.nextCursor).toBe("c-after-truncated");
+    expect(resumed.activities[0].externalId).toBe("drive:doc-huge:rev:mine");
+    expect(truncatedResult.activities).toEqual([]);
   });
 
   it("supports drive.file Picker mode via selectedDriveFileIds: polls revisions, skips 403/404 gracefully, detects trashed files, and switches back to startPageToken cleanly", async () => {

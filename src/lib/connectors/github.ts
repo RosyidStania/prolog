@@ -50,6 +50,9 @@ function computeRawRateLimitWaitMs(
   const retryAfter = response.headers.get("retry-after");
   if (retryAfter) {
     const seconds = Number(retryAfter);
+    if (!Number.isFinite(seconds) && Number.isFinite(Date.parse(retryAfter))) {
+      return Math.max(0, Date.parse(retryAfter) - nowMs);
+    }
     if (Number.isFinite(seconds) && seconds >= 0) {
       return Math.round(seconds * 1_000);
     }

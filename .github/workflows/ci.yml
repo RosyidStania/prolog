@@ -35,7 +35,10 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/prolog_test
           DIRECT_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/prolog_test
-      - run: npm run test
+      - run: npm run db:check
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/prolog_test
+      - run: npm run test:coverage
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/prolog_test
           DIRECT_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/prolog_test

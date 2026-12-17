@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { and, eq, or, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { activities, getDb, linkedAccounts, users } from "@/db";
@@ -149,9 +149,7 @@ export async function POST(request: NextRequest) {
   }
 
   const db = getDb();
-  const hostMatchers = [];
-  if (hostId) hostMatchers.push(eq(linkedAccounts.providerUserId, hostId));
-  if (hostEmail) hostMatchers.push(eq(linkedAccounts.accountLabel, hostEmail));
+
 
   const [account] = await db
     .select({
@@ -166,7 +164,7 @@ export async function POST(request: NextRequest) {
       and(
         eq(linkedAccounts.provider, "zoom"),
         eq(linkedAccounts.status, "connected"),
-        hostMatchers.length === 1 ? hostMatchers[0] : or(...hostMatchers)
+        hostId ? eq(linkedAccounts.providerUserId, hostId) : eq(linkedAccounts.accountLabel, hostEmail!)
       )
     )
     .limit(1);
@@ -234,6 +232,7 @@ export async function POST(request: NextRequest) {
   }
 
   const rawMetadata: Record<string, unknown> = {
+    created_via: "zoom_webhook",
     meeting_id: meetingId,
     meeting_platform: "zoom",
     event,
@@ -275,7 +274,7 @@ export async function POST(request: NextRequest) {
         endedAt,
         durationMinutes: sql`CASE WHEN ${activities.draftEntryId} IS NULL OR EXISTS (SELECT 1 FROM draft_entries d WHERE d.id = ${activities.draftEntryId} AND d.status = 'pending') THEN excluded.duration_minutes ELSE ${activities.durationMinutes} END`,
         isDurationEstimated: sql`CASE WHEN ${activities.draftEntryId} IS NULL OR EXISTS (SELECT 1 FROM draft_entries d WHERE d.id = ${activities.draftEntryId} AND d.status = 'pending') THEN excluded.is_duration_estimated ELSE ${activities.isDurationEstimated} END`,
-        rawMetadata,
+        rawMetadata: sql`CASE WHEN ${activities.prunedAt} IS NULL THEN excluded.raw_metadata ELSE ${activities.rawMetadata} END`,
         updatedAt: now,
       },
     });

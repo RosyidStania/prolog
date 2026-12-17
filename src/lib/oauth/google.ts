@@ -7,6 +7,8 @@ import {
 } from "@/db";
 import { decryptToken, encryptToken, redactSensitiveTokens } from "@/lib/crypto";
 
+export const DRIVE_METADATA_SCOPE = "https://www.googleapis.com/auth/drive.metadata.readonly";
+
 export const GOOGLE_INITIAL_SCOPES = [
   "openid",
   "email",
@@ -123,6 +125,7 @@ export function assertGoogleOAuthConfigured(opts?: {
 export function buildGoogleAuthorizeUrl(params: {
   state: string;
   includeExportScopes?: boolean;
+  requestDriveMetadata?: boolean;
   clientId?: string;
   redirectUri?: string;
 }): string {
@@ -142,7 +145,10 @@ export function buildGoogleAuthorizeUrl(params: {
   url.searchParams.set("access_type", "offline");
   url.searchParams.set("prompt", "consent");
   url.searchParams.set("include_granted_scopes", "true");
-  url.searchParams.set("scope", scopes.join(" "));
+  const requestedScopes = params.requestDriveMetadata
+    ? [...scopes.filter((scope) => !scope.endsWith("/drive.file")), DRIVE_METADATA_SCOPE]
+    : scopes;
+  url.searchParams.set("scope", requestedScopes.join(" "));
   url.searchParams.set("state", params.state);
   return url.toString();
 }

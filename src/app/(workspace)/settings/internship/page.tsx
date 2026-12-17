@@ -11,6 +11,7 @@ import {
   JiraIcon,
   SupabaseIcon,
   VercelIcon,
+  ZoomIcon,
 } from "@/components/provider-icons";
 import {
   PatConnectCard,
@@ -100,6 +101,42 @@ function renderAccountStatusBadge(isRelink: boolean) {
   );
 }
 
+const extraProviders = [
+  {
+    provider: "vercel" as const,
+    title: "Vercel",
+    description:
+      "Pantau status deployment READY dan event setup build tanpa nilai environment variable.",
+    Icon: VercelIcon,
+    supportsPat: true,
+  },
+  {
+    provider: "supabase" as const,
+    title: "Supabase",
+    description:
+      "Mengambil riwayat migrasi DB, Edge Functions, dan log DDL dalam 24 jam terakhir.",
+    Icon: SupabaseIcon,
+    supportsPat: true,
+  },
+  {
+    provider: "jira" as const,
+    title: "Jira Cloud",
+    description:
+      "Mendukung Jira Cloud (*.atlassian.net) untuk status transisi dan worklog pribadi.",
+    Icon: JiraIcon,
+    supportsPat: false,
+  },
+] as const;
+
+const integrations = [
+  { provider: "github", title: "GitHub", Icon: GitHubIcon },
+  { provider: "google", title: "Google", Icon: GoogleIcon },
+  ...extraProviders,
+  { provider: "zoom", title: "Zoom", Icon: ZoomIcon },
+] as const;
+
+type Integration = (typeof integrations)[number]["provider"];
+
 function SettingsContent() {
   const searchParams = useSearchParams();
   const callbackState = resolveOAuthCallbackState(searchParams);
@@ -110,8 +147,12 @@ function SettingsContent() {
     () => callbackState.initialSettingsTab
   );
 
+  const initialProvider = callbackState.notices[0]?.provider ?? "github";
+  const [activeProvider, setActiveProvider] = useState<Integration>(initialProvider);
+
   if (prevTabSignal !== tabSignal) {
     setPrevTabSignal(tabSignal);
+    setActiveProvider(initialProvider);
     setActiveTab(callbackState.initialSettingsTab);
   }
 
@@ -454,16 +495,24 @@ function SettingsContent() {
     }
   }
 
-  const visibleAccounts = useMemo(
-    () => [...githubAccounts, ...googleAccounts],
-    [githubAccounts, googleAccounts]
-  );
-
-  const needsRelinkCount = useMemo(
-    () => visibleAccounts.filter((a) => a.status === "needs_relink").length,
-    [visibleAccounts]
-  );
-  const anyNeedsRelink = needsRelinkCount > 0;
+  const accountsByProvider = {
+    github: githubAccounts,
+    google: googleAccounts,
+    ...extraProviderAccounts,
+    zoom: accounts.filter(a => a.provider === "zoom" && !pendingUnlinkById[a.id]),
+  };
+  const choices = integrations.map((item) => {
+    const list = accountsByProvider[item.provider];
+    const needsRelink = list.some((account) => account.status === "needs_relink");
+    const connected = list.filter((account) => account.status === "connected").length;
+    const status = needsRelink
+      ? "Tautkan ulang"
+      : connected > 0
+        ? `${connected} akun`
+        : "Belum terhubung";
+    return { ...item, status, needsRelink };
+  });
+  const anyNeedsRelink = choices.some((item) => item.needsRelink);
 
   return (
     <div className="space-y-6">
@@ -678,9 +727,43 @@ function SettingsContent() {
           id="panel-integrations"
           role="tabpanel"
           aria-labelledby="tab-integrations"
-          className="grid gap-6"
+          className="@container grid min-w-0 grid-cols-1 gap-4"
         >
-          {callbackState.notices.map((notice) => (
+          <div
+            role="group"
+            aria-label="Pilih aplikasi"
+            className="hidden grid-cols-6 gap-1 rounded-lg border border-border bg-surface-subtle p-1 @min-[700px]:grid"
+          >
+            {choices.map(({ provider, title, Icon, status, needsRelink }) => (
+              <button
+                key={provider}
+                type="button"
+                aria-pressed={activeProvider === provider}
+                onClick={() => setActiveProvider(provider)}
+                className="flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-md border border-transparent text-left hover:bg-muted aria-pressed:border-border aria-pressed:bg-card focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Icon className="size-5 shrink-0" />
+                <span>
+                  <span className="block text-sm font-medium">{title}</span>
+                  <span className={cn("block text-xs", needsRelink ? "text-destructive" : "text-muted-foreground")}>
+                    {status}
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+          <select
+            aria-label="Pilih aplikasi"
+            className="min-h-11 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground @min-[700px]:hidden"
+            value={activeProvider}
+            onChange={(event) => setActiveProvider(event.target.value as Integration)}
+          >
+            {choices.map(({ provider, title, status }) => (
+              <option key={provider} value={provider}>{title} · {status}</option>
+            ))}
+          </select>
+
+          {callbackState.notices.filter((notice) => notice.provider === activeProvider).map((notice) => (
             <div
               key={`${notice.provider}-${notice.status}`}
               role={notice.role}
@@ -696,7 +779,10 @@ function SettingsContent() {
           ))}
 
           {/* Multi-Account GitHub & Repository Allowlist Card */}
-          <div className="rounded-xl border border-border bg-surface-subtle p-5 sm:p-6 space-y-5">
+          <div
+            hidden={activeProvider !== "github"}
+            className="min-w-0 rounded-xl border border-border bg-surface-subtle p-5 sm:p-6 space-y-5"
+          >
             <div className="flex flex-col gap-4 border-b border-border pb-4 sm:flex-row sm:items-start sm:justify-between">
               <div className="flex items-start gap-3">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-foreground">
@@ -913,7 +999,10 @@ function SettingsContent() {
           </div>
 
           {/* Multi-Account Google Calendar & Google Drive Card */}
-          <div className="rounded-xl border border-border bg-surface-subtle p-5 sm:p-6 space-y-5">
+          <div
+            hidden={activeProvider !== "google"}
+            className="min-w-0 rounded-xl border border-border bg-surface-subtle p-5 sm:p-6 space-y-5"
+          >
             <div className="flex flex-col gap-4 border-b border-border pb-4 sm:flex-row sm:items-start sm:justify-between">
               <div className="flex items-start gap-3">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-card">
@@ -1015,41 +1104,38 @@ function SettingsContent() {
             )}
           </div>
 
+          <section hidden={activeProvider !== "zoom"} className="space-y-4 rounded-xl border border-border bg-surface-subtle p-5">
+            <h2 className="font-semibold">Zoom Host</h2>
+            <p className="text-sm text-muted-foreground">
+              Catat rapat yang Anda selenggarakan setelah akun ditautkan. Rapat peserta tetap dapat dicatat lewat Google Calendar.
+            </p>
+            <a href="/api/oauth/zoom/connect?next=/settings/internship?tab=integrations"
+              className="inline-flex min-h-11 items-center rounded-md bg-primary px-4 text-sm text-primary-foreground">
+              Tautkan akun Zoom
+            </a>
+            {accountsByProvider.zoom.map(acc => (
+              <div key={acc.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+                <span className="break-all text-sm">{acc.accountLabel}</span>
+                <button type="button" className="min-h-11 rounded-md border border-border bg-card px-4 text-sm"
+                  onClick={() => scheduleUnlink("zoom", {
+                    accountId: acc.id, accountLabel: acc.accountLabel,
+                    onCommitted: () => setAccounts(prev => prev.filter(row => row.id !== acc.id)),
+                  })}>
+                  Putuskan
+                </button>
+              </div>
+            ))}
+          </section>
+
           {/* Multi-Account Vercel, Supabase & Jira Cloud Cards */}
-          {(
-            [
-              {
-                provider: "vercel" as const,
-                title: "Vercel",
-                description:
-                  "Pantau status deployment READY dan event setup build tanpa nilai environment variable.",
-                Icon: VercelIcon,
-                supportsPat: true,
-              },
-              {
-                provider: "supabase" as const,
-                title: "Supabase",
-                description:
-                  "Mengambil riwayat migrasi DB, Edge Functions, dan log DDL dalam 24 jam terakhir.",
-                Icon: SupabaseIcon,
-                supportsPat: true,
-              },
-              {
-                provider: "jira" as const,
-                title: "Jira Cloud",
-                description:
-                  "Mendukung Jira Cloud (*.atlassian.net) untuk status transisi dan worklog pribadi.",
-                Icon: JiraIcon,
-                supportsPat: false,
-              },
-            ] as const
-          ).map((item) => {
+          {extraProviders.map((item) => {
             const list = extraProviderAccounts[item.provider];
             const Icon = item.Icon;
 
             return (
               <div
                 key={item.provider}
+                hidden={activeProvider !== item.provider}
                 className="rounded-xl border border-border bg-surface-subtle p-5 sm:p-6 space-y-5"
               >
                 <div className="flex flex-col gap-4 border-b border-border pb-4 sm:flex-row sm:items-start sm:justify-between">

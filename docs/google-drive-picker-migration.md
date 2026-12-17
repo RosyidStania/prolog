@@ -2,6 +2,14 @@
 
 Dokumen ini menjelaskan jalur migrasi dari mode *Testing* (maksimal 100 pengguna) ke rilis publik (>100 pengguna) untuk konektor Google Drive di Prolog tanpa memerlukan audit keamanan CASA berbayar (*R-07* / *ADR-011*).
 
+## Menghubungkan akun dan memeriksa hasil
+
+1. Aktifkan Google Calendar API dan Google Drive API pada proyek Google Cloud yang dipakai Prolog. Untuk Picker, aktifkan juga Google Picker API. Cocokkan URI callback OAuth dengan `GOOGLE_REDIRECT_URI` di lingkungan aplikasi.
+2. Untuk memilih berkas satu per satu, isi `NEXT_PUBLIC_GOOGLE_API_KEY` sebelum build. Gunakan kunci dari proyek yang sama dengan klien OAuth. Batasi kunci ke Google Picker API dan domain aplikasi.
+3. Buka **Pengaturan → Integrasi → Google** atau langkah Google di onboarding. Tautkan akun, pilih kalender dan aktifkan Drive. Pilih Docs atau Sheets lewat Picker. Pilihan berkas didahulukan jika ada filter folder sebelumnya.
+4. Saat menjalankan `npm run dev` tanpa kunci Picker, tersedia pilihan **Taut ulang dengan izin metadata Drive**. Gunakan akun penguji pada proyek OAuth yang mengizinkan `drive.metadata.readonly`. Izin ini mencakup metadata seluruh Drive. Setelah kembali, aktifkan Drive dan pilih folder. Filter bekerja pada induk langsung berkas. Tanpa filter, Prolog memantau semua folder yang dapat diakses.
+5. Tekan **Simpan Pengaturan Google**, lalu **Sync sekarang**. Pada mode folder, sinkronisasi pertama menetapkan titik awal. Sunting berkas sendiri, kemudian sinkronkan lagi dan periksa draf. Revisi tanpa penanda `lastModifyingUser.me` yang bernilai benar dilewati. Google Meet dan Zoom memakai durasi jadwal kalender.
+
 ## 1. Mengapa Perlu Migrasi?
 
 | Tahap | Scope OAuth Drive | Klasifikasi Google | Batas Pengguna | Audit CASA |

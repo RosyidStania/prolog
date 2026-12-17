@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { activities, getDb, users } from "@/db";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { getRequestAuthUser } from "@/lib/auth/guard";
 import { encryptSensitiveText, redactSensitiveTokens } from "@/lib/crypto";
 import { materializeDraftsForUser } from "@/lib/sync/draft-materializer";
@@ -26,7 +26,12 @@ const extensionIngestSchema = z
     externalRef: z.string().trim().min(1).max(120).optional(),
     userId: z.string().uuid().optional(),
   })
-  .strict();
+  .strict()
+  .refine(({ platform, hostDomain }) => {
+    const host = hostDomain.toLowerCase();
+    if (platform === "zoom") return host === "zoom.us" || host.endsWith(".zoom.us");
+    return host === (platform === "google_meet" ? "meet.google.com" : "docs.google.com");
+  }, "Domain tidak sesuai dengan platform.");
 
 function verifyIngestSecret(provided: string | null): boolean {
   const expected = process.env.EXTENSION_INGEST_SECRET?.trim();
@@ -154,7 +159,7 @@ export async function POST(request: NextRequest) {
         endedAt,
         durationMinutes,
         isDurationEstimated: false,
-        rawMetadata,
+        rawMetadata: sql`CASE WHEN ${activities.prunedAt} IS NULL THEN excluded.raw_metadata ELSE ${activities.rawMetadata} END`,
       },
     })
     .returning({ id: activities.id });

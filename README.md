@@ -1,16 +1,16 @@
 # Prolog (*Project Log*) — SDG Digital Wellbeing Internship Log
 
-**Prolog** adalah aplikasi web *single-role* khusus **Mahasiswa Magang** untuk menyusun logbook magang harian secara otomatis dari **metadata** aktivitas kerja (GitHub, Google Calendar, Google Drive, serta input manual cepat) dengan deteksi beban kerja berbasis aturan waktu (*rule-based*) dan ekspor **Excel (`.xlsx`)** siap serah sesuai format program studi.
+**Prolog** adalah aplikasi web *single-role* khusus **Mahasiswa Magang** untuk menyusun logbook magang harian secara otomatis dari **metadata** aktivitas kerja (GitHub, Google Calendar / Meet / Zoom, Google Docs & Sheets via Google Picker, Vercel, Supabase, Jira Cloud, serta input manual cepat) dengan deteksi beban kerja berbasis aturan waktu (*rule-based*) dan ekspor **Excel (`.xlsx`)** siap serah sesuai format program studi.
 
 > **Kompetisi:** TECHCOMFEST 2027 — *Web Application Competition*  
 > **Sub-Tema 3:** *Smart Lifestyle & Digital Wellbeing* — *"Web Solutions for Enhancing Productivity and Everyday Quality of Life"* (**UN SDG 3: *Good Health and Well-Being***)  
-> **URL Produksi:** `https://prolog-ten.vercel.app`
+> **URL Produksi:** `https://prolog-tan.vercel.app`
 
 ---
 
 ## Mengapa Prolog?
 
-1. **Efisiensi Kerja (Review ≤ 5 Menit/Hari):** Mengumpulkan jejak kerja dari multi-akun GitHub (commit/PR/issue), Google Calendar, dan Google Drive secara terfilter (*allowlist repo* & *source routing* per akun), mengelompokkannya ke mode **Agregasi** maupun **Detail 1:1**, serta menyediakan pintasan keyboard (`A` / `E` / `X` / `↑` / `↓`).
+1. **Efisiensi Kerja (Review ≤ 5 Menit/Hari):** Mengumpulkan jejak kerja dari multi-akun GitHub (commit/PR/issue/deployments), Google Calendar (deteksi Meet/Zoom & filter RSVP), Google Drive (`drive.file` + Picker revisi Docs/Sheets milik sendiri), Vercel, Supabase, dan Jira Cloud (*allowlist* & *source routing* per akun) ke dalam 6 kategori (`Coding`, `Rapat`, `Dokumen`, `Deployment`, `Perencanaan`, `Manual`), dengan mode **Agregasi** maupun **Detail 1:1** serta pintasan keyboard (`A` / `E` / `X` / `↑` / `↓`).
 2. **Keseimbangan Hidup Digital & Pengelolaan Stres (UN SDG 3):** Modul `DensitySignal` mengevaluasi 5 aturan *timestamp* secara deterministik di TypeScript murni (skor `0–3`, tanpa AI/LLM dan tanpa diagnosis medis) untuk menandai aktivitas lewat pukul `22:00`, akhir pekan, rapat beruntun, jeda istirahat sempit, dan kelebihan jam harian—tanpa *streak*, *leaderboard*, atau skor produktivitas yang menekan mental.
 3. **Privasi Terjaga (*Privacy by Design* & *Zero-Trust DB*):**
    - Hanya mengambil **metadata** (pesan commit dipotong maks. 140 karakter tanpa `files[].patch`/diff; tanpa mengunduh isi file Google Drive; **0 scope `gmail.*`**).
@@ -54,7 +54,7 @@ Aplikasi ini dibangun mandiri tanpa template situs siap pakai (*no website build
    - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`
    - `DATABASE_URL` & `DIRECT_DATABASE_URL` (PostgreSQL / Supabase Pooler)
    - `AUTH_SECRET` & `TOKEN_ENCRYPTION_KEY` (64 karakter hex / 32 byte)
-   - Kredensial OAuth opsional untuk sinkronisasi live: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `CRON_SECRET`
+   - Kredensial OAuth / integrasi opsional untuk sinkronisasi live: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `NEXT_PUBLIC_GOOGLE_API_KEY`, `VERCEL_CLIENT_ID`/`SECRET`, `SUPABASE_OAUTH_CLIENT_ID`/`SECRET`, `JIRA_CLIENT_ID`/`SECRET`, `EXTENSION_INGEST_SECRET`, dan `CRON_SECRET`
 3. Jalankan migrasi skema & (opsional) seed demo:
    ```bash
    npm ci

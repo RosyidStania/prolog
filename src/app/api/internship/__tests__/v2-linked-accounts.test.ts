@@ -1013,4 +1013,92 @@ describe("v2 Linked Accounts, PAT Connect, Resource Discovery, & Unlink", () => 
       .where(eq(linkedAccounts.id, jiraUserB.id));
     expect(remainingJiraB).toHaveLength(1);
   });
+
+  it("returns synthetic resources without upstream fetch for Demo Vercel and Jira accounts", async () => {
+    const { user, sessionCookie } = await createAuthedUser();
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    const [demoVercel] = await db
+      .insert(linkedAccounts)
+      .values({
+        userId: user.id,
+        provider: "vercel",
+        providerUserId: "demo-vercel-12345678",
+        accountLabel: "raka-dev-team",
+        accessToken: encryptToken("vcp_demoSeedToken"),
+        scopes: ["openid"],
+        sourceConfig: {
+          selected_vercel_project_ids: ["prj_prolog_web"],
+          team_id: null,
+          include_setup_events: true,
+        },
+        status: "connected",
+      })
+      .returning({ id: linkedAccounts.id });
+
+    const [demoJira] = await db
+      .insert(linkedAccounts)
+      .values({
+        userId: user.id,
+        provider: "jira",
+        providerUserId: "demo-jira-12345678",
+        accountLabel: "raka@prolog.atlassian.net",
+        accessToken: encryptToken("jira_demoSeedToken"),
+        scopes: ["read:jira-work"],
+        sourceConfig: {
+          selected_jira_cloud_ids: ["demo-cloud-1"],
+          selected_jira_project_keys: ["PRO"],
+          include_worklogs: true,
+          accessible_resources: [
+            {
+              cloud_id: "demo-cloud-1",
+              name: "Prolog Workspace",
+              url: "https://prolog.atlassian.net",
+            },
+          ],
+        },
+        status: "connected",
+      })
+      .returning({ id: linkedAccounts.id });
+
+    const vercelRes = await vercelResourcesGet(
+      new NextRequest(
+        `http://localhost:3000/api/providers/vercel/resources?accountId=${demoVercel.id}`,
+        { headers: { cookie: sessionCookie } }
+      )
+    );
+    expect(vercelRes.status).toBe(200);
+    expect(vercelRes.headers.get("cache-control")).toBe("no-store");
+    const vercelBody = (await vercelRes.json()) as {
+      accountId: string;
+      projects: Array<{ id: string; name: string }>;
+      selectedProjectIds: string[];
+    };
+    expect(vercelBody.accountId).toBe(demoVercel.id);
+    expect(vercelBody.selectedProjectIds).toEqual(["prj_prolog_web"]);
+    expect(vercelBody.projects.map((p) => p.id)).toContain("prj_prolog_web");
+
+    const jiraRes = await jiraResourcesGet(
+      new NextRequest(
+        `http://localhost:3000/api/providers/jira/resources?accountId=${demoJira.id}`,
+        { headers: { cookie: sessionCookie } }
+      )
+    );
+    expect(jiraRes.status).toBe(200);
+    expect(jiraRes.headers.get("cache-control")).toBe("no-store");
+    const jiraBody = (await jiraRes.json()) as {
+      accountId: string;
+      sites: Array<{ cloud_id: string; name: string }>;
+      projects: Array<{ cloudId: string; key: string }>;
+      selectedCloudIds: string[];
+      selectedProjectKeys: string[];
+    };
+    expect(jiraBody.accountId).toBe(demoJira.id);
+    expect(jiraBody.sites[0]?.cloud_id).toBe("demo-cloud-1");
+    expect(jiraBody.projects.map((p) => p.key)).toContain("PRO");
+    expect(jiraBody.selectedCloudIds).toEqual(["demo-cloud-1"]);
+    expect(jiraBody.selectedProjectKeys).toEqual(["PRO"]);
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
 });

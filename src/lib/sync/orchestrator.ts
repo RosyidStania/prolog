@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import {
   activities,
   draftEntries,
@@ -206,16 +206,14 @@ async function runWithRetry<T>(
       return { value, attempts: attempt };
     } catch (err) {
       lastError = err;
-      if (isRelinkError(err) || attempt >= opts.maxAttempts) {
+      if (err instanceof ConnectorRateLimitError || isRelinkError(err) || attempt >= opts.maxAttempts) {
         throw Object.assign(err instanceof Error ? err : new Error(String(err)), {
           __syncAttempts: attempt,
         });
       }
 
       const backoffMs =
-        err instanceof ConnectorRateLimitError
-          ? Math.min(Math.max(50, err.retryAfterMs), 5_000)
-          : opts.retryBaseDelayMs * 2 ** (attempt - 1);
+        opts.retryBaseDelayMs * 2 ** (attempt - 1);
 
       if (backoffMs > 0) {
         await opts.sleepImpl(backoffMs);
@@ -318,9 +316,8 @@ export async function tryAcquireSyncLock(
       and(
         eq(syncStates.id, syncStateId),
         or(
-          ne(syncStates.status, "running"),
           isNull(syncStates.lockedUntil),
-          lt(syncStates.lockedUntil, now)
+          lte(syncStates.lockedUntil, now)
         )
       )
     )
@@ -343,9 +340,8 @@ async function fetchCandidateTargets(
   const conditions = [
     eq(linkedAccounts.status, "connected"),
     or(
-      ne(syncStates.status, "running"),
       isNull(syncStates.lockedUntil),
-      lt(syncStates.lockedUntil, now)
+      lte(syncStates.lockedUntil, now)
     ),
   ];
 
@@ -385,7 +381,7 @@ async function fetchCandidateTargets(
     )
     .where(and(...conditions))
     .orderBy(
-      sql`CASE WHEN ${syncStates.source} = 'supabase' AND (${syncStates.lastSyncedAt} IS NULL OR ${syncStates.lastSyncedAt} < ${supabasePriorityCutoffIso}::timestamptz) THEN 0 ELSE 1 END ASC`,
+      sql`CASE WHEN ${syncStates.source} = 'supabase' AND (${syncStates.cursorToken} LIKE 'supabase:%' OR ${syncStates.lastSyncedAt} IS NULL OR ${syncStates.lastSyncedAt} < ${supabasePriorityCutoffIso}::timestamptz) THEN 0 ELSE 1 END ASC`,
       sql`${syncStates.lastSyncedAt} ASC NULLS FIRST`
     );
 
@@ -575,6 +571,7 @@ async function executeSourceConnector(
     ).getTime();
 
     const res = await fetchVercelActivities({
+      cursorToken: target.cursorToken,
       accessToken,
       sourceConfig: asVercelSourceConfig(target.sourceConfig),
       accountLabel: target.accountLabel,
@@ -602,6 +599,7 @@ async function executeSourceConnector(
     ).toISOString();
 
     const res = await fetchSupabaseActivities({
+      cursorToken: target.cursorToken,
       accessToken,
       sourceConfig: asSupabaseSourceConfig(target.sourceConfig),
       accountLabel: target.accountLabel,
@@ -629,6 +627,7 @@ async function executeSourceConnector(
     ).toISOString();
 
     const res = await fetchJiraActivities({
+      cursorToken: target.cursorToken,
       accessToken,
       sourceConfig: asJiraSourceConfig(target.sourceConfig),
       accountLabel: target.accountLabel,
@@ -776,7 +775,7 @@ export async function processLockedSyncTarget(
             endedAt: sql`excluded.ended_at`,
             durationMinutes: sql`CASE WHEN ${activities.draftEntryId} IS NULL OR EXISTS (SELECT 1 FROM draft_entries d WHERE d.id = ${activities.draftEntryId} AND d.status = 'pending') THEN excluded.duration_minutes ELSE ${activities.durationMinutes} END`,
             isDurationEstimated: sql`CASE WHEN ${activities.draftEntryId} IS NULL OR EXISTS (SELECT 1 FROM draft_entries d WHERE d.id = ${activities.draftEntryId} AND d.status = 'pending') THEN excluded.is_duration_estimated ELSE ${activities.isDurationEstimated} END`,
-            rawMetadata: sql`excluded.raw_metadata`,
+            rawMetadata: sql`CASE WHEN ${activities.prunedAt} IS NULL THEN excluded.raw_metadata ELSE ${activities.rawMetadata} END`,
             updatedAt: now,
           },
         });
@@ -824,7 +823,10 @@ export async function processLockedSyncTarget(
       .set({
         status: "idle",
         lockedUntil: null,
-        lastSyncedAt: now,
+        // A Drive continuation still needs revisions made during earlier pages.
+        lastSyncedAt: target.source === "drive" &&
+          /^(drive-batch:|changes:)/.test(connectorResult.nextCursorToStore ?? "")
+          ? target.lastSyncedAt ?? now : now,
         cursorToken: connectorResult.nextCursorToStore,
         errorMessage: pausedNotice,
         updatedAt: now,
@@ -863,7 +865,9 @@ export async function processLockedSyncTarget(
       .update(syncStates)
       .set({
         status: "failed",
-        lockedUntil: null,
+        lockedUntil: err instanceof ConnectorRateLimitError
+          ? new Date(now.getTime() + Math.max(1000, err.retryAfterMs))
+          : null,
         errorMessage: safeErrorMessage,
         updatedAt: now,
       })

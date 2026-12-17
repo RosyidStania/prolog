@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type { VercelSourceConfig } from "@/db";
+import { isDemoLinkedAccount } from "@/lib/auth/demo";
 import { redactSensitiveTokens } from "@/lib/crypto";
 import {
   handleProviderResourceError,
@@ -26,6 +27,34 @@ export async function GET(request: NextRequest) {
     "vercel",
     ctx.account.sourceConfig
   ) as VercelSourceConfig;
+
+  if (
+    ctx.account.providerUserId &&
+    isDemoLinkedAccount(ctx.account.providerUserId)
+  ) {
+    return NextResponse.json(
+      {
+        accountId: ctx.account.id,
+        teamId: sourceConfig.team_id ?? null,
+        projects: [
+          {
+            id: "prj_prolog_web",
+            name: "prolog-web",
+            framework: "nextjs",
+            updatedAt: 1796374800000,
+          },
+          {
+            id: "prj_prolog_api",
+            name: "prolog-api",
+            framework: "nextjs",
+            updatedAt: 1796315400000,
+          },
+        ],
+        selectedProjectIds: sourceConfig.selected_vercel_project_ids,
+      },
+      { status: 200, headers: { "Cache-Control": "no-store" } }
+    );
+  }
 
   const url = new URL(VERCEL_PROJECTS_ENDPOINT);
   const teamId = sourceConfig.team_id?.trim() || null;

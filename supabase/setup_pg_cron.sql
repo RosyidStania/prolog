@@ -64,6 +64,30 @@ SELECT cron.schedule(
   $$
 );
 
+-- Reusing the job name updates the schedule on subsequent installations.
+SELECT cron.schedule(
+  'prune-expired-activities',
+  '0 2 * * *',
+  $prune$
+  UPDATE public.activities a
+  SET raw_metadata = jsonb_strip_nulls(jsonb_build_object(
+        'doc_kind', CASE WHEN a.raw_metadata->>'doc_kind' IN ('google_docs','google_sheets')
+          THEN a.raw_metadata->>'doc_kind'
+          WHEN a.raw_metadata->>'mime_type' = 'application/vnd.google-apps.document' THEN 'google_docs'
+          WHEN a.raw_metadata->>'mime_type' = 'application/vnd.google-apps.spreadsheet' THEN 'google_sheets' END,
+        'meeting_platform', CASE WHEN a.raw_metadata->>'meeting_platform' IN ('google_meet','zoom')
+          THEN a.raw_metadata->>'meeting_platform' END,
+        'is_all_day', CASE WHEN a.raw_metadata->>'is_all_day' = 'true' THEN true END,
+        'kind', CASE WHEN a.source = 'github' AND a.category = 'deployment' THEN 'deployment' END
+      )),
+      pruned_at = now(), updated_at = now()
+  FROM public.draft_entries d
+  WHERE d.id = a.draft_entry_id AND d.user_id = a.user_id
+    AND d.status = 'accepted' AND d.accepted_at < now() - interval '90 days'
+    AND a.pruned_at IS NULL;
+  $prune$
+);
+
 -- 4. Verify registered cron jobs & recent runs
 SELECT jobid, jobname, schedule, active
 FROM cron.job

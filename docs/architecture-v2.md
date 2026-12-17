@@ -8,7 +8,7 @@
 | **Nama Repositori** | `RosyidStania/prolog` *(branch `main`, subdirektori `docs/`)* |
 | **Dokumen Referensi** | [brd-v2.md](file:///c:/Users/Amru/OneDrive/文档/Projects/Competition/TECHCOMFEST2027/docs/brd-v2.md) · [prd-v2.md](file:///c:/Users/Amru/OneDrive/文档/Projects/Competition/TECHCOMFEST2027/docs/prd-v2.md) *(Dokumen v1 tetap dipertahankan di [BRD.md](file:///c:/Users/Amru/OneDrive/文档/Projects/Competition/TECHCOMFEST2027/docs/BRD.md), [PRD.md](file:///c:/Users/Amru/OneDrive/文档/Projects/Competition/TECHCOMFEST2027/docs/PRD.md), [ARCHITECTURE.md](file:///c:/Users/Amru/OneDrive/文档/Projects/Competition/TECHCOMFEST2027/docs/ARCHITECTURE.md))* |
 | **Target Deployment** | **Vercel (Hobby Plan)** + **Supabase (Free Plan)** + **GitHub Actions** |
-| **Stack Inti** | Next.js 16 (App Router, Turbopack, TypeScript Strict) · PostgreSQL 15+ · Drizzle ORM (`postgres.js`) · Supabase Auth (`@supabase/ssr`) · ExcelJS · shadcn/ui (Base UI) + Tailwind CSS v4 |
+| **Stack Inti** | Next.js 16 (App Router, Turbopack, TypeScript Strict) · PostgreSQL 15+ · Drizzle ORM (`pg`) · Supabase Auth (`@supabase/ssr`) · ExcelJS · komponen Studio + Tailwind CSS v4 |
 | **Status Dokumen** | **v2.0 — Final Specification** |
 
 ---
@@ -267,6 +267,7 @@ erDiagram
     calendar_enabled: boolean;
     selected_calendar_ids: string[];       // default: ["primary"]
     drive_enabled: boolean;
+    selected_drive_file_ids?: string[]; // berkas Picker didahulukan
     selected_drive_folder_ids: string[];   // kosong = semua perubahan Drive
   }
   ```
@@ -299,7 +300,7 @@ erDiagram
 - **Calendar**: `{ calendar_id: string, event_id: string, meeting_platform: "google_meet" | "zoom" | "other", is_all_day: boolean, html_link?: string, attendee_count?: number, account_label: string }`
 - **Drive**: `{ file_id: string, mime_type: string, doc_kind: "google_docs" | "google_sheets" | "other", revision_id?: string, web_view_link?: string, parents?: string[], account_label: string }`
 - **Vercel**: `{ kind: "deployment" | "setup_event", project_id: string, project_name: string, unit_key: string, target?: "production" | "preview", state?: string, event_type?: string, url?: string, account_label: string }` *(dilarang menyimpan nilai env var)*
-- **Supabase**: `{ kind: "migration" | "edge_function" | "ddl_log", project_ref: string, project_name: string, unit_key: string, migration_version?: string, function_slug?: string, ddl_command?: string, account_label: string }` *(dilarang menyimpan isi data baris tabel)*
+- **Supabase**: `{ kind: "project_created" | "migration" | "edge_function" | "ddl_log", project_ref: string, project_name: string, unit_key: string, migration_version?: string, function_slug?: string, ddl_command?: string, account_label: string }` *(dilarang menyimpan isi data baris tabel)*
 - **Jira**: `{ kind: "changelog" | "worklog", cloud_id: string, issue_key: string, project_key: string, unit_key: string, field_changed?: string, from_value?: string, to_value?: string, worklog_id?: string, time_spent_seconds?: number, account_label: string }` *(dilarang menyimpan deskripsi/komentar panjang)*
 - **Manual / Opsional v2.1**: `{ created_via: "quick_modal" | "zoom_webhook" | "browser_extension", host_domain?: string }`
 
@@ -354,7 +355,7 @@ sequenceDiagram
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_APP_URL` | Publik & Server | Ya | Konfigurasi client/callback Supabase & URL produksi. |
 | `DATABASE_URL`, `DIRECT_DATABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `TOKEN_ENCRYPTION_KEY`, `CRON_SECRET` | **Server-Only** | Ya | Supavisor `:6543`, migrasi `:5432`, admin/cron, AES-256-GCM 64-hex. |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | **Server-Only** | Ya | GitHub OAuth App. |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | **Server-Only** | Ya | Google OAuth 2.0 Web Client (`calendar.readonly`, `drive.metadata.readonly`). |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | **Server-Only** | Ya | Google OAuth 2.0 Web Client (`calendar.readonly`, `drive.file` atau `drive.metadata.readonly`). |
 | `VERCEL_CLIENT_ID` / `VERCEL_CLIENT_SECRET` | **Server-Only** | Opsional v2 | Vercel OAuth / Integration. |
 | `SUPABASE_OAUTH_CLIENT_ID` / `SUPABASE_OAUTH_CLIENT_SECRET` | **Server-Only** | Opsional v2 | Supabase Management API OAuth2 App. |
 | `JIRA_CLIENT_ID` / `JIRA_CLIENT_SECRET` | **Server-Only** | Opsional v2 | Atlassian OAuth 2.0 (3LO) App. |
@@ -381,15 +382,15 @@ sequenceDiagram
   3. Event *all-day* (`start.date` tanpa `dateTime`) ditandai `is_all_day: true` dengan `duration_minutes = 0` untuk kalkulasi `DensitySignal`.
 
 ### 6.3 `DriveConnector` (`src/lib/connectors/google-drive.ts`)
-- Scope v2.0: `https://www.googleapis.com/auth/drive.metadata.readonly` (mode *Testing* ≤ 100 *Test Users*, \$0). *(Jalur migrasi bebas audit CASA jika rilis >100 user publik: ganti ke `drive.file` + Google Picker API sesuai ADR-011).*
-- **Langkah 1**: Panggil `GET https://www.googleapis.com/drive/v3/changes` (`pageSize=1000`, `fields=nextPageToken,newStartPageToken,changes(removed,file(id,name,mimeType,modifiedTime,webViewLink,parents))`) dan filter `parents` terhadap `selected_drive_folder_ids[]`.
+- Mode standar memakai `drive.file` dengan Google Picker. Untuk pengujian mode folder tersedia `drive.metadata.readonly`. Lihat [panduan Picker](google-drive-picker-migration.md).
+- **Langkah 1**: Baca metadata ID pilihan Picker secara langsung. Dalam mode folder, panggil `GET https://www.googleapis.com/drive/v3/changes` (`pageSize=30`, `fields=nextPageToken,newStartPageToken,changes(removed,file(id,name,mimeType,modifiedTime,webViewLink,parents))`) dan filter `parents` terhadap `selected_drive_folder_ids[]`.
 - **Langkah 2 (Baru untuk Docs & Sheets)**: Untuk file non-removed dengan `mimeType` `application/vnd.google-apps.document` (`google_docs`) atau `application/vnd.google-apps.spreadsheet` (`google_sheets`), panggil:
   ```http
   GET https://www.googleapis.com/drive/v3/files/{fileId}/revisions
       ?pageSize=200
-      &fields=nextPageToken,revisions(id,modifiedTime,lastModifyingUser(displayName,emailAddress,me))
+      &fields=nextPageToken,revisions(id,modifiedTime,lastModifyingUser(me))
   ```
-- **Filter Pelaku Wajib**: Hanya masukkan revisi dengan `lastModifyingUser?.me === true` yang `modifiedTime` berada setelah cursor sync (minus 5 menit overlap). Jika `revisions.list` kosong akibat *coalescing* Google atau file biner non-Docs/Sheets, gunakan fallback timestamp `file.modifiedTime`. Isi file tidak pernah diunduh.
+- **Filter Pelaku Wajib**: Hanya masukkan revisi dengan `lastModifyingUser?.me === true` yang `modifiedTime` berada setelah cursor sync (minus 5 menit overlap). Jika daftar revisi Docs/Sheets kosong atau tidak ada revisi milik pengguna, lewati file tersebut. Gunakan `file.modifiedTime` hanya untuk file selain Docs/Sheets. Simpan posisi untuk melanjutkan setelah 10 halaman revisi. Isi file tidak pernah diunduh.
 
 ### 6.4 `VercelConnector` (`src/lib/connectors/vercel.ts`)
 - Berjalan di **Vercel Hobby** melalui polling (tidak memakai Outbound Webhooks Pro+ maupun Audit Log Drains Enterprise).
@@ -401,7 +402,7 @@ sequenceDiagram
 ### 6.5 `SupabaseConnector` (`src/lib/connectors/supabase.ts`)
 - Menggunakan **Supabase Management API v1** (`https://api.supabase.com/v1`) dengan OAuth2 App read-only atau PAT (gratis di **Supabase Free Plan**).
 - **Alur Sinkronisasi**:
-  1. `GET /v1/projects` → saring sesuai `selected_supabase_project_refs[]`.
+  1. `GET /v1/projects` → saring sesuai `selected_supabase_project_refs[]`. Catat pembuatan proyek aktif jika `created_at` tersedia dalam jendela sinkronisasi. Proses maksimal lima proyek per akun per siklus.
   2. Jika proyek berstatus `INACTIVE` / *paused* (> 7 hari idle), catat di `sync_states.error_message` lalu **skip** tanpa menandai `linked_accounts.status = 'needs_relink'`.
   3. Untuk proyek aktif:
      - `GET /v1/projects/{ref}/database/migrations` (deteksi migrasi baru berdasarkan `version` > cursor).
@@ -410,7 +411,7 @@ sequenceDiagram
 - **Unit Agregasi**: `supabase:<project_ref>`, `category = 'deployment'`, `source = 'supabase'`.
 
 ### 6.6 `JiraConnector` (`src/lib/connectors/jira.ts`)
-- Autentikasi via **Atlassian OAuth 2.0 (3LO)** (granular read-only scopes + `offline_access`), token diakses lewat `token-manager.ts` (*atomic rotating refresh token*).
+- Autentikasi via **Atlassian OAuth 2.0 (3LO)** (scope baca klasik `read:jira-work` dan `read:jira-user` + `offline_access`), token diakses lewat `token-manager.ts` (*atomic rotating refresh token*).
 - **Two-Step Fetch Anti-Rate-Limit**:
   1. `POST https://api.atlassian.com/ex/jira/{cloudId}/rest/api/3/search/jql`:
      - Body: `{ jql: "updated >= \"YYYY-MM-DD HH:mm\" AND (assignee = currentUser() OR status CHANGED BY currentUser()) ORDER BY updated DESC", fields: ["summary","status","issuetype","project","updated"], maxResults: 50 }`
@@ -431,7 +432,7 @@ sequenceDiagram
   - `calendar` & `manual` → tetap `1:1`
 - **`DensitySignal` (`density-signal.ts`)**: Tetap mengevaluasi 5 aturan murni TypeScript (`daily_duration_exceeded`, `back_to_back_meetings`, `short_break_gaps`, `after_hours_activity`, `weekend_activity`) atas semua `activities` non-dismissed di seluruh 6 kategori.
 - **Export `.xlsx` (`excel-builder.ts`)**: Tetap memakai whitelist mapper 10 variabel sistem + `{{custom.<key>}}`; `{{kategori}}` dan `{{sumber}}` menampilkan label v2 (`Deployment`, `Perencanaan`, `Google Docs`, `Google Sheets`, `Google Meet`, `Zoom`, `Vercel`, `Supabase`, `Jira`).
-- **Retensi 90 Hari**: Job SQL `pg_cron` (`prune-expired-activities`) pukul `02:00 UTC` membersihkan seluruh `activities` berusia > 90 hari pasca-accepted tanpa memengaruhi `draft_entries` maupun `reports`.
+- **Retensi 90 Hari**: Job SQL `pg_cron` (`prune-expired-activities`) pukul `02:00 UTC` membersihkan metadata mentah pada `activities` lebih dari 90 hari setelah `accepted_at`. Baris aktivitas dan penanda platform serta agenda seharian dipertahankan untuk ekspor tanpa memengaruhi `draft_entries` maupun `reports`.
 
 ---
 
@@ -449,7 +450,7 @@ sequenceDiagram
 | `POST /api/ingest/extension` *(Opsional v2.1)* | Session / Signed Token + `EXTENSION_INGEST_SECRET` | Terima metadata durasi tab aktif (`platform`, `started_at`, `ended_at`, `title_hash/label`), tanpa isi DOM. |
 
 ### 7.2 Server Actions
-- `updateProviderSourceConfigAction(linkedAccountId, provider, config)` menggantikan/memperluas `updateGoogleSourceConfigAction` dengan skema Zod bertipe diskriminasi per `provider` (`google`, `vercel`, `supabase`, `jira`).
+- `PATCH /api/linked-accounts` memperbarui konfigurasi sumber dari onboarding dan pengaturan dengan skema Zod bertipe diskriminasi per `provider` (`google`, `vercel`, `supabase`, `jira`).
 - Seluruh Server Actions review (`acceptDraftAction`, `updateDraftAction`, `dismissDraftAction`, `restoreDraftAction`, `createManualDraftAction`, `saveExportTemplateAction`) tetap identik dan mendukung 6 kategori.
 
 ---
@@ -458,7 +459,7 @@ sequenceDiagram
 
 - **Topologi Tetap 100% Gratis**: **Vercel Hobby** + **Supabase Free** + **GitHub Actions** (`ci.yml` 5 gerbang & `keep-alive.yml` 3 harian).
 - **Kewajiban Unit & Integration Test Vitest (Coverage ≥ 80%, mock `fetch`)**:
-  1. `drive.revisions.list`: memverifikasi filter `lastModifyingUser.me === true`, deteksi `google_docs` vs `google_sheets`, dan fallback saat list revisi kosong.
+  1. `drive.revisions.list`: memverifikasi filter `lastModifyingUser.me === true`, deteksi `google_docs` vs `google_sheets`, dan pengabaian daftar revisi kosong.
   2. `google-calendar`: memverifikasi deteksi `google_meet`, `zoom`, `other`, serta pengabaian event `responseStatus === 'declined'`.
   3. `vercel`: memverifikasi parsing `/v3/events` & `/v6/deployments` tanpa pernah menyimpan nilai env var.
   4. `supabase`: memverifikasi parsing migrasi/functions/DDL < 24 jam dan *graceful skip* saat project berstatus `INACTIVE`/paused (tidak memicu `needs_relink`).
@@ -474,7 +475,7 @@ sequenceDiagram
 | ID | Judul Keputusan | Konteks & Alternatif | Keputusan Terpilih & Konsekuensi |
 | :--- | :--- | :--- | :--- |
 | **ADR-010** | **Pelarangan Web Scraping & Headless Browser** | Scraping HTML/DOM Docs, Sheets, Meet, Zoom, Vercel, Supabase, dan Jira tampak memberi detail lebih dalam, namun diblokir 2FA/anti-bot, melanggar ToS, butuh simpan cookie penuh, dan gagal di serverless Hobby. | Mengunci kebijakan **API-First Resmi (\$0 Developer)** dan melarang Playwright/Puppeteer/scraper di produksi. **Konsekuensi**: Stabil, aman secara privasi, dan 100% kompatibel Vercel Hobby. |
-| **ADR-011** | **`DriveConnector` `revisions.list` + Jalur Migrasi `drive.file` & Picker** | `changes.list` saja hanya memberi timestamp akhir dan tidak membedakan pelaku edit; sementara `drive.metadata.readonly` termasuk *Restricted Scope* (butuh CASA jika publik >100 user). | Memanggil `revisions.list` (`lastModifyingUser.me === true`) dengan `drive.metadata.readonly` di mode *Testing* (≤100 user, \$0), serta menyiapkan jalur migrasi bersih ke **`drive.file` (*Non-Sensitive*) + Google Picker API** untuk skala publik bebas biaya CASA. |
+| **ADR-011** | **`DriveConnector` `revisions.list` + Jalur Migrasi `drive.file` & Picker** | `changes.list` saja hanya memberi timestamp akhir dan tidak membedakan pelaku edit; sementara `drive.metadata.readonly` termasuk *Restricted Scope* (butuh CASA jika publik >100 user). | Memanggil `revisions.list` (`lastModifyingUser.me === true`) dengan `drive.file` dan Picker secara default. Mode folder penguji menggunakan `drive.metadata.readonly`. |
 | **ADR-012** | **Calendar Meet/Zoom Enrichment sebagai Default vs Meet REST API / Zoom Reports** | Google Meet REST API v2 menolak `@gmail.com` pribadi (wajib Workspace), dan Zoom Reports API menolak akun Basic (wajib host Pro+). | Menggunakan **Google Calendar API (`calendar.readonly`)** dengan parser platform (`Google Meet` / `Zoom`) + filter RSVP `declined`, serta memposisikan Zoom Webhooks & Browser Extension sebagai opsional v2.1. **Konsekuensi**: Jalan di seluruh akun gratis & peran peserta. |
 | **ADR-013** | **Vercel Hobby Polling & Batasan Supabase Free (24h Log + Pause + Team-Only Audit)** | Vercel Webhooks butuh Pro+; Supabase Platform Audit Log butuh Team (\$599/bln+); log Supabase Free kedaluwarsa 24 jam dan project idle 7 hari ter-pause. | Memakai polling `/v3/events` + `/v6/deployments` untuk Vercel; memakai Management API v1 (`migrations`, `functions`, DDL log `< 24 jam`) untuk Supabase dengan *graceful skip* project `INACTIVE`. **Konsekuensi**: Biaya tetap \$0 dan nol false-positive `needs_relink`. |
 | **ADR-014** | **Jira Cloud Two-Step Fetch & Atomic Rotating Refresh Token** | `expand=changelog` di `/search/jql` terpotong ~40 item dan menguras kuota *points* Jira Free; refresh token Atlassian bersifat *single-use rotating* dan rawan race condition. | Memisahkan JQL search ringan dari `/issue/{key}/changelog` + `/worklog`, mematuhi `Retry-After`, serta mengunci refresh token dengan transaksi DB (`FOR UPDATE`) di `token-manager.ts`. **Konsekuensi**: Aman pada rate limit Jira Free dan bebas kegagalan token paralel. |

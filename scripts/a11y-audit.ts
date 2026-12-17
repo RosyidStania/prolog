@@ -145,6 +145,17 @@ async function main() {
           await page.goto(`${BASE_URL}${route}`, { waitUntil: "load" });
           await page.waitForTimeout(450);
 
+          if (new URL(page.url()).pathname !== route) {
+            throw new Error(`Unexpected redirect from ${route} to ${page.url()}`);
+          }
+          if (route === "/summary/weekly") {
+            const targets = await page.locator('[aria-labelledby="activity-heatmap-heading"] a')
+              .evaluateAll(links => links.map(link => link.getBoundingClientRect().toJSON()));
+            if (!targets.length || targets.some(t => t.width < 24 || t.height < 24)) {
+              layoutOrTargetIssues.push(`Heatmap targets missing or below 24px (${vp.name}, ${theme})`);
+            }
+          }
+
           // Check horizontal overflow
           const overflowInfo = await page.evaluate(() => {
             const docW = document.documentElement.scrollWidth;

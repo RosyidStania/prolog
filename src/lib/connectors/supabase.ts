@@ -17,6 +17,7 @@ const DDL_STATEMENT_RE =
   /^(?:CREATE(?:\s+OR\s+REPLACE)?\s+(?:TEMP(?:ORARY)?\s+|UNIQUE\s+)?(?:TABLE|VIEW|MATERIALIZED\s+VIEW|INDEX|FUNCTION|TRIGGER|POLICY|TYPE|SCHEMA|EXTENSION|SEQUENCE|DOMAIN|RULE)|ALTER\s+(?:TABLE|VIEW|MATERIALIZED\s+VIEW|INDEX|FUNCTION|TRIGGER|POLICY|TYPE|SCHEMA|EXTENSION|SEQUENCE|DOMAIN)|DROP\s+(?:TABLE|VIEW|MATERIALIZED\s+VIEW|INDEX|FUNCTION|TRIGGER|POLICY|TYPE|SCHEMA|EXTENSION|SEQUENCE|DOMAIN|RULE)|POLICY\s+)/i;
 
 type RawSupabaseProject = {
+  created_at?: unknown;
   id?: unknown;
   ref?: unknown;
   name?: unknown;
@@ -151,6 +152,9 @@ function asArrayPayload<T>(payload: unknown, nestedKeys: readonly string[]): T[]
   }
   if (payload && typeof payload === "object") {
     const record = payload as Record<string, unknown>;
+    if (record.truncated === true || record.has_more === true || record.next_page_token) {
+      throw new Error("Hasil Supabase terpotong. Cursor sinkronisasi dipertahankan.");
+    }
     for (const key of nestedKeys) {
       if (Array.isArray(record[key])) {
         return record[key] as T[];
@@ -165,6 +169,7 @@ function asArrayPayload<T>(payload: unknown, nestedKeys: readonly string[]): T[]
  * via Management API v1, gracefully skipping INACTIVE/PAUSED projects without relink errors.
  */
 export async function fetchSupabaseActivities(opts: {
+  cursorToken?: string | null;
   accessToken: string;
   sourceConfig?: SupabaseSourceConfig | null;
   accountLabel: string;
@@ -176,7 +181,10 @@ export async function fetchSupabaseActivities(opts: {
   const nowMs = opts.nowMs ?? Date.now();
   const nowIso = new Date(nowMs).toISOString();
   const parsedSinceMs = opts.sinceIso ? Date.parse(opts.sinceIso) : Number.NaN;
-  const sinceMs = Number.isFinite(parsedSinceMs) ? parsedSinceMs : null;
+  const resume: { since: number | null; started: number; after: string } | null =
+    opts.cursorToken?.startsWith("supabase:") ? JSON.parse(opts.cursorToken.slice(9)) : null;
+  const started = resume?.started ?? nowMs;
+  const sinceMs = resume ? resume.since : Number.isFinite(parsedSinceMs) ? parsedSinceMs : null;
   const accountLabel = opts.accountLabel.trim() || "Supabase";
 
   const selectedRefs = new Set(
@@ -203,17 +211,15 @@ export async function fetchSupabaseActivities(opts: {
   const activities: NormalizedActivity[] = [];
   const skippedPausedProjects: Array<{ projectRef: string; name: string }> = [];
 
-  for (const proj of rawProjects) {
-    if (!proj || typeof proj !== "object") continue;
-    const projectRef = nonEmptyString(proj.ref) ?? nonEmptyString(proj.id);
-    if (!projectRef || !pathSafeIdSchema.safeParse(projectRef).success) {
-      continue;
-    }
-
-    if (selectedRefs.size > 0 && !selectedRefs.has(projectRef)) {
-      continue;
-    }
-
+  const refOf = (p: RawSupabaseProject) => nonEmptyString(p?.ref) ?? nonEmptyString(p?.id) ?? "";
+  const projects = rawProjects.filter((p) => {
+    const ref = refOf(p);
+    return ref && pathSafeIdSchema.safeParse(ref).success &&
+      (!selectedRefs.size || selectedRefs.has(ref)) && (!resume || ref > resume.after);
+  }).sort((a,b) => refOf(a) < refOf(b) ? -1 : refOf(a) > refOf(b) ? 1 : 0);
+  const batch = projects.slice(0, 5);
+  for (const proj of batch) {
+    const projectRef = refOf(proj);
     const projectName = redactSensitiveTokens(
       nonEmptyString(proj.name) ?? projectRef
     );
@@ -225,6 +231,17 @@ export async function fetchSupabaseActivities(opts: {
     }
 
     const unitKey = `supabase:${projectRef}`;
+    const created = parseTimestampMs(proj.created_at);
+    if (created !== null && created <= nowMs && (sinceMs === null || created >= sinceMs)) {
+      activities.push({
+        source: "supabase", category: "deployment", externalId: `${unitKey}:created`,
+        title: truncateConnectorText(`Membuat proyek ${projectName}`, MAX_TITLE_LENGTH),
+        summary: "Pembuatan proyek Supabase", occurredAt: new Date(created), endedAt: null,
+        durationMinutes: 0, externalUrl: `https://supabase.com/dashboard/project/${projectRef}`,
+        metadata: { kind: "project_created", project_ref: projectRef, project_name: projectName,
+          unit_key: unitKey, account_label: accountLabel, is_duration_estimated: true },
+      });
+    }
 
     // 1. Database Migrations
     const migrationsRes = await fetchBearerConnectorJson({
@@ -434,7 +451,9 @@ export async function fetchSupabaseActivities(opts: {
   return {
     activities,
     removedExternalIds: [],
-    nextCursor: nowIso,
+    nextCursor: projects.length > batch.length
+      ? "supabase:" + JSON.stringify({ started, since: sinceMs, after: refOf(batch[batch.length - 1]) })
+      : new Date(started).toISOString(),
     skippedPausedProjects,
   };
 }

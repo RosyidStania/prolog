@@ -13,7 +13,7 @@ import {
 } from "@/lib/auth";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
-export async function POST(request?: NextRequest) {
+export async function POST(request: NextRequest) {
   if (process.env.ENABLE_DEMO_LOGIN === "false") {
     return NextResponse.json(
       { error: "Akses akun demo dinonaktifkan." },
