@@ -152,6 +152,18 @@ export function redactSensitiveTokens(input: string): string {
       "[REDACTED_JWT]"
     )
     .replace(/\bBearer\s+\S+/gi, "Bearer [REDACTED]")
+    .replace(/(Authorization:\s*Basic\s+)\S+/gi, "$1[REDACTED]")
+    .replace(/\bBasic\s+([A-Za-z0-9+/=-]{4,})/gi, (full, token: string) => {
+      try {
+        const decoded = Buffer.from(token, "base64").toString("utf8");
+        if (decoded.includes(":") && /^[\x20-\x7e]+$/.test(decoded)) {
+          return "Basic [REDACTED]";
+        }
+      } catch {
+        // Ignore malformed base64 segments
+      }
+      return full;
+    })
     .replace(/(postgres(?:ql)?:\/\/)([^:\s]+):([^@\s]+)@/gi, "$1[REDACTED]@");
 }
 

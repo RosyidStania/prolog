@@ -361,19 +361,31 @@ export async function safeFetchJson(opts: {
   return { response, payload };
 }
 
+export type TokenEndpointBodyFormat = "form" | "json" | "basic_form";
+
 function buildTokenEndpointRequestInit(
-  bodyFormat: "form" | "json",
-  params: Record<string, string>
+  bodyFormat: TokenEndpointBodyFormat,
+  params: Record<string, string>,
+  basicCredentials?: { clientId: string; clientSecret: string }
 ): RequestInit {
   const isJson = bodyFormat === "json";
+  const headers: Record<string, string> = {
+    accept: "application/json",
+    "content-type": isJson
+      ? "application/json"
+      : "application/x-www-form-urlencoded",
+  };
+
+  if (bodyFormat === "basic_form" && basicCredentials) {
+    const encoded = Buffer.from(
+      `${basicCredentials.clientId}:${basicCredentials.clientSecret}`
+    ).toString("base64");
+    headers.authorization = `Basic ${encoded}`;
+  }
+
   return {
     method: "POST",
-    headers: {
-      accept: "application/json",
-      "content-type": isJson
-        ? "application/json"
-        : "application/x-www-form-urlencoded",
-    },
+    headers,
     body: isJson
       ? JSON.stringify(params)
       : new URLSearchParams(params).toString(),
@@ -395,12 +407,12 @@ function asTokenPayloadObject(raw: unknown) {
 }
 
 /**
- * Shared OAuth authorization code exchange helper supporting form-urlencoded and JSON token endpoints.
+ * Shared OAuth authorization code exchange helper supporting form-urlencoded, HTTP Basic form-urlencoded, and JSON token endpoints.
  */
 export async function exchangeOAuthAuthorizationCode(opts: {
   providerLabel: string;
   tokenEndpoint: string;
-  bodyFormat: "form" | "json";
+  bodyFormat: TokenEndpointBodyFormat;
   clientId: string;
   clientSecret: string;
   code: string;
@@ -410,10 +422,12 @@ export async function exchangeOAuthAuthorizationCode(opts: {
   fetchImpl?: typeof fetch;
   nowMs?: number;
 }): Promise<OAuthTokenExchangeResult> {
+  const useBasicHeader = opts.bodyFormat === "basic_form";
   const payloadParams: Record<string, string> = {
     grant_type: "authorization_code",
-    client_id: opts.clientId,
-    client_secret: opts.clientSecret,
+    ...(useBasicHeader
+      ? {}
+      : { client_id: opts.clientId, client_secret: opts.clientSecret }),
     code: opts.code,
     redirect_uri: opts.redirectUri,
     ...opts.extraParams,
@@ -422,7 +436,10 @@ export async function exchangeOAuthAuthorizationCode(opts: {
   const { response, payload: rawPayload } = await safeFetchJson({
     fetchImpl: opts.fetchImpl,
     url: opts.tokenEndpoint,
-    init: buildTokenEndpointRequestInit(opts.bodyFormat, payloadParams),
+    init: buildTokenEndpointRequestInit(opts.bodyFormat, payloadParams, {
+      clientId: opts.clientId,
+      clientSecret: opts.clientSecret,
+    }),
     errorPrefix: `${opts.providerLabel} token exchange gagal`,
   });
 
@@ -469,21 +486,28 @@ export async function refreshOAuthTokenWithEndpoint(opts: {
   provider: OAuthProvider;
   providerLabel: string;
   tokenEndpoint: string;
-  bodyFormat: "form" | "json";
+  bodyFormat: TokenEndpointBodyFormat;
   clientId: string;
   clientSecret: string;
   refreshToken: string;
   fetchImpl?: typeof fetch;
   nowMs?: number;
 }): Promise<RefreshTokenResult> {
+  const useBasicHeader = opts.bodyFormat === "basic_form";
+  const payloadParams: Record<string, string> = {
+    grant_type: "refresh_token",
+    ...(useBasicHeader
+      ? {}
+      : { client_id: opts.clientId, client_secret: opts.clientSecret }),
+    refresh_token: opts.refreshToken,
+  };
+
   const { response, payload: rawPayload } = await safeFetchJson({
     fetchImpl: opts.fetchImpl,
     url: opts.tokenEndpoint,
-    init: buildTokenEndpointRequestInit(opts.bodyFormat, {
-      grant_type: "refresh_token",
-      client_id: opts.clientId,
-      client_secret: opts.clientSecret,
-      refresh_token: opts.refreshToken,
+    init: buildTokenEndpointRequestInit(opts.bodyFormat, payloadParams, {
+      clientId: opts.clientId,
+      clientSecret: opts.clientSecret,
     }),
     errorPrefix: `Refresh token ${opts.providerLabel} gagal sementara`,
     wrapNetworkError: (msg) =>

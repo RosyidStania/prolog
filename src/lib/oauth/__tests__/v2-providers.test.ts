@@ -355,10 +355,30 @@ describe("v2 OAuth providers (Jira, Supabase, Vercel)", () => {
       clientId: "s-cid",
       clientSecret: "s-csec",
       redirectUri: "http://localhost:3000/api/oauth/supabase/callback",
+      codeVerifier: "pkce-verifier-123",
       nowMs,
     });
     expect(supaTokens.accessToken).toBe("sbp_oauth_access_1");
     expect(supaTokens.refreshToken).toBe("sbr_oauth_refresh_1");
+
+    const [supaTokenUrl, supaTokenInit] = supaFetch.mock.calls[0];
+    expect(supaTokenUrl).toBe("https://api.supabase.com/v1/oauth/token");
+    const supaTokenHeaders = new Headers(supaTokenInit?.headers);
+    expect(supaTokenHeaders.get("authorization")).toBe(
+      `Basic ${Buffer.from("s-cid:s-csec").toString("base64")}`
+    );
+    expect(supaTokenHeaders.get("content-type")).toBe(
+      "application/x-www-form-urlencoded"
+    );
+    const supaTokenBody = new URLSearchParams(String(supaTokenInit?.body));
+    expect(supaTokenBody.get("grant_type")).toBe("authorization_code");
+    expect(supaTokenBody.get("code")).toBe("code-s1");
+    expect(supaTokenBody.get("redirect_uri")).toBe(
+      "http://localhost:3000/api/oauth/supabase/callback"
+    );
+    expect(supaTokenBody.get("code_verifier")).toBe("pkce-verifier-123");
+    expect(supaTokenBody.has("client_secret")).toBe(false);
+    expect(supaTokenBody.has("client_id")).toBe(false);
 
     const orgs = await fetchSupabaseOrganizations(supaTokens.accessToken, {
       fetchImpl: supaFetch,
@@ -742,6 +762,24 @@ describe("v2 OAuth providers (Jira, Supabase, Vercel)", () => {
         clientSecret: "s-csec",
       });
       expect(freshSupa).toBe("sbp_fresh_at_2");
+
+      const [supaRefreshUrl, supaRefreshInit] =
+        supaRefreshFetch.mock.calls[0];
+      expect(supaRefreshUrl).toBe("https://api.supabase.com/v1/oauth/token");
+      const supaRefreshHeaders = new Headers(supaRefreshInit?.headers);
+      expect(supaRefreshHeaders.get("authorization")).toBe(
+        `Basic ${Buffer.from("s-cid:s-csec").toString("base64")}`
+      );
+      expect(supaRefreshHeaders.get("content-type")).toBe(
+        "application/x-www-form-urlencoded"
+      );
+      const supaRefreshBody = new URLSearchParams(
+        String(supaRefreshInit?.body)
+      );
+      expect(supaRefreshBody.get("grant_type")).toBe("refresh_token");
+      expect(supaRefreshBody.get("refresh_token")).toBe("sbr_valid_rt_1");
+      expect(supaRefreshBody.has("client_secret")).toBe(false);
+      expect(supaRefreshBody.has("client_id")).toBe(false);
 
       // Vercel OAuth invalid_grant -> TokenNeedsRelinkError + redacted error
       const vercelOAuth = await upsertVercelLinkedAccount(

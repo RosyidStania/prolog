@@ -116,6 +116,17 @@ describe("token & Opsi 7a text encryption + redaction", () => {
     expect(redacted).toContain("Bearer [REDACTED]");
   });
 
+  it("redacts HTTP Basic credentials without altering ordinary prose containing Basic", () => {
+    const basicCred = Buffer.from("supa-cid:supa-secret").toString("base64");
+    const log = `Zoom Basic plan and Basic configuration failed with Basic ${basicCred} on Authorization: Basic xyz`;
+    const redacted = redactSensitiveTokens(log);
+
+    expect(redacted).not.toContain(basicCred);
+    expect(redacted).toContain("Zoom Basic plan");
+    expect(redacted).toContain("Basic configuration");
+    expect(redacted).toContain("Basic [REDACTED]");
+  });
+
   it("trims whitespace and newlines around TOKEN_ENCRYPTION_KEY", () => {
     const prevKey = process.env.TOKEN_ENCRYPTION_KEY;
     try {

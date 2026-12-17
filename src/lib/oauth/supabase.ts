@@ -124,7 +124,7 @@ export async function exchangeSupabaseCode(
   return exchangeOAuthAuthorizationCode({
     providerLabel: "Supabase",
     tokenEndpoint: SUPABASE_TOKEN_ENDPOINT,
-    bodyFormat: "form",
+    bodyFormat: "basic_form",
     clientId,
     clientSecret,
     code,
@@ -296,7 +296,7 @@ export async function getValidSupabaseAccessToken(
         provider: "supabase",
         providerLabel: "Supabase",
         tokenEndpoint: SUPABASE_TOKEN_ENDPOINT,
-        bodyFormat: "form",
+        bodyFormat: "basic_form",
         clientId,
         clientSecret,
         refreshToken,
