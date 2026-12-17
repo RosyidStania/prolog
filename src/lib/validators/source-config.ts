@@ -11,6 +11,26 @@ import type {
 const idArraySchema = (maxItems: number) =>
   z.array(z.string().trim().min(1).max(200)).max(maxItems);
 
+export const pathSafeIdSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .refine(
+    (value) =>
+      value !== "." &&
+      value !== ".." &&
+      !value.includes("..") &&
+      !/[\/\\?#\s\u0000-\u001f\u007f]/.test(value),
+    {
+      message:
+        "ID resource tidak boleh mengandung path traversal atau karakter kontrol.",
+    }
+  );
+
+const pathSafeIdArraySchema = (maxItems: number) =>
+  z.array(pathSafeIdSchema).max(maxItems);
+
 export const googleSourceConfigSchema = z.object({
   calendar_enabled: z.boolean().default(true),
   selected_calendar_ids: idArraySchema(50).default(["primary"]),
@@ -19,18 +39,18 @@ export const googleSourceConfigSchema = z.object({
 });
 
 export const vercelSourceConfigSchema = z.object({
-  selected_vercel_project_ids: idArraySchema(100).default([]),
-  team_id: z.string().trim().min(1).max(200).nullable().optional(),
+  selected_vercel_project_ids: pathSafeIdArraySchema(100).default([]),
+  team_id: pathSafeIdSchema.nullable().optional(),
   include_setup_events: z.boolean().default(true),
 });
 
 export const supabaseSourceConfigSchema = z.object({
-  selected_supabase_project_refs: idArraySchema(100).default([]),
+  selected_supabase_project_refs: pathSafeIdArraySchema(100).default([]),
   include_ddl_logs: z.boolean().default(true),
 });
 
 export const jiraAccessibleResourceSchema = z.object({
-  cloud_id: z.string().trim().min(1).max(200),
+  cloud_id: pathSafeIdSchema,
   name: z.string().trim().min(1).max(200),
   url: z
     .string()
@@ -53,7 +73,7 @@ export const jiraAccessibleResourceSchema = z.object({
 });
 
 export const jiraSourceConfigSchema = z.object({
-  selected_jira_cloud_ids: idArraySchema(50).default([]),
+  selected_jira_cloud_ids: pathSafeIdArraySchema(50).default([]),
   selected_jira_project_keys: z
     .array(z.string().trim().min(1).max(100))
     .max(100)

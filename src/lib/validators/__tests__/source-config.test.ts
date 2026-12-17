@@ -117,6 +117,45 @@ describe("source-config validators (v2)", () => {
       ],
     });
     expect(httpUrlJira.success).toBe(true);
+
+    // Reject path traversal & unsafe URL characters in IDs
+    for (const unsafeId of [".", "..", "../secret", "a/b", "a\\b", "a?x=1", "a#frag", "a b", "a\nb"]) {
+      expect(
+        jiraSourceConfigSchema.safeParse({
+          selected_jira_cloud_ids: [unsafeId],
+        }).success
+      ).toBe(false);
+
+      expect(
+        jiraSourceConfigSchema.safeParse({
+          accessible_resources: [
+            {
+              cloud_id: unsafeId,
+              name: "Site",
+              url: "https://prolog.atlassian.net",
+            },
+          ],
+        }).success
+      ).toBe(false);
+
+      expect(
+        vercelSourceConfigSchema.safeParse({
+          selected_vercel_project_ids: [unsafeId],
+        }).success
+      ).toBe(false);
+
+      expect(
+        vercelSourceConfigSchema.safeParse({
+          team_id: unsafeId,
+        }).success
+      ).toBe(false);
+
+      expect(
+        supabaseSourceConfigSchema.safeParse({
+          selected_supabase_project_refs: [unsafeId],
+        }).success
+      ).toBe(false);
+    }
   });
 
   it("normalizes provider source configs safely and returns null for github/zoom", () => {

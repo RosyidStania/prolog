@@ -7,6 +7,7 @@ import {
   type GoogleSourceConfig,
   type JiraSourceConfig,
   type ProviderSourceConfig,
+  type VercelSourceConfig,
 } from "@/db";
 import { getRequestAuthUser } from "@/lib/auth/guard";
 import { ensureSyncStatesForUser } from "@/lib/sync/orchestrator";
@@ -45,6 +46,7 @@ type ParsedPatchPayload =
       provider: "google" | "vercel" | "supabase" | "jira";
       accountId: string;
       sourceConfig: ProviderSourceConfig;
+      preserveVercelTeamId: boolean;
     }
   | { ok: false; error: string };
 
@@ -71,11 +73,15 @@ function parsePatchPayload(rawBody: unknown): ParsedPatchPayload {
     if (!normalized) {
       return { ok: false, error: "Provider sumber akun tidak dikenali." };
     }
+    const preserveVercelTeamId =
+      parsed.data.provider === "vercel" &&
+      parsed.data.sourceConfig.team_id === undefined;
     return {
       ok: true,
       provider: parsed.data.provider,
       accountId: parsed.data.accountId,
       sourceConfig: normalized,
+      preserveVercelTeamId,
     };
   }
 
@@ -105,6 +111,7 @@ function parsePatchPayload(rawBody: unknown): ParsedPatchPayload {
     provider: "google",
     accountId: parsedLegacy.data.accountId,
     sourceConfig: nextGoogleConfig,
+    preserveVercelTeamId: false,
   };
 }
 
@@ -155,7 +162,7 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
   }
 
-  const { provider, accountId, sourceConfig } = parsed;
+  const { provider, accountId, sourceConfig, preserveVercelTeamId } = parsed;
 
   let nextSourceConfigValue:
     | ProviderSourceConfig
@@ -173,6 +180,18 @@ export async function PATCH(request: NextRequest) {
       WHEN ${linkedAccounts.sourceConfig} ? 'accessible_resources'
         THEN ${JSON.stringify(baseJiraConfig)}::jsonb || jsonb_build_object('accessible_resources', ${linkedAccounts.sourceConfig}->'accessible_resources')
       ELSE ${JSON.stringify(baseJiraConfig)}::jsonb
+    END`;
+  } else if (provider === "vercel" && preserveVercelTeamId) {
+    const vercelCfg = sourceConfig as VercelSourceConfig;
+    const baseVercelConfig = {
+      selected_vercel_project_ids: vercelCfg.selected_vercel_project_ids,
+      include_setup_events: vercelCfg.include_setup_events,
+    };
+    // Preserve existing `team_id` when omitted by project-selection PATCHes; explicit `null` clears it.
+    nextSourceConfigValue = sql<ProviderSourceConfig>`CASE
+      WHEN ${linkedAccounts.sourceConfig} ? 'team_id'
+        THEN ${JSON.stringify(baseVercelConfig)}::jsonb || jsonb_build_object('team_id', ${linkedAccounts.sourceConfig}->'team_id')
+      ELSE ${JSON.stringify({ ...baseVercelConfig, team_id: null })}::jsonb
     END`;
   } else {
     nextSourceConfigValue = sourceConfig;

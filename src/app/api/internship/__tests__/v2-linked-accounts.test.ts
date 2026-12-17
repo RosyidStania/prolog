@@ -462,7 +462,76 @@ describe("v2 Linked Accounts, PAT Connect, Resource Discovery, & Unlink", () => 
       },
     ]);
 
-    // Jira resources calls /rest/api/3/project/search?maxResults=50 per stored cloudId
+    // Jira resources queries ONLY server-owned accessible_resources (ignoring unverified selected_jira_cloud_ids)
+    // and isolates non-401 per-site failures without aborting valid sites
+    const multiSiteJira = await upsertJiraLinkedAccount(
+      {
+        userId: user.id,
+        providerUserId: "j-res-multi",
+        accountLabel: "jira-multi",
+        accessToken: "jira-multi-access-1234",
+        accessibleResources: [
+          {
+            cloud_id: "cloud-ok",
+            name: "Working Site",
+            url: "https://working.atlassian.net",
+          },
+          {
+            cloud_id: "cloud-broken",
+            name: "Broken Site",
+            url: "https://broken.atlassian.net",
+          },
+        ],
+        selectedJiraCloudIds: ["cloud-ok", "unverified-client-cloud"],
+      },
+      db
+    );
+    fetchSpy.mockClear();
+    fetchSpy
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            values: [{ id: "10001", key: "PRO", name: "Prolog App" }],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ message: "Forbidden site jira-multi-access-1234" }),
+          { status: 403, headers: { "content-type": "application/json" } }
+        )
+      );
+
+    const jMultiRes = await jiraResourcesGet(
+      new NextRequest(
+        `http://localhost:3000/api/providers/jira/resources?accountId=${multiSiteJira.id}`,
+        { headers: { cookie: sessionCookie } }
+      )
+    );
+    expect(jMultiRes.status).toBe(200);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy.mock.calls.map((c) => String(c[0]))).toEqual([
+      "https://api.atlassian.com/ex/jira/cloud-ok/rest/api/3/project/search?maxResults=50",
+      "https://api.atlassian.com/ex/jira/cloud-broken/rest/api/3/project/search?maxResults=50",
+    ]);
+    const jMultiBody = (await jMultiRes.json()) as {
+      projects: Array<{ cloudId: string; key: string; name: string }>;
+      siteErrors?: Array<{ cloudId: string; siteName: string; error: string }>;
+    };
+    expect(jMultiBody.projects).toHaveLength(1);
+    expect(jMultiBody.projects[0]).toMatchObject({
+      cloudId: "cloud-ok",
+      key: "PRO",
+      name: "Prolog App",
+    });
+    expect(jMultiBody.siteErrors).toHaveLength(1);
+    expect(jMultiBody.siteErrors?.[0]?.cloudId).toBe("cloud-broken");
+    expect(jMultiBody.siteErrors?.[0]?.error).not.toContain(
+      "jira-multi-access-1234"
+    );
+
+    // Jira single site still returns 200 cleanly
     fetchSpy.mockClear();
     fetchSpy.mockResolvedValueOnce(
       new Response(
@@ -675,7 +744,27 @@ describe("v2 Linked Accounts, PAT Connect, Resource Discovery, & Unlink", () => 
     );
     expect(badJiraUrlPatch.status).toBe(400);
 
-    // Update Vercel config
+    // Reject path-traversal cloud IDs in PATCH /api/linked-accounts
+    for (const badCloudId of ["..", "a/b"]) {
+      const badCloudPatch = await linkedAccountsPatch(
+        new NextRequest("http://localhost:3000/api/linked-accounts", {
+          method: "PATCH",
+          headers: { cookie: cookieA, "content-type": "application/json" },
+          body: JSON.stringify({
+            provider: "jira",
+            accountId: jiraAcc.id,
+            sourceConfig: {
+              selected_jira_cloud_ids: [badCloudId],
+              selected_jira_project_keys: ["PRO"],
+              include_worklogs: true,
+            },
+          }),
+        })
+      );
+      expect(badCloudPatch.status).toBe(400);
+    }
+
+    // Update Vercel config with explicit team_id, then omit team_id (must preserve), then set null (must clear)
     const vPatch = await linkedAccountsPatch(
       new NextRequest("http://localhost:3000/api/linked-accounts", {
         method: "PATCH",
@@ -692,6 +781,73 @@ describe("v2 Linked Accounts, PAT Connect, Resource Discovery, & Unlink", () => 
       })
     );
     expect(vPatch.status).toBe(200);
+
+    const vPatchOmitTeam = await linkedAccountsPatch(
+      new NextRequest("http://localhost:3000/api/linked-accounts", {
+        method: "PATCH",
+        headers: { cookie: cookieA, "content-type": "application/json" },
+        body: JSON.stringify({
+          provider: "vercel",
+          accountId: vercelAcc.id,
+          sourceConfig: {
+            selected_vercel_project_ids: ["prj_1"],
+            include_setup_events: true,
+          },
+        }),
+      })
+    );
+    expect(vPatchOmitTeam.status).toBe(200);
+    const vOmitBody = (await vPatchOmitTeam.json()) as {
+      account: { sourceConfig: unknown };
+    };
+    expect(vOmitBody.account.sourceConfig).toEqual({
+      selected_vercel_project_ids: ["prj_1"],
+      team_id: "team_new",
+      include_setup_events: true,
+    });
+
+    const vPatchClearTeam = await linkedAccountsPatch(
+      new NextRequest("http://localhost:3000/api/linked-accounts", {
+        method: "PATCH",
+        headers: { cookie: cookieA, "content-type": "application/json" },
+        body: JSON.stringify({
+          provider: "vercel",
+          accountId: vercelAcc.id,
+          sourceConfig: {
+            selected_vercel_project_ids: ["prj_1", "prj_2"],
+            team_id: null,
+            include_setup_events: false,
+          },
+        }),
+      })
+    );
+    expect(vPatchClearTeam.status).toBe(200);
+    const vClearBody = (await vPatchClearTeam.json()) as {
+      account: { sourceConfig: unknown };
+    };
+    expect(vClearBody.account.sourceConfig).toEqual({
+      selected_vercel_project_ids: ["prj_1", "prj_2"],
+      team_id: null,
+      include_setup_events: false,
+    });
+
+    // Re-set team_id to verify GET persistence
+    const vPatchResetTeam = await linkedAccountsPatch(
+      new NextRequest("http://localhost:3000/api/linked-accounts", {
+        method: "PATCH",
+        headers: { cookie: cookieA, "content-type": "application/json" },
+        body: JSON.stringify({
+          provider: "vercel",
+          accountId: vercelAcc.id,
+          sourceConfig: {
+            selected_vercel_project_ids: ["prj_1", "prj_2"],
+            team_id: "team_new",
+            include_setup_events: false,
+          },
+        }),
+      })
+    );
+    expect(vPatchResetTeam.status).toBe(200);
 
     // Update Supabase config
     const sPatch = await linkedAccountsPatch(

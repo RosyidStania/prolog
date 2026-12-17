@@ -9,6 +9,7 @@ import {
   fetchVercelUser,
   upsertVercelLinkedAccount,
 } from "@/lib/oauth/vercel";
+import { pathSafeIdSchema } from "@/lib/validators/source-config";
 
 const SUPABASE_PROJECTS_ENDPOINT = "https://api.supabase.com/v1/projects";
 
@@ -20,7 +21,7 @@ const connectTokenSchema = z.object({
     .min(8, "Token minimal 8 karakter.")
     .max(512, "Token maksimal 512 karakter."),
   accountLabel: z.string().trim().min(1).max(120).optional(),
-  teamId: z.string().trim().min(1).max(200).nullable().optional(),
+  teamId: pathSafeIdSchema.nullable().optional(),
 });
 
 function redactTokenMessage(raw: string, submittedToken: string): string {
