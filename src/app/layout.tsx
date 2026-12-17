@@ -27,6 +27,9 @@ export const metadata: Metadata = {
   title: "Prolog | Log Aktivitas & Ritme Kerja",
   description:
     "Ruang kerja pencatatan aktivitas otomatis berbasis metadata dengan deteksi kepadatan kerja dan export Excel (.xlsx) yang dapat disesuaikan.",
+  verification: {
+    google: "Es2Mf0S7mB166UPa3R-Ebj9i60iC7BQHuqHnTjXbrgU",
+  },
 };
 
 const THEME_INIT_SCRIPT = `(function(){try{document.documentElement.dataset.theme="dark";localStorage.setItem("prolog-theme","dark");}catch(e){}})();`;
