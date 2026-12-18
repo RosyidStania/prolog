@@ -21,6 +21,10 @@ import {
   GitHubIcon,
   GoogleCalendarIcon,
   GoogleDriveIcon,
+  JiraIcon,
+  SupabaseIcon,
+  VercelIcon,
+  ZoomIcon,
 } from "@/components/provider-icons";
 import { usePrefersReducedMotion } from "@/components/landing/use-landing-visual-prefs";
 import {
@@ -39,6 +43,10 @@ const NODE_ICONS: Record<
   github: GitHubIcon,
   calendar: GoogleCalendarIcon,
   drive: GoogleDriveIcon,
+  vercel: VercelIcon,
+  supabase: SupabaseIcon,
+  jira: JiraIcon,
+  zoom: ZoomIcon,
   "prolog-core": ShieldCheck,
   drafts: Inbox,
   summary: Activity,
@@ -318,7 +326,7 @@ export function IntegrationGraphSection() {
             </svg>
 
             <div className="relative z-10 mx-auto grid max-w-3xl grid-cols-[auto_auto_auto] items-center justify-between gap-16">
-              <div className="flex flex-col items-center gap-5">
+              <div className="grid grid-cols-2 items-center justify-items-center gap-x-5 gap-y-4">
                 {SOURCE_NODES.map((node) => (
                   <GraphIconNode
                     key={node.id}
@@ -370,7 +378,7 @@ export function IntegrationGraphSection() {
 
           {/* Mobile Compact Icon Graph */}
           <div className="lg:hidden px-4 py-6 space-y-4 bg-[radial-gradient(var(--border)_1px,transparent_1px)] [background-size:20px_20px]">
-            <div className="grid grid-cols-3 justify-items-center gap-2">
+            <div className="flex flex-wrap items-center justify-center gap-3">
               {SOURCE_NODES.map((node) => (
                 <GraphIconNode
                   key={node.id}

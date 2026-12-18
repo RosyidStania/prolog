@@ -4,6 +4,10 @@ export type GraphNodeId =
   | "github"
   | "calendar"
   | "drive"
+  | "vercel"
+  | "supabase"
+  | "jira"
+  | "zoom"
   | "prolog-core"
   | "drafts"
   | "summary"
@@ -26,6 +30,10 @@ export const INTEGRATION_GRAPH_NODES: readonly IntegrationGraphNode[] = [
   { id: "github", column: "source", title: "GitHub", rowIndex: 0 },
   { id: "calendar", column: "source", title: "Calendar", rowIndex: 1 },
   { id: "drive", column: "source", title: "Drive", rowIndex: 2 },
+  { id: "vercel", column: "source", title: "Vercel", rowIndex: 3 },
+  { id: "supabase", column: "source", title: "Supabase", rowIndex: 4 },
+  { id: "jira", column: "source", title: "Jira", rowIndex: 5 },
+  { id: "zoom", column: "source", title: "Zoom", rowIndex: 6 },
   { id: "prolog-core", column: "core", title: "Prolog", rowIndex: 1 },
   { id: "drafts", column: "output", title: "Draf Harian", rowIndex: 0 },
   { id: "summary", column: "output", title: "Ringkasan", rowIndex: 1 },
@@ -36,6 +44,10 @@ export const INTEGRATION_GRAPH_EDGES: readonly IntegrationGraphEdge[] = [
   { id: "github->core", from: "github", to: "prolog-core" },
   { id: "calendar->core", from: "calendar", to: "prolog-core" },
   { id: "drive->core", from: "drive", to: "prolog-core" },
+  { id: "vercel->core", from: "vercel", to: "prolog-core" },
+  { id: "supabase->core", from: "supabase", to: "prolog-core" },
+  { id: "jira->core", from: "jira", to: "prolog-core" },
+  { id: "zoom->core", from: "zoom", to: "prolog-core" },
   { id: "core->drafts", from: "prolog-core", to: "drafts" },
   { id: "core->summary", from: "prolog-core", to: "summary" },
   { id: "core->export", from: "prolog-core", to: "export" },
